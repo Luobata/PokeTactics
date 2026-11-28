@@ -51,10 +51,6 @@ def _templates():
     return fam.build_templates(fam.VERSION)
 
 
-def _pct(value):
-    return f'{value * 100:+.0f}%'
-
-
 # =================================================================== overview
 def _doc_index(group):
     rows = []
@@ -119,6 +115,7 @@ def render_view():
                       'scenarios': len(scenarios), 'climate_overlays': len(climates)},
             'tools': tools, 'scenarios': scenarios, 'climates': climates,
             'pmd_sample': [int(sid) for sid in pmd[:12]],
+            'icon_keys': list(__import__('items').COMPONENT_ORDER) + list(__import__('arena_mech_items').TREASURES),
             'docs': _doc_index('render'),
             'note': 'PMD 精灵仅限非商业使用（assets/pmd/CREDITS.md），只在本地 / 局域网预览中显示；'
                     '公开截图请加 ?art=off。道具图标是原创矢量图（play_icons.js）。'}
@@ -314,7 +311,7 @@ def dex_view():
             'mod_choices': {role: {str(star): [depth.mod_view(k) for k in keys] for star, keys in row.items()}
                             for role, row in depth.MOD_CHOICES.items()},
             'technique_uses': '技能机次数 = 携带者星级（升星同时增加技能机次数）',
-            'rare_rule': '4–5 费为稀有家族：限一，不参与三合一培养',
+            'rare_rule': f"{min(c for c, _ in (fam.FAMILIES[f] for f in fam.RARE))}–{max(c for c, _ in (fam.FAMILIES[f] for f in fam.RARE))} 费为稀有家族：限一，不参与三合一培养",
         },
         'gaps': gaps,
         'source': 'sim/arena_families.py（卡池与路线）、demo._piece_view（arena_v2 部署面板）、arena_depth（星级倍率、技能强化）',
@@ -354,6 +351,7 @@ def items_view():
     import techniques as tech_mod
     import interaction_view
     import catalog_advice
+    import arena_session as session
     from data import pokedex
     sess = SimpleNamespace(ruleset=RULESET, is_depth=True, is_arena=True)
     static = interaction_view._tree_static(sess)
@@ -398,7 +396,6 @@ def items_view():
         tid = row['id']
         learners = sorted(sid for sid in templates if tech_mod.compatible_species(sid, tid, RULESET))
         fired = _guide_links_for(_guide_ctx(techniques={tid}))
-        climates = [key for key, kind in __import__('arena_weather').WEATHER_TECHNIQUES.items() if key == tid]
         combos = [{'kind': '装备', 'name': names.get(key, key), 'key': key, 'text': text} for key, _l, text in fired]
         weather = __import__('arena_weather').WEATHER_TECHNIQUES.get(tid)
         if weather:
@@ -430,12 +427,13 @@ def items_view():
         'treasure_source': static['treasure_source'], 'resonances': resonances, 'duos': duos,
         'retired': [{'key': key, 'name': names.get(key, key)} for key in retired],
         'rules': {
-            'slots': '每只宝可梦 1 个装备位；核心多 1 个；海克斯「双持专精」全员 2 个（技能机失效）',
-            'unequip': '卸下装备 1 金；成品可拆回组件（1 金，回收专家免费）或出售 +2 金',
+            'slots': f"每只宝可梦 1 个装备位；核心多 1 个；海克斯「{depth.AUGMENTS['dual_wield']['name']}」全员 2 个（技能机失效）",
+            'unequip': (f'卸下装备 {session.UNEQUIP_COST} 金；成品可拆回组件（{session.DISMANTLE_COST} 金，'
+                        f"{depth.AUGMENTS['salvage']['name']}免费）或出售 +{session.ITEM_SELL_VALUE} 金"),
             'component_stats': '成品额外携带两件组件的基础属性（arena_depth.COMPONENT_STATS）',
             'lucky_egg_cap': items_mod.LUCKY_EGG_GLOBAL_CAP,
-            'technique_uses': '技能机次数 = 携带者星级；每次触发后再装填需 3 次有效普攻',
-            'technique_cost': '准备期 2 金学习；回合奖励只发放阵容中有人能学的技能机',
+            'technique_uses': f'技能机次数 = 携带者星级；每次触发后再装填需 {arena_teaching.TECHNIQUE_REARM_HITS} 次有效普攻',
+            'technique_cost': f"准备期 {__import__('arena').technique_catalog()[0]['cost']} 金学习；回合奖励只发放阵容中有人能学的技能机",
         },
         'techniques': machines,
         'gaps': gaps,
@@ -477,7 +475,7 @@ def climate_view():
             if row['shift']:
                 shifts += 1
                 shift_rounds[n] += 1
-    eligible = seeds * (rounds - 5)
+    eligible = seeds * (rounds - min(shift_rounds) + 1) if shift_rounds else 1
     pool_types = Counter(t for piece in templates.values() for t in piece.types)
     family_types = {}
     for sid, piece in templates.items():
@@ -521,10 +519,12 @@ def climate_view():
     goggles = items_mod.FINISHED.get('safety_goggles')
     terrain_rows = []
     rotation_examples = []
+    # The stage length is a literal inside terrain_for_round(); measure it instead of retyping it.
+    stage_len = next(n for n in range(1, 60) if depth.terrain_for_round(1, n + 1) != 'plain')
     for seed in (1, 2, 3):
         rotation_examples.append({'seed': seed, 'stages': [
-            {'rounds': f'{s * 5 + 1}–{s * 5 + 5}', 'id': depth.terrain_for_round(seed, s * 5 + 1),
-             'name': depth.TERRAINS[depth.terrain_for_round(seed, s * 5 + 1)]['name']} for s in range(7)]})
+            {'rounds': f'{s * stage_len + 1}–{s * stage_len + stage_len}', 'id': depth.terrain_for_round(seed, s * stage_len + 1),
+             'name': depth.TERRAINS[depth.terrain_for_round(seed, s * stage_len + 1)]['name']} for s in range(7)]})
     ranged = sum(1 for p in templates.values() if getattr(p, 'distance', 1) > 1)
     for key, spec in depth.TERRAINS.items():
         terrain_rows.append({'id': key, 'name': spec['name'], 'description': spec['description'],
@@ -532,29 +532,47 @@ def climate_view():
     gaps.append(_gap('climate', '地形', 'interactions', '地形只按格子位置生效，规则里没有地形与属性 / 道具 / 特性的直接联动；'
                      '页面里的「适合谁」由地形标签 + 射程 / 定位推导。',
                      '若要做「泥沼强化地面系」这类联动，需要在 TERRAINS 增加字段。'))
-    gaps.append(_gap('climate', '天气', 'shift chance', '转天气概率（第 6 轮起约 30%）写在 forecast() 函数体里，没有命名常量；页面用 200 个种子统计得出。'))
-    fields = {
-        'stealth_rock': {'name': '岩钉', 'detail': '隐形岩 / 部分本命在目标周围铺至多 3 格岩钉，持续 6 秒；进入钉格受岩属性伤害（≤ 最大生命 12%）。',
-                         'links': ['吼叫、击退、冲击类装备把敌人推入钉格', '陷阱透镜：钉伤 +25%', '厚底靴：免疫入格伤害', '高速旋转：清除身边敌钉']},
-    }
+    first_shift = min(shift_rounds) if shift_rounds else None
+    gaps.append(_gap('climate', '天气', 'shift chance',
+                     f'转天气的起始轮与概率写在 forecast() 函数体里，没有命名常量；页面用 {seeds} 个种子统计：'
+                     f'第 {first_shift} 轮起，{shifts / max(1, seeds * (rounds - first_shift + 1)):.0%} 的回合会转天气。'))
     field_skills = sorted({templates[sid].name for sid in templates
                            if (__import__('arena_skills').skill_of(sid).get('category') == 'terrain')})
     return {
         'ok': True, 'ruleset': RULESET,
         'climates': rows,
         'schedule': {'calm_rounds': climate.CALM_ROUNDS, 'shift_at': climate.SHIFT_AT, 'swap_cost': climate.SWAP_COST,
-                     'shift_rate_after_6': round(shifts / eligible, 3), 'sample': f'{seeds} 个种子 × {rounds} 轮',
+                     'shift_rate_after_6': round(shifts / eligible, 3),
+                     'first_shift_round': min(shift_rounds) if shift_rounds else None, 'sample': f'{seeds} 个种子 × {rounds} 轮',
                      'window_seconds': arena_weather.WINDOW_SECONDS,
-                     'rule': '每轮一个预报，前 2 轮平静；同一阶段相邻两轮不重复；准备期可看本轮和之后两轮；'
-                             '祈天：每轮一次花 2 金，把自己这一场改成预报的备选天气。'},
+                     'rule': f'每轮一个预报，前 {climate.CALM_ROUNDS} 轮平静；同一阶段相邻两轮不重复；准备期可看本轮和之后两轮；'
+                             f'祈天：每轮一次花 {climate.SWAP_COST} 金，把自己这一场改成预报的备选天气。'},
         'goggles': {'name': goggles['name'], 'description': goggles['description']} if goggles else None,
         'terrains': terrain_rows, 'terrain_rotation': list(depth.TERRAIN_ROTATION),
-        'terrain_rule': '每 5 轮换一次地形，第 1–5 轮为平原；之后按种子打乱的轮换顺序。格子是各方本地坐标（0 = 前排）。',
+        'terrain_rule': f'每 {stage_len} 轮换一次地形，第 1–{stage_len} 轮为平原；之后按种子打乱的轮换顺序。格子是各方本地坐标（0 = 前排）。',
         'terrain_examples': rotation_examples, 'ranged_forms': ranged, 'forms': len(templates),
-        'fields': {'stealth_rock': {**fields['stealth_rock'], 'native_setters': field_skills}},
+        'fields': {'stealth_rock': _stealth_rock_view(field_skills)},
         'gaps': gaps,
         'source': 'sim/arena_climate.py（天气表与预报函数）、arena_weather（技能机天气窗口）、arena_depth.TERRAINS、arena_traits',
     }
+
+
+def _stealth_rock_view(native_setters):
+    """Stealth rocks: the machine's rule text plus every machine / item / advisor link that names them."""
+    import items as items_mod
+    import techniques as tech_mod
+    machines = {row['id']: row for row in tech_mod.catalog(RULESET)}
+    rock = machines['stealth_rock']
+    links = [f"技能机 · {machines[k]['name']}：{machines[k]['description'].split('。')[0]}。"
+             for k in ('roar', 'rapid_spin') if k in machines]
+    catalog = items_mod.catalog(RULESET)
+    links += [f"道具 · {catalog[k]['name']}：{catalog[k]['description'].split('。')[0]}。"
+              for k in ('trap_lens', 'heavy_boots') if k in catalog]
+    names = {key: spec['name'] for key, spec in items_mod.FINISHED.items()}
+    links += [f'道具 · {names.get(key, key)}：{text}'
+              for key, _l, text in _guide_links_for(_guide_ctx(techniques={'stealth_rock'}))]
+    return {'name': rock['name'], 'detail': rock['description'], 'links': links,
+            'native_setters': native_setters}
 
 
 # ================================================================ playstyles
@@ -564,12 +582,21 @@ def _reach(members_by_family, need):
     return chosen, sum(row['cost'] for _, row in chosen)
 
 
+# Derivation knobs of the design pages (not game rules): a cost "arrives" once the shop
+# shows it at least this often, and the phase names split the arena levels.
+PHASE_SHOP_ODDS = 10
+PHASE_LABELS = ((4, '前期'), (6, '中期'), (99, '后期'))
+PHASE_RULE = (f'max(所需人口对应的等级, 最贵成员在商店出现率 ≥{PHASE_SHOP_ODDS}% 的等级)，'
+              + '、'.join(f'≤L{top} {name}' if top < 99 else f'其余{name}' for top, name in PHASE_LABELS))
+
+
 def _phase(level_needed, max_cost):
     import shop
+    import economy
     shop_level = next((lv for lv, odds in sorted(shop.ARENA_LEVEL_ODDS.items())
-                       if odds[max_cost - 1] >= 10), 7)
+                       if odds[max_cost - 1] >= PHASE_SHOP_ODDS), economy.MAX_LEVEL)
     level = max(level_needed, shop_level)
-    label = '前期' if level <= 4 else '中期' if level <= 6 else '后期'
+    label = next(name for top, name in PHASE_LABELS if level <= top)
     return {'level': level, 'label': label, 'shop_level': shop_level, 'pop_level': level_needed}
 
 
@@ -778,7 +805,7 @@ def playstyles_view():
     augments = [{'id': key, 'name': spec['name'], 'brief': spec.get('brief', ''), 'tags': list(spec.get('tags') or ())}
                 for key, spec in depth.AUGMENTS.items()]
     return {
-        'ok': True, 'ruleset': RULESET, 'max_pop': max_pop,
+        'ok': True, 'ruleset': RULESET, 'max_pop': max_pop, 'phase_rule': PHASE_RULE,
         'archetypes': archetypes, 'deep_pairs': pairs, 'economy': economy_rows,
         'resonances': resonance_routes, 'designed': designed, 'orders': orders, 'augments': augments,
         'gaps': gaps,

@@ -102,3 +102,35 @@
 - `tests/test_design_catalog.py`：数据（卡池覆盖、星级面板等于 arena_v2 部署面板、借用本命、改规则表页面跟着变、合成树与 /play 同源、技能机可学对象逐个合法、天气频率合计 1、妖精缺口与卡池一致、退役装备判为核心件失效、docs/74 表格解析）、静态（入口紧挨试玩、脚本不含游戏数据）、HTTP（各页 200 且带导航、API 各分区、未知 404、读资料不建存档）、Chromium（下条）。
 - `tests/frontend/design_catalog_flow.js`：1280×800 桌面、390×844 与 360×740 触屏手机；每页数量与 API 一致、筛选、详情弹层（三列星级表、觉醒条款、受益者）、伊布切分支、Esc / 壳 App 返回钩子关弹层、无横向滚动、控件 ≥44px、文字 ≥11px、浏览器后退、无页面错误。带第二个参数时同时保存截图（`?art=off`）。
 - `tests/test_portal.py` 的导航断言随导航新增一项更新。
+- **真机**（Dora 云真机 Pixel 9a / Android 15，壳 App 1.0.139，经 `--tether-port` 连分支预览）：
+  `tools/android/design_shell_e2e.py` 全部通过——/play 里点「≡ 菜单」→「设计资料库」（adb 真实点击）进入；
+  点「隐藏精灵图」后逐页访问（7 页都渲染了接口数据、无横向滚动、无图片）；图鉴与道具详情弹层打开后按系统返回键先关弹层、
+  页面不变（壳 App 日志 `back -> page closed an overlay`）；不开弹层时返回键在资料库内逐页后退，最后回到 /play，全程没有弹「退出游戏？」。
+  证据：`reports/evidence/design-catalog-2026-11-28/phone/`（截图已缩小；`summary.json`、`logcat.txt` 去掉了地址）。
+  桌面 1280×800 与 360×740 的 Chromium 截图在同目录 `desktop/`、`chromium-phone/`。截图全部是 `?art=off`；
+  /play 菜单那张只截了菜单面板，不含棋盘精灵。
+
+## 7. 预览：分支服务
+
+合并前，分支跑在独立的常驻服务上（与 main 的 8820 / 8821、#3 的 8830 / 8831 互不影响，存档分开）：
+
+| 项 | 值 |
+|---|---|
+| 地址 | `http://<开发机IP>:8840/design`、`https://<开发机IP>:8841/design`（同一张预览证书，壳 App 内置信任） |
+| 代码 | worktree `../PokeTactics-design-preview`，每 2 分钟跟随 `origin/feat/design-catalog-pages` |
+| 配置 | `~/.config/poketactics-preview/design.env`；单元 `poketactics-design-preview.service` + `poketactics-design-preview-update.timer`（systemd --user） |
+| 存档 | `~/.local/share/poketactics-preview/saves-design` |
+
+- 手机浏览器：直接打开 `http://<开发机IP>:8840/design`（VPN 用户用 VPN 地址）。
+- 壳 App：**两指同时按住屏幕 2 秒** → 隐藏设置页 → 服务器地址填 `https://<开发机IP>:8841/play` →「保存并重新加载」；
+  进游戏后「≡ 菜单」→「设计资料库」。切回 main：同一页点「恢复默认地址」。
+- 合并后常驻预览（8820，跟随 main）2 分钟内自动带上 /design；之后停掉分支服务：
+  `systemctl --user disable --now poketactics-design-preview poketactics-design-preview-update.timer`。
+
+## 8. 没做的 / 已知限制
+
+- 渲染与动画、交互设计两块只给了入口与已有内容索引（文档、工具、docs/74 表格），没有新的演示。
+- 「强势期」「升星方向」「克制关系」是从规则数据推导的近似，不是胜率统计；设计流派的强度没有重新跑对局验证。
+- 设计流派（`catalog_advice.BUILDS`）本身没有按 arena_v2 更新，本次只校验并标出失效项，没改内容。
+- 资料库只看 arena_v2 / families_v2；旧规则（arena_v1、species_v1）仍在 /pokedex。
+- 横屏手机与 iOS 没有单独验证。

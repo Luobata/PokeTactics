@@ -343,7 +343,7 @@
           <span class="ds-result-count" id="item-count"></span></div>
         <div class="ds-grid wide" id="item-grid"></div></section>
       <section class="ds-section"><h2>宝物 ${badge('rule')}</h2><p class="ds-sub">不可合成，来源：${esc(data.treasure_source)}。</p><div class="ds-grid wide">${data.treasures.map((t) => `<div class="ds-card ds-item">${icon(t.key, 40)}<span><h3>${esc(t.name)}</h3><p>${esc(t.description)}</p>${t.tags?.length ? chips(t.tags) : ''}</span></div>`).join('')}</div></section>
-      <section class="ds-section"><h2>装备共鸣 ${badge('rule')}</h2><p class="ds-sub">同标签装备在场达到 2 / 4 件时全队生效。</p><div class="ds-grid wide">${data.resonances.map((r) => `<div class="ds-card"><h3>${esc(r.name)}</h3>${r.tiers.map((t) => `<p><strong>${t.count} 件：</strong>${esc(t.effect)}</p>`).join('')}${chips(r.items.map((i) => i.name))}</div>`).join('')}</div></section>
+      <section class="ds-section"><h2>装备共鸣 ${badge('rule')}</h2><p class="ds-sub">同标签装备在场达到 ${esc(arr(data.resonances[0]?.tiers).map((t) => t.count).join(' / '))} 件时全队生效。</p><div class="ds-grid wide">${data.resonances.map((r) => `<div class="ds-card"><h3>${esc(r.name)}</h3>${r.tiers.map((t) => `<p><strong>${t.count} 件：</strong>${esc(t.effect)}</p>`).join('')}${chips(r.items.map((i) => i.name))}</div>`).join('')}</div></section>
       <section class="ds-section"><h2>双持组合 ${badge('rule')}</h2><p class="ds-sub">同一只宝可梦同时携带两件指定装备（核心第二装备位或「双持专精」）时额外生效。</p><div class="ds-grid wide">${data.duos.map((d) => `<div class="ds-card"><h3>${esc(d.name)}</h3><div class="ds-formula">${d.items.map((i) => `${icon(i.key, 24)}${esc(i.name)}`).join('<span class="op">+</span>')}</div><p>${esc(d.effect)}</p></div>`).join('')}</div></section>
       <section class="ds-section"><h2>装备规则 ${badge('rule')}</h2><div class="ds-card"><dl class="ds-kv"><dt>装备位</dt><dd>${esc(data.rules.slots)}</dd><dt>卸下 / 拆解</dt><dd>${esc(data.rules.unequip)}</dd><dt>幸运蛋</dt><dd>全场同时最多 ${data.rules.lucky_egg_cap} 件</dd><dt>arena_v2 停用</dt><dd>${esc(data.retired.map((r) => r.name).join('、'))}（旧存档仍可读，不再合成或掉落）</dd></dl></div></section>
       <section class="ds-section" id="techniques"><h2>技能机（TM） ${badge('rule')}</h2><p class="ds-sub">${data.techniques.length} 台。${esc(data.rules.technique_cost)}；${esc(data.rules.technique_uses)}。</p>
@@ -407,17 +407,17 @@
       return `<div class="ds-board" aria-hidden="true">${[0, 1, 2].map((r) => [0, 1, 2, 3, 4, 5].map((c) => `<span class="${on.has(`${r},${c}`) ? 'on' : ''}"></span>`).join('')).join('')}</div><div class="ds-board-label"><span>↑ 前排（朝敌方）</span><span>后排</span></div>`;
     };
     return `<h2 class="ds-page-title">局内天气、地形与场地机制</h2>
-      <p class="ds-page-sub">arena_v2 每轮都有天气预报，每 5 轮换一次阶段地形；岩钉等场地由技能在战斗中铺设。双方共享同一天气。</p>
+      <p class="ds-page-sub">arena_v2 每轮都有天气预报，阶段地形按轮次轮换；岩钉等场地由技能在战斗中铺设。双方共享同一天气。</p>
       ${legend()}
       <section class="ds-section"><h2>天气怎么来 ${badge('rule')}</h2><div class="ds-card"><dl class="ds-kv">
         <dt>触发</dt><dd>${esc(s.rule)}</dd>
         <dt>前几轮</dt><dd>第 1–${s.calm_rounds} 轮平静</dd>
-        <dt>转天气</dt><dd>部分回合在第 ${s.shift_at} 秒转为另一种天气 · 实测第 6 轮起 ${pct(s.shift_rate_after_6)} 的回合会转 ${badge('derived')}</dd>
+        <dt>转天气</dt><dd>部分回合在第 ${s.shift_at} 秒转为另一种天气 · 实测第 ${s.first_shift_round} 轮起 ${pct(s.shift_rate_after_6)} 的回合会转 ${badge('derived')}</dd>
         <dt>祈天</dt><dd>${s.swap_cost} 金，每轮一次，只改自己这一场</dd>
         <dt>技能机覆盖</dt><dd>${esc(weathers.flatMap((c) => c.techniques.map((t) => t.name)).join(' / '))}在战斗中临时覆盖 ${s.window_seconds} 秒（${esc(weathers.flatMap((c) => c.items.map((t) => t.name)).join(' / '))}可延长），结束后回到本轮天气</dd>
         ${data.goggles ? `<dt>${esc(data.goggles.name)}</dt><dd>${esc(data.goggles.description)}</dd>` : ''}
       </dl><p class="ds-note">出现频率按 ${esc(s.sample)} 的预报统计（预报只由种子决定）。</p></div></section>
-      <section class="ds-section"><h2>八种天气 ${badge('rule')}</h2><p class="ds-sub">属性加成按攻击方宝可梦的属性计算（普攻也吃）。受益者数量按当前卡池的可上场形态统计 ${badge('derived')}。</p>
+      <section class="ds-section"><h2>${weathers.length} 种天气 ${badge('rule')}</h2><p class="ds-sub">属性加成按攻击方宝可梦的属性计算（普攻也吃）。受益者数量按当前卡池的可上场形态统计 ${badge('derived')}。</p>
         <div class="ds-grid wide">${weathers.map((c) => `<button type="button" class="ds-card" data-open="${esc(c.id)}"><span class="ds-climate-glyph" aria-hidden="true">${esc(c.glyph)}</span><h3>${esc(c.name)}</h3>
           <div class="ds-chips">${c.boost.map((t) => `<span class="ds-chip ok">${esc(t)} +${Math.round((c.boost_multiplier - 1) * 100)}%</span>`).join('')}${c.weak.map((t) => `<span class="ds-chip warn">${esc(t)} −${Math.round((1 - c.weak_multiplier) * 100)}%</span>`).join('')}</div>
           <ul class="ds-list">${c.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
@@ -466,7 +466,7 @@
     return `<h2 class="ds-page-title">玩法组合：当前设计能排出哪些流派</h2>
       <p class="ds-page-sub">像策划预期文档那样整理：先用规则数据推导（羁绊阈值、双断点、升星经济、装备共鸣），再列出仓库里已有的设计流派，并逐条按 arena_v2 校验。推导不了的（实际强度、胜率）不写结论。</p>
       ${legend()}
-      <section class="ds-section"><h2>羁绊流派 ${badge('derived')}</h2><p class="ds-sub">每个羁绊：阈值与深度断点来自规则；「最低成本」取卡池里最便宜的成员家族凑关键档；「强势期」= max(所需人口对应的等级, 最贵成员在商店出现率 ≥10% 的等级)；克制按属性克制表。点卡片看核心、联动道具与克制关系。</p>
+      <section class="ds-section"><h2>羁绊流派 ${badge('derived')}</h2><p class="ds-sub">每个羁绊：阈值与深度断点来自规则；「最低成本」取卡池里最便宜的成员家族凑关键档；「强势期」= ${esc(data.phase_rule)}；克制按属性克制表。点卡片看核心、联动道具与克制关系。</p>
         <div class="ds-toolbar"><span class="ds-seg" role="group" aria-label="羁绊类别">${[['', '全部'], ['element', '属性羁绊'], ['tactic', '战术羁绊']].map(([k, l]) => `<button type="button" data-kind="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</span>
           <select id="arch-phase" aria-label="强势期"><option value="">全部强势期</option><option>前期</option><option>中期</option><option>后期</option></select><span class="ds-result-count" id="arch-count"></span></div>
         <div class="ds-grid wide" id="arch-grid"></div></section>
@@ -562,7 +562,7 @@
     <div class="ds-stat-row"><div class="ds-stat"><strong>${data.stats.pmd_species}</strong><span>种 PMD 帧动画精灵</span></div><div class="ds-stat"><strong>${data.stats.scenarios}</strong><span>个联动场景</span></div><div class="ds-stat"><strong>${data.stats.climate_overlays}</strong><span>种天气战场画面</span></div><div class="ds-stat"><strong>${data.stats.motion_packs}</strong><span>个动作包</span></div><div class="ds-stat"><strong>${data.stats.vfx_packs}</strong><span>个特效包</span></div></div>
     <section class="ds-section"><h2>工具入口</h2><div class="ds-grid">${data.tools.map((t) => `<a class="ds-card" href="${esc(t.href)}"><h3>${esc(t.name)} →</h3><p>${esc(t.detail)}</p></a>`).join('')}</div></section>
     <section class="ds-section"><h2>精灵预览</h2><p class="ds-sub">${esc(data.note)}</p>${art ? `<div class="ds-sprite-strip">${data.pmd_sample.map((sid) => sprite(sid, '', '', '')).join('')}</div>` : '<p class="ds-muted">已隐藏精灵图（?art=off）。</p>'}
-      <p class="ds-note">道具图标（原创矢量）：</p><div class="ds-sprite-strip">${['band', 'hardstone', 'magnet', 'shoes', 'bell', 'charcoal', 'mysticwater', 'spark'].map((k) => icon(k, 36)).join('')}</div></section>
+      <p class="ds-note">道具图标（原创矢量）：</p><div class="ds-sprite-strip">${arr(data.icon_keys).map((k) => icon(k, 36)).join('')}</div></section>
     <section class="ds-section"><h2>天气战场画面</h2><p class="ds-sub">回放与准备阶段棋盘按天气叠加氛围动画（docs/69 §3）。</p>${chips(data.climates.map((c) => `${c.glyph} ${c.name}`))}</section>
     <section class="ds-section"><h2>联动场景库</h2><p class="ds-sub">固定阵容回放，用来看特性 / 羁绊 / 装备的演出。</p><div class="ds-grid">${data.scenarios.map((s) => `<a class="ds-card" href="${esc(s.href)}"><h3>${esc(s.label)}</h3><p>${esc(s.description)}</p></a>`).join('')}</div></section>
     <section class="ds-section"><h2>相关设计文档</h2>${docList(data.docs)}</section>`;
