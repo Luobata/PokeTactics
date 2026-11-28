@@ -79,8 +79,8 @@ class PortalRoutes(unittest.TestCase):
         paths = ('/', '/pokedex', '/pokedex/', '/guide', '/tools', '/play', '/play/',
                  '/demo', '/roster', '/match', '/experiments', '/synergy', '/scenarios',
                  '/items', '/anim?seed=7', '/animation-lab', '/animation-editor',
-                 '/device', '/expedition', '/acceptance')
-        primary = {'/', '/pokedex', '/guide', '/tools', '/play'}
+                 '/device', '/expedition', '/acceptance', '/design', '/design/dex', '/design/playstyles')
+        primary = {'/', '/pokedex', '/guide', '/tools', '/play', '/design'}
         for path in paths:
             with self.subTest(path=path):
                 body, headers = self.read(path)
@@ -91,6 +91,7 @@ class PortalRoutes(unittest.TestCase):
                 nav.feed(html)
                 self.assertEqual({a['href'] for a in nav.links}, primary)
                 route = path.split('?')[0].rstrip('/') or '/'
+                route = '/design' if route.startswith('/design/') else route
                 expected = route if route in primary else '/tools'
                 self.assertEqual([a['href'] for a in nav.links if a.get('aria-current') == 'page'], [expected])
 

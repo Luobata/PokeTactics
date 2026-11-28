@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#22372e">
+  <title>PokeTactics · 设计资料库</title>
+  <link rel="stylesheet" href="/play/assets/play_tokens.css">
+  <link rel="stylesheet" href="/hub/assets/design.css">
+  <script src="/play/assets/play_icons.js" defer></script>
+  <script src="/hub/assets/design.js" defer></script>
+</head>
+<body class="ds-body">
+  <main id="ds-app" class="ds-app" aria-label="设计资料库">
+    <header class="ds-head">
+      <div>
+        <p class="ds-eyebrow">DESIGN LIBRARY · 与试玩并列</p>
+        <h1><a href="/design" data-nav>设计资料库</a></h1>
+        <p class="ds-lead">按模块分块：策略玩法、渲染与动画、交互设计。内容全部从游戏现行规则（新开局默认的 arena_v2）现算，不另存一份数据。</p>
+      </div>
+      <div class="ds-head-actions">
+        <a class="ds-play" href="/play">回到试玩 <span aria-hidden="true">→</span></a>
+        <button type="button" class="ds-art-toggle" id="ds-art-toggle" aria-pressed="false">隐藏精灵图</button>
+      </div>
+    </header>
+    <nav class="ds-tabs" id="ds-tabs" aria-label="资料库分区"></nav>
+    <section id="ds-view" class="ds-view" aria-live="polite">
+      <div class="ds-loading" role="status"><span class="ds-ball" aria-hidden="true"></span>正在整理资料…</div>
+    </section>
+  </main>
+  <div id="ds-sheet" class="ds-sheet" hidden>
+    <div class="ds-sheet-backdrop" data-close></div>
+    <div class="ds-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="ds-sheet-title">
+      <div class="ds-sheet-bar"><span class="ds-sheet-grip" aria-hidden="true"></span><button type="button" class="ds-close" data-close aria-label="关闭详情">关闭 ✕</button></div>
+      <div class="ds-sheet-body" id="ds-sheet-body"></div>
+    </div>
+  </div>
+  <noscript><p class="ds-noscript">请启用 JavaScript 查看设计资料库，或直接<a href="/play">进入试玩</a>。</p></noscript>
+</body>
+</html>
