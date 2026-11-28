@@ -101,7 +101,11 @@ class UpdatePanel(
         status.text = message
         detail.text = sub
         action.visibility = if (button == null) View.GONE else View.VISIBLE
-        if (button != null) action.text = button
+        if (button != null) {
+            action.text = button
+            // Keep keyboard / accessibility focus on the next step (重试 after a failure, 安装 …).
+            action.post { action.requestFocus() }
+        }
         bar.visibility = if (next == "downloading") View.VISIBLE else View.GONE
         Log.i(TAG, "update panel $next")
     }
