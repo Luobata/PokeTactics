@@ -264,7 +264,8 @@ class UpdateRun(ShellRun):
             note = page.eval("document.getElementById('app-version-note').textContent")
             self.check("menu shows the current version", self.record["versionName"] in note, note=note,
                        shot=self.shot("menu-after-update"))
-            self.finger(page, "[data-menu-close]")
+            self.back_key()  # the overlay stack closes the menu (docs/74 §4)
+            page.wait("!document.body.classList.contains('phone-menu-open')", 10, "menu closed by back")
             time.sleep(0.5)
 
             # 6. 刷新游戏内容 keeps the save slot.
