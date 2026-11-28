@@ -132,14 +132,24 @@ class UpdateRun(ShellRun):
             time.sleep(0.6)
 
     def relaunch(self) -> Page:
-        """New App process after the update: bind the tether for it, retry if the first load beat it."""
-        self.adb.shell("logcat -c", check=False)
+        """New App process after the update. The tether lives on the WebView, so the first
+        load of the new process races it; once it is bound, reload the page through DevTools."""
         self.adb.shell(f"am start -W -n {ACTIVITY}", timeout=60)
-        time.sleep(1.0)
+        time.sleep(1.5)
         self.start_tether()
-        if "error page" in self.wait_log(r"page ready|error page", 40):
-            self.tap_view("error_retry", PKG + "/")
-            self.wait_log(r"page ready", 45)
+        pid = self.adb.shell(f"pidof {PKG}", check=False).strip().split()[0]
+        self.cdp = shell_e2e.WebViewCdp(self.adb, f"webview_devtools_remote_{pid}")
+        target = None
+        for _ in range(30):
+            pages = [t for t in self.cdp.call("Target.getTargets")["targetInfos"] if t["type"] == "page"]
+            target = next((t["targetId"] for t in pages), None)
+            if target:
+                break
+            time.sleep(0.5)
+        if not target:
+            raise E2EFailure("the relaunched App has no page")
+        Page(self.cdp, target).send("Page.reload", {"ignoreCache": True})
+        self.wait_log(r"page ready", 45)
         return self.attach()
 
     def press_installer(self) -> str:
@@ -168,6 +178,9 @@ class UpdateRun(ShellRun):
             self.adb.shell("settings put system pointer_location 0", check=False)
             self.start_server()
             new_code = int(self.record["versionCode"])
+            # A previous run may have left the installer's 「已安装」 screen behind.
+            for installer in INSTALLERS:
+                self.adb.shell(f"am force-stop {installer}", check=False)
             # 1. Old version A, as a new player who never allowed installs from the App.
             self.adb.run("install", "-r", "-d", self.args.old_apk, timeout=180)
             self.adb.shell(f"pm clear {PKG}", check=False)
@@ -218,7 +231,7 @@ class UpdateRun(ShellRun):
             self.back_key()
             self.wait_log(r"update install: system installer", 15)
             deadline = time.monotonic() + 20
-            while time.monotonic() < deadline and not any(i in self.focus() for i in INSTALLERS):
+            while time.monotonic() < deadline and "PackageInstallerActivity" not in self.focus():
                 time.sleep(0.5)
             time.sleep(1.0)
             self.log("installer", focus=self.focus(), shot=self.shot("system-installer"))
@@ -240,7 +253,9 @@ class UpdateRun(ShellRun):
             # 5. Relaunch: saved address kept, page reports the new version.
             page = self.relaunch()
             self.settle_game(page)
-            app = page.wait("window.PlayMobile && PlayMobile.status.app", 15, "app_info after the update")
+            # Wait for the quiet check of the new process (latestCode arrives with it).
+            app = page.wait("window.PlayMobile && PlayMobile.status.app && PlayMobile.status.app.latestCode"
+                            " ? PlayMobile.status.app : null", 20, "app_info with the quiet check after the update")
             self.check("after the update the App runs the new version", app.get("versionCode") == new_code
                        and app.get("updateAvailable") is False, app=app)
             self.finger(page, "#menu-button")
