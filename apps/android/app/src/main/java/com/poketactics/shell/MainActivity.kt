@@ -74,7 +74,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var updatePanel: UpdatePanel
     private lateinit var updateBanner: TextView
     private var latestUpdate: Updater.Info? = null
-    private var autoChecked = false
+    // Quiet startup check: 0 not yet, 1 running, 2 done. A failure (network not up yet)
+    // goes back to 0 so the next page load tries again.
+    private var autoCheck = 0
     private var refreshPending = false
     private val hideBanner = Runnable { updateBanner.visibility = View.GONE }
     private val refreshFallback = Runnable { finishRefresh("timeout") }
@@ -380,10 +382,12 @@ class MainActivity : ComponentActivity() {
 
     /** Once per launch, after the game loaded: look for a newer App quietly. */
     private fun quietUpdateCheck() {
-        if (autoChecked) return
-        autoChecked = true
+        if (autoCheck != 0) return
+        autoCheck = 1
         updater.check { result ->
-            val info = result.getOrNull() ?: return@check
+            val info = result.getOrNull()
+            autoCheck = if (info == null) 0 else 2
+            if (info == null) return@check
             latestUpdate = info
             notifyPage()
             if (info.newerThanInstalled() && !updatePanel.isShowing) {
