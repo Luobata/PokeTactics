@@ -52,7 +52,7 @@
     const host = $("phone-menu-links");
     if (!host || host.dataset.built) return;
     host.dataset.built = "1";
-    const keep = ["营地首页", "战术图鉴", "玩法指南"];
+    const keep = ["营地首页", "设计资料库", "战术图鉴", "玩法指南"];
     const links = [...document.querySelectorAll(".portal-nav a")]
       .filter((a) => keep.includes(a.textContent.trim()));
     for (const link of links) {

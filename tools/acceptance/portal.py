@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 
 NAV_LINKS = (("/", "营地首页"), ("/play", "游戏试玩"),
-             ("/pokedex", "战术图鉴"), ("/guide", "玩法指南"),
+             ("/design", "设计资料库"), ("/pokedex", "战术图鉴"), ("/guide", "玩法指南"),
              ("/tools", "调试工具"))
 PORTAL_ROUTES = ("/", "/pokedex", "/guide", "/tools")
 
@@ -30,6 +30,8 @@ def wrap_page(page, path):
     if 'aria-label="全站导航"' in page:
         return page
     path = path.rstrip('/') or '/'
+    if path.startswith('/design/'):
+        path = '/design'  # 设计资料库的子页（docs/75）
     active = path if path in dict(NAV_LINKS) else '/tools'
     links = ''.join(
         f'<a href="{url}"' + (' aria-current="page"' if url == active else '')

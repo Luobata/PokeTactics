@@ -478,6 +478,8 @@ def _pmd_manifest(species: str) -> dict:
             "species": rows, "fallback": fallback, "actions": actions}
 
 
+DESIGN_PAGES = ("dex", "items", "climate", "playstyles", "render", "interaction", "gaps")
+
 PLAY_ASSETS = {
     "/play/assets/play.css": ("play.css", "text/css; charset=utf-8"),
     "/play/assets/play.js": ("play.js", "text/javascript; charset=utf-8"),
@@ -707,6 +709,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(403, "Use the backup export endpoint")
         if parsed.path.rstrip('/') in ('', '/pokedex', '/guide', '/tools'):
             self._play_asset("hub.html", "text/html; charset=utf-8")
+        elif parsed.path.rstrip('/') == '/design' or (
+                parsed.path.startswith('/design/') and parsed.path[8:].strip('/') in DESIGN_PAGES):
+            # 设计资料库（docs/75）：与 /play 并列的只读设计页，数据由 /api/design/* 现算。
+            self._play_asset("design.html", "text/html; charset=utf-8")
+        elif parsed.path.startswith("/api/design/"):
+            import design_catalog
+            name = parsed.path[len("/api/design/"):].strip('/')
+            if name not in design_catalog.SECTIONS:
+                return self._json({"ok": False, "error": "未知资料分区"}, 404)
+            with _LOCK:
+                payload = design_catalog.section(name)
+            return self._json(payload, 200, {"Cache-Control": "no-cache"})
         elif parsed.path in ("/api/portal/families", "/api/portal/species"):
             from family_catalog import catalog_view, reference_view
             from arena_families import VERSION
@@ -736,7 +750,9 @@ class Handler(SimpleHTTPRequestHandler):
                       "/hub/assets/family_dex.css": ("family_dex.css", "text/css; charset=utf-8"),
                       "/hub/assets/hub.css": ("hub.css", "text/css; charset=utf-8"),
                       "/hub/assets/hub.js": ("hub.js", "text/javascript; charset=utf-8"),
-                      "/hub/assets/portal.css": ("portal.css", "text/css; charset=utf-8")}
+                      "/hub/assets/portal.css": ("portal.css", "text/css; charset=utf-8"),
+                      "/hub/assets/design.js": ("design.js", "text/javascript; charset=utf-8"),
+                      "/hub/assets/design.css": ("design.css", "text/css; charset=utf-8")}
             asset = assets.get(parsed.path)
             if asset is None:
                 return self.send_error(404)
