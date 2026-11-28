@@ -231,6 +231,11 @@ body.ds-sheet-open { overflow: hidden; }
   .ds-table { font-size: var(--fs-sm, 12px); }
   .ds-table th, .ds-table td { padding: 7px 8px; }
   .ds-matrix th, .ds-matrix td, .ds-matrix td button { width: 36px; height: 36px; }
+  /* Wide tables (gap list, overlay stack) become one card per row. */
+  .ds-table.ds-stack thead { display: none; }
+  .ds-table.ds-stack tr { display: block; padding: 8px 10px; border-bottom: 1px solid #e3e8dc; }
+  .ds-table.ds-stack td { display: grid; grid-template-columns: 76px 1fr; gap: 8px; padding: 3px 0; border: 0; white-space: normal; }
+  .ds-table.ds-stack td::before { content: attr(data-label); color: var(--ds-muted); font-size: var(--fs-xs, 11px); padding-top: 1px; }
   .ds-matrix { border-spacing: 2px; }
   .ds-sheet-panel { top: auto; left: 0; width: 100%; height: 92vh; height: 92dvh; border-radius: 18px 18px 0 0; animation-name: ds-up; }
   .ds-sheet-bar { justify-content: space-between; border-radius: 18px 18px 0 0; }

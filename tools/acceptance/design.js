@@ -550,8 +550,8 @@
     gapCount = data.gaps.length;
     renderTabs();
     return `<h2 class="ds-page-title">缺口清单</h2><p class="ds-page-sub">页面想展示、但游戏数据里没有对应字段的地方；以及数据本身的不一致。每条都由服务端在生成页面数据时自动检出，不是手写的待办。</p>
-      <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th scope="col">页面</th><th scope="col">模块</th><th scope="col">缺口</th><th scope="col">影响 / 处理</th></tr></thead><tbody>
-      ${data.gaps.map((g) => `<tr><td><a data-nav href="${esc(href(g.page))}">${esc(pages[g.page] || g.page)}</a></td><td>${esc(g.area)}<span class="ds-delta" style="color:var(--ds-muted)">${esc(g.field)}</span></td><td>${esc(g.detail)}</td><td>${esc(g.impact)}</td></tr>`).join('')}
+      <div class="ds-table-wrap"><table class="ds-table ds-stack"><thead><tr><th scope="col">页面</th><th scope="col">模块</th><th scope="col">缺口</th><th scope="col">影响 / 处理</th></tr></thead><tbody>
+      ${data.gaps.map((g) => `<tr><td data-label="页面"><a data-nav href="${esc(href(g.page))}">${esc(pages[g.page] || g.page)}</a></td><td data-label="模块"><span>${esc(g.area)}<span class="ds-delta" style="color:var(--ds-muted)">${esc(g.field)}</span></span></td><td data-label="缺口">${esc(g.detail)}</td><td data-label="影响 / 处理">${esc(g.impact || '—')}</td></tr>`).join('')}
       </tbody></table></div>`;
   };
 
@@ -570,7 +570,7 @@
     <p class="ds-page-sub">手机与桌面的操作设计。下表直接取自 docs/74 的实现表（手机交互层、弹层栈）和 play_tokens.css 的设计变量；改文档或变量，这里跟着变。</p>
     <section class="ds-section"><h2>入口</h2><div class="ds-grid">${data.entries.map((t) => `<a class="ds-card" href="${esc(t.href)}"><h3>${esc(t.name)} →</h3><p>${esc(t.detail)}</p></a>`).join('')}</div></section>
     <section class="ds-section"><h2>手机操作清单</h2><p class="ds-sub">编号对应手机体验审计的问题。</p><div class="ds-table-wrap"><table class="ds-table"><thead><tr><th scope="col">编号</th><th scope="col">实现</th></tr></thead><tbody>${data.phone.map((r) => `<tr><th scope="row">${esc(r.code)}</th><td>${esc(r.detail)}</td></tr>`).join('')}</tbody></table></div></section>
-    <section class="ds-section"><h2>返回键 / Esc：统一弹层栈</h2><p class="ds-sub">层级高的先关；战斗 / 结算不可关。资料库自己的详情弹层也接到了壳 App 的返回键。</p><div class="ds-table-wrap"><table class="ds-table"><thead><tr><th scope="col">层级</th><th scope="col">弹层</th><th scope="col">关闭方式</th><th scope="col">备注</th></tr></thead><tbody>${data.overlay.map((r) => `<tr><td class="num">${esc(r.layer)}</td><td>${esc(r.id)}</td><td>${esc(r.close)}</td><td>${esc(r.note)}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="ds-section"><h2>返回键 / Esc：统一弹层栈</h2><p class="ds-sub">层级高的先关；战斗 / 结算不可关。资料库自己的详情弹层也接到了壳 App 的返回键。</p><div class="ds-table-wrap"><table class="ds-table ds-stack"><thead><tr><th scope="col">层级</th><th scope="col">弹层</th><th scope="col">关闭方式</th><th scope="col">备注</th></tr></thead><tbody>${data.overlay.map((r) => `<tr><td class="num" data-label="层级">${esc(r.layer)}</td><td data-label="弹层">${esc(r.id)}</td><td data-label="关闭方式">${esc(r.close)}</td><td data-label="备注">${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table></div></section>
     <section class="ds-section"><h2>设计变量</h2>${chips(data.tokens.map((t) => `${t.name}: ${t.value}`))}</section>
     <section class="ds-section"><h2>相关设计文档</h2>${docList(data.docs)}</section>
     ${source(data.source)}`;
