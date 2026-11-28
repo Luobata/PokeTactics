@@ -266,7 +266,7 @@ def build_manifest(*, asset_root=None, pc_metrics=None):
                                   "evidence": evidence}
     manifest = {
         "schema_version": SCHEMA_VERSION, "game_id": "poketactics",
-        "logical_roots": {"project": ".", "pokewalk_assets": "../ESP32-PokemonGo/assets"},
+        "logical_roots": {"project": ".", "pokewalk_assets": "vendor/pokewalk/assets"},
         "provenance": {"art": {key: provenance.get(key) for key in ("repository", "commit", "source_mode", "palette_rule")},
                        "art_ownership": "Original Pokemon sprite/palette material referenced through PokeWalk; not original PokeTactics artwork.",
                        "font": {"source": "PokeWalk assets/font16.bin", "upstream_font_identity": "not recorded by this binary; requires provenance verification before redistribution"},
@@ -326,7 +326,7 @@ def validate_manifest(manifest, *, asset_root=None):
             or not isinstance(manifest.get("game_id"), str)
             or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", manifest["game_id"])):
         raise ManifestError("unsupported manifest schema/game")
-    asset_root = Path(asset_root) if asset_root is not None else ROOT.parent / "ESP32-PokemonGo" / "assets"
+    asset_root = Path(asset_root) if asset_root is not None else ROOT / "vendor" / "pokewalk" / "assets"
     roots = {"project": ROOT, "pokewalk_assets": asset_root}
     blobs = {}
     if set(manifest["assets"]) != {"front", "palettes", "font16"}:

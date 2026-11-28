@@ -193,7 +193,7 @@ def write_wav(path: Path, samples, gain=1.0):
 def main() -> None:
     ap = argparse.ArgumentParser(description="BGM 环节样带渲染器")
     ap.add_argument("--pokewalk", default=str(
-        ROOT.parent / "ESP32-PokemonGo"))
+        ROOT / "vendor" / "pokewalk"))
     ap.add_argument("--out", default=str(
         ROOT / "reports/evidence/bgm-2026-09-14"))
     args = ap.parse_args()

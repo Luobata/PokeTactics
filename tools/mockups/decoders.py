@@ -1,6 +1,6 @@
 """PokeWalk 素材解码器（设计稿渲染用）。
 
-解码 ../ESP32-PokemonGo/assets/ 下的三个二进制格式为 PIL 图像：
+解码 vendor/pokewalk/assets/（fork 自 ESP32-PokemonGo）下的三个二进制格式为 PIL 图像：
 - gen1_front.bin (FRNT)：151 张正面精灵，2bpp，分 40/48/56 三段；
 - palettes.bin (PALS)：146 套普通 + 146 套闪光 × 4 色 RGB565 + 每只索引；
 - font16.bin (FNT1)：16×16 1bpp 中文点阵 + 码点表；
@@ -15,8 +15,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-# PokeTactics/tools/mockups/ -> 上三级到 luobata/，再进 ESP32-PokemonGo/assets
-POKEWALK = Path(__file__).resolve().parent.parent.parent.parent / "ESP32-PokemonGo" / "assets"
+# PokeWalk（ESP32-PokemonGo）的像素资源已 fork 进仓库：vendor/pokewalk/assets（tools/sync_pokewalk.py）
+POKEWALK = Path(__file__).resolve().parents[2] / "vendor" / "pokewalk" / "assets"
 GEN2_FRONT = Path(__file__).resolve().parents[2] / "assets" / "gen2"
 GEN3_FRONT = Path(__file__).resolve().parents[2] / "assets" / "gen3"
 GEN2_SPECIES = frozenset(range(152, 252))
