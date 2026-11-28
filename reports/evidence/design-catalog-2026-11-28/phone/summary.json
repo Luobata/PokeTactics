@@ -1,0 +1,444 @@
+{
+  "ok": true,
+  "serial": "dora-cloud-phone",
+  "via": "shell",
+  "steps": [
+    {
+      "step": "device",
+      "t": 0.3,
+      "model": "Pixel 9a",
+      "manufacturer": "Google",
+      "android": "15",
+      "sdk": "35",
+      "chrome": "128.0.6613.88",
+      "screen": "1080x2424"
+    },
+    {
+      "step": "ok  apk downloadable from the preview",
+      "t": 1.7,
+      "url": "http://127.0.0.1:8840/app/PokeTactics.apk",
+      "bytes": 2714467,
+      "contentType": "application/vnd.android.package-archive"
+    },
+    {
+      "step": "installed",
+      "t": 2.6,
+      "version": "1.0.139"
+    },
+    {
+      "step": "error page",
+      "t": 18.8,
+      "line": "error page: 连接超时（15 秒）：确认手机连着公司内网 / VPN"
+    },
+    {
+      "step": "tether bound",
+      "t": 18.9,
+      "phone": "localhost:8851",
+      "server": "127.0.0.1:8840"
+    },
+    {
+      "step": "ok  settings page opened from the error page",
+      "t": 20.7,
+      "focus": "mCurrentFocus=Window{8771bfa u0 com.poketactics.shell/com.poketactics.shell.SettingsActivity}"
+    },
+    {
+      "step": "settings",
+      "t": 21.8,
+      "url": "http://localhost:8851/play"
+    },
+    {
+      "step": "phone menu",
+      "t": 27.6
+    },
+    {
+      "step": "ok  phone menu opens the design library",
+      "t": 29.1,
+      "url": "http://localhost:8851/design"
+    },
+    {
+      "step": "ok  dex: no sideways scroll on the phone",
+      "t": 32.4,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  dex: rendered from the API",
+      "t": 32.4,
+      "cards": 69,
+      "rows": 0,
+      "images": 0
+    },
+    {
+      "step": "sheet",
+      "t": 34.3
+    },
+    {
+      "step": "ok  back key closes the dex-detail sheet first",
+      "t": 35.8,
+      "line": "back -> page closed an overlay",
+      "hidden": true,
+      "path": "/design/dex",
+      "id": null
+    },
+    {
+      "step": "ok  items: no sideways scroll on the phone",
+      "t": 37.7,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  items: rendered from the API",
+      "t": 37.8,
+      "cards": 81,
+      "rows": 8,
+      "images": 0
+    },
+    {
+      "step": "sheet",
+      "t": 39.6
+    },
+    {
+      "step": "ok  back key closes the items-detail sheet first",
+      "t": 41.2,
+      "line": "back -> page closed an overlay",
+      "hidden": true,
+      "path": "/design/items",
+      "id": null
+    },
+    {
+      "step": "ok  climate: no sideways scroll on the phone",
+      "t": 43.1,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  climate: rendered from the API",
+      "t": 43.1,
+      "cards": 16,
+      "rows": 3,
+      "images": 0
+    },
+    {
+      "step": "ok  playstyles: no sideways scroll on the phone",
+      "t": 45.3,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  playstyles: rendered from the API",
+      "t": 45.3,
+      "cards": 85,
+      "rows": 25,
+      "images": 0
+    },
+    {
+      "step": "ok  render: no sideways scroll on the phone",
+      "t": 48.5,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  render: rendered from the API",
+      "t": 48.5,
+      "cards": 53,
+      "rows": 0,
+      "images": 0
+    },
+    {
+      "step": "ok  interaction: no sideways scroll on the phone",
+      "t": 50.7,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  interaction: rendered from the API",
+      "t": 50.7,
+      "cards": 14,
+      "rows": 32,
+      "images": 0
+    },
+    {
+      "step": "ok  gaps: no sideways scroll on the phone",
+      "t": 52.7,
+      "sw": 411,
+      "w": 411
+    },
+    {
+      "step": "ok  gaps: rendered from the API",
+      "t": 52.7,
+      "cards": 0,
+      "rows": 10,
+      "images": 0
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 54.0,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 56.4,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 58.7,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 61.1,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 63.5,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 66.0,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 68.4,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back inside the library is handled by the page",
+      "t": 70.9,
+      "line": "back -> page closed an overlay"
+    },
+    {
+      "step": "ok  back from the library returns to the game",
+      "t": 72.6,
+      "path": [
+        "/design/interaction",
+        "/design/render",
+        "/design/playstyles",
+        "/design/climate",
+        "/design/items",
+        "/design/dex",
+        "/design",
+        "/play"
+      ]
+    }
+  ],
+  "app": "com.poketactics.shell",
+  "checks": {
+    "apk downloadable from the preview": {
+      "ok": true,
+      "url": "http://127.0.0.1:8840/app/PokeTactics.apk",
+      "bytes": 2714467,
+      "contentType": "application/vnd.android.package-archive"
+    },
+    "settings page opened from the error page": {
+      "ok": true,
+      "focus": "mCurrentFocus=Window{8771bfa u0 com.poketactics.shell/com.poketactics.shell.SettingsActivity}"
+    },
+    "phone menu opens the design library": {
+      "ok": true,
+      "url": "http://localhost:8851/design"
+    },
+    "dex: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "dex: rendered from the API": {
+      "ok": true,
+      "cards": 69,
+      "rows": 0,
+      "images": 0
+    },
+    "back key closes the dex-detail sheet first": {
+      "ok": true,
+      "line": "back -> page closed an overlay",
+      "hidden": true,
+      "path": "/design/dex",
+      "id": null
+    },
+    "items: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "items: rendered from the API": {
+      "ok": true,
+      "cards": 81,
+      "rows": 8,
+      "images": 0
+    },
+    "back key closes the items-detail sheet first": {
+      "ok": true,
+      "line": "back -> page closed an overlay",
+      "hidden": true,
+      "path": "/design/items",
+      "id": null
+    },
+    "climate: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "climate: rendered from the API": {
+      "ok": true,
+      "cards": 16,
+      "rows": 3,
+      "images": 0
+    },
+    "playstyles: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "playstyles: rendered from the API": {
+      "ok": true,
+      "cards": 85,
+      "rows": 25,
+      "images": 0
+    },
+    "render: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "render: rendered from the API": {
+      "ok": true,
+      "cards": 53,
+      "rows": 0,
+      "images": 0
+    },
+    "interaction: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "interaction: rendered from the API": {
+      "ok": true,
+      "cards": 14,
+      "rows": 32,
+      "images": 0
+    },
+    "gaps: no sideways scroll on the phone": {
+      "ok": true,
+      "sw": 411,
+      "w": 411
+    },
+    "gaps: rendered from the API": {
+      "ok": true,
+      "cards": 0,
+      "rows": 10,
+      "images": 0
+    },
+    "back inside the library is handled by the page": {
+      "ok": true,
+      "line": "back -> page closed an overlay"
+    },
+    "back from the library returns to the game": {
+      "ok": true,
+      "path": [
+        "/design/interaction",
+        "/design/render",
+        "/design/playstyles",
+        "/design/climate",
+        "/design/items",
+        "/design/dex",
+        "/design",
+        "/play"
+      ],
+      "shot": "15-back-in-game.png"
+    }
+  },
+  "pages": {
+    "overview": {
+      "cards": 7,
+      "shot": "04-design-overview.png"
+    },
+    "dex": {
+      "cards": 69,
+      "rows": 0,
+      "images": 0,
+      "shot": "05-design-dex.png"
+    },
+    "items": {
+      "cards": 81,
+      "rows": 8,
+      "images": 0,
+      "shot": "07-design-items.png"
+    },
+    "climate": {
+      "cards": 16,
+      "rows": 3,
+      "images": 0,
+      "shot": "09-design-climate.png"
+    },
+    "playstyles": {
+      "cards": 85,
+      "rows": 25,
+      "images": 0,
+      "shot": "10-design-playstyles.png"
+    },
+    "render": {
+      "cards": 53,
+      "rows": 0,
+      "images": 0,
+      "shot": "12-design-render.png"
+    },
+    "interaction": {
+      "cards": 14,
+      "rows": 32,
+      "images": 0,
+      "shot": "13-design-interaction.png"
+    },
+    "gaps": {
+      "cards": 0,
+      "rows": 10,
+      "images": 0,
+      "shot": "14-design-gaps.png"
+    }
+  },
+  "device": {
+    "model": "Pixel 9a",
+    "manufacturer": "Google",
+    "android": "15",
+    "sdk": "35",
+    "chrome": "128.0.6613.88",
+    "screen": "1080x2424"
+  },
+  "app_version": "1.0.139",
+  "tether": {
+    "phone": "localhost:8851",
+    "server": "127.0.0.1:8840"
+  },
+  "loaded_via_settings": true,
+  "base": "http://localhost:8851",
+  "back_path": [
+    "/design/interaction",
+    "/design/render",
+    "/design/playstyles",
+    "/design/climate",
+    "/design/items",
+    "/design/dex",
+    "/design",
+    "/play"
+  ],
+  "errors": [],
+  "seconds": 78.0,
+  "screenshots": [
+    "00-play-menu-entry.jpg",
+    "01-overview.jpg",
+    "02-dex.jpg",
+    "03-dex-detail.jpg",
+    "04-items.jpg",
+    "05-items-detail.jpg",
+    "06-climate.jpg",
+    "07-playstyles.jpg",
+    "08-playstyles-builds.jpg",
+    "09-render.jpg",
+    "10-interaction.jpg",
+    "11-gaps.jpg"
+  ],
+  "commit": "6cfc64f"
+}

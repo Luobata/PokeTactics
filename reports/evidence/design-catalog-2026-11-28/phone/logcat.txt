@@ -1,0 +1,22 @@
+11-28 23:34:59.694 I/PokeTacticsShell(25361): load https://<redacted>/play
+11-28 23:34:59.732 I/PokeTacticsShell(25361): insets statusBars=true navigationBars=true cutoutTop=152
+11-28 23:34:59.741 I/PokeTacticsShell(25361): insets statusBars=false navigationBars=false cutoutTop=152
+11-28 23:34:59.784 I/PokeTacticsShell(25361): insets statusBars=false navigationBars=false cutoutTop=152
+11-28 23:35:14.708 W/PokeTacticsShell(25361): error page: 连接超时（15 秒）：确认手机连着公司内网 / VPN
+11-28 23:35:18.517 I/PokeTacticsShell(25361): load http://localhost:8851/play
+11-28 23:35:18.531 I/PokeTacticsShell(25361): insets statusBars=false navigationBars=true cutoutTop=152
+11-28 23:35:18.645 I/PokeTacticsShell(25361): insets statusBars=false navigationBars=false cutoutTop=152
+11-28 23:35:19.744 I/PokeTacticsShell(25361): page ready http://localhost:8851/play
+11-28 23:35:24.835 I/PokeTacticsShell(25361): page ready http://localhost:8851/design
+11-28 23:35:24.844 I/PokeTacticsShell(25361): page ready http://localhost:8851/design
+11-28 23:35:31.280 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:36.684 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:50.052 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:52.348 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:54.726 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:57.054 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:35:59.472 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:36:01.956 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:36:04.421 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:36:06.881 I/PokeTacticsShell(25361): back -> page closed an overlay
+11-28 23:36:07.148 I/PokeTacticsShell(25361): page ready http://localhost:8851/play
