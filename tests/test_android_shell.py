@@ -81,9 +81,10 @@ class PreviewWiring(unittest.TestCase):
             result = subprocess.run(['bash', '-n', str(path)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, name + result.stderr)
             self.assertTrue(os.access(path, os.X_OK), f'{name} is executable')
-        result = subprocess.run([sys.executable, '-m', 'py_compile', str(ROOT / 'tools/android/shell_e2e.py')],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for script in ('shell_e2e.py', 'design_shell_e2e.py', 'update_e2e.py'):
+            result = subprocess.run([sys.executable, '-m', 'py_compile', str(ROOT / 'tools/android' / script)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, script + result.stderr)
 
     def test_build_script_keeps_trust_narrow_and_keys_outside_the_repo(self):
         build = (ROOT / 'tools/android/build.sh').read_text()
