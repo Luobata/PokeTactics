@@ -1,0 +1,62 @@
+{
+  "upstream": "https://github.com/Luobata/ESP32-PokemonGo",
+  "commit": "e1986592c5cd93ea40099098c381d0a8113ebb0a",
+  "uncommitted_changes": false,
+  "files": {
+    "assets/gen1_front.bin": {
+      "sha256": "06ddf4ff50a6837b0516c1521886f7edbe805a686be401c062e586d03d065cd1",
+      "bytes": 150290,
+      "used_by": "tools/mockups/decoders.py (Gen 1 front sprites, classic renderer and art manifest)"
+    },
+    "assets/palettes.bin": {
+      "sha256": "684c3e3378776508bcebdb4e3e7f690e0280b299719b5333bb6b0a8f91d15b70",
+      "bytes": 4183,
+      "used_by": "tools/mockups/decoders.py (sprite palettes)"
+    },
+    "assets/font16.bin": {
+      "sha256": "4cda906ec49f7a6282a8ba40ce8d4c4d6dc4554eb02b332ab8ef1bbdf6a4bf62",
+      "bytes": 54176,
+      "used_by": "tools/mockups/decoders.py (16 px bitmap font of the classic / device renderer)"
+    },
+    "assets/pokemon_art_sources.json": {
+      "sha256": "16b27806f279f3d7f142d7dfce2182b087b09e7d09bf414b157f95ff48cc5eee",
+      "bytes": 423659,
+      "used_by": "tools/mockups/art_manifest.py (provenance of the sprite art)"
+    },
+    "assets/moves.bin": {
+      "sha256": "2d9decd0a7fd5427b483dd7523366abf5014fb56d882822e532f5b50ce1ffa8b",
+      "bytes": 4011,
+      "used_by": "tools/extract_from_pokewalk.py (Chinese move names)"
+    },
+    "firmware/main/combat_gen2_stats.h": {
+      "sha256": "8259d029e99610f5728df20bbf2e8c13124d450c4e28e4a71fc0567892c08934",
+      "bytes": 6004,
+      "used_by": "tools/extract_from_pokewalk.py (base stats)"
+    },
+    "data/pokemon_moves/gold_silver.json": {
+      "sha256": "9538ccc587eabf01219ef082c2cb71e22a3ce1aa6f63e1ac7a837658c828cf87",
+      "bytes": 187239,
+      "used_by": "tools/extract_from_pokewalk.py (moves and learnsets)"
+    },
+    "data/pokemon_moves/gold_silver_types.json": {
+      "sha256": "428c419491f9f51bc94c17f8cd76bbd0452ffeb3002d2e4330a8e8d64332a065",
+      "bytes": 3645,
+      "used_by": "tools/extract_from_pokewalk.py (type chart)"
+    },
+    "data/pokemon_names/gs_legacy.json": {
+      "sha256": "7af716b2bc326a66b0e33166362a3881f6fb4b7a8c7d2fc7dc826d3b77591d43",
+      "bytes": 25732,
+      "used_by": "tools/extract_from_pokewalk.py (Chinese names)"
+    },
+    "firmware/main/music_assets.h": {
+      "sha256": "dcd7763f49e8aeac292d1c6d3b7439968cd5c864ac0b7259b9df15a595453376",
+      "bytes": 158123,
+      "used_by": "tools/audio/bgm_prototype.py (music sequences)"
+    },
+    "sim/audio.py": {
+      "sha256": "9660dc3049fbecfcdf09b19848361435c3a4e49fcd1b656bb9cf344521c2d747",
+      "bytes": 15961,
+      "used_by": "tools/audio/bgm_prototype.py (sound-effect synthesiser)"
+    }
+  }
+}

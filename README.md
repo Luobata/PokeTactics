@@ -5,7 +5,7 @@
 单机模式：训练家（你）vs 7 名机器人对手打满整轮。
 
 **双端同源目标（C 内核尚未移植）**：同一份 C 内核编译为 ESP32 设备固件与 Web 同源预览，
-渲染一致性以像素对账验收（继承 [../ESP32-PokemonGo（PokeWalk）](../ESP32-PokemonGo)
+渲染一致性以像素对账验收（继承 [ESP32-PokemonGo（PokeWalk）](https://github.com/Luobata/ESP32-PokemonGo)
 的固件同源预览架构与 ABC 三键操作体系）。
 数据同样继承 PokeWalk：种族值、招式表、属性克制表、进化链均从其固定提交数据提取；
 「先在 PC 仿真上调平衡，再谈 C 内核与表现」的 sim-first 流程亦然——
@@ -89,7 +89,7 @@ python3 tools/acceptance/system_acceptance.py --demo --balance --presentation
 # 上述工具使用 ?mode=classic 切换经典 / 设备模式
 # Demo 默认存档 .build/saves，可用 POKETACTICS_SAVE_DIR 指定另一目录。
 
-# 从 ../ESP32-PokemonGo 提取数据（data/ 已随仓库提供，可跳过）
+# 从 vendor/pokewalk（PokeWalk 的 fork）重新提取数据（data/ 已随仓库提供，可跳过）
 python3 tools/extract_from_pokewalk.py
 
 # 跑战斗原型：随机阵容 × 300 场，输出平衡性报告
@@ -126,8 +126,10 @@ python3 tools/android/shell_e2e.py --serial <adb-serial> --tether-port 8820   # 
 
 返回键行为、证书选择、隐藏设置页（两指按住 2 秒）、安装步骤与限制见 [docs/73](docs/73-android-shell-app.md)；iOS 以后用 WKWebView 壳。
 
-玩法仿真与存档运行时使用 Python 标准库。画面渲染还需要 Pillow 和兄弟项目
-`../ESP32-PokemonGo/assets/` 的现有像素资源；不会自动下载或改写兄弟项目。
+玩法仿真与存档运行时使用 Python 标准库，画面渲染另需 Pillow。本仓库是独立项目：用到的 PokeWalk
+（[ESP32-PokemonGo](https://github.com/Luobata/ESP32-PokemonGo)）像素资源、招式 / 名字数据、音乐与音效源码已 fork 到
+`vendor/pokewalk/`（11 个文件，来源提交与哈希见 `vendor/pokewalk/SOURCE.json`），不再需要兄弟目录。
+上游更新后用 `python3 tools/sync_pokewalk.py --from <ESP32-PokemonGo 检出>` 重新同步，`--check` 校验 fork 未被改动。
 
 ### 页面入口
 

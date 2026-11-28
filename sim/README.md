@@ -2,7 +2,7 @@
 
 PokeTactics 的核心迭代杠杆：**调一次数值在表现层要重做一局，在这里几秒钟跑几百局**。
 零第三方依赖，系统 python3 即可。方法论与目录结构继承自
-[PokeWalk 的 sim/](../../ESP32-PokemonGo/sim/README.md)。
+[PokeWalk 的 sim/](https://github.com/Luobata/ESP32-PokemonGo/tree/main/sim)。
 
 ## 模块
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 ../ESP32-PokemonGo（PokeWalk）提取宝可梦数据，生成 data/ 下的结构化 JSON。
+"""从 PokeWalk（ESP32-PokemonGo，已 fork 到 vendor/pokewalk）提取宝可梦数据，生成 data/ 下的结构化 JSON。
 
 提取内容与来源（均为 PokeWalk 固定提交的 pret/pokecrystal 数据链）：
 
@@ -11,7 +11,7 @@
 
 用法（在 PokeTactics 根目录）：
 
-    python3 tools/extract_from_pokewalk.py [--pokewalk ../ESP32-PokemonGo]
+    python3 tools/extract_from_pokewalk.py [--pokewalk vendor/pokewalk]
 
 data/ 是生成物，随仓库提供以便无 PokeWalk 检出时也能跑 sim；删掉后可随时重建。
 """
@@ -46,7 +46,8 @@ def main() -> None:
     here = Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser()
     ap.add_argument("--pokewalk", type=Path,
-                    default=here.parent / "ESP32-PokemonGo")
+                    default=here / "vendor" / "pokewalk",
+                    help="PokeWalk 文件根目录（默认仓库内的 fork vendor/pokewalk；也可指向 ESP32-PokemonGo 检出）")
     args = ap.parse_args()
     pk = args.pokewalk
 
