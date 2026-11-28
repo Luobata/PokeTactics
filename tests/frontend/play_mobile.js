@@ -258,7 +258,7 @@ const scenarios = {
 
     // Vibration goes to the native bridge, never navigator.vibrate.
     env.fireWindow('battle:cue', {detail: {kind: 'ult', team: 0}});
-    assert.deepEqual(env.log.native, [{type: 'vibrate', pattern: [40, 30, 70]}]);
+    assert.deepEqual(env.log.native.filter((m) => m.type === 'vibrate'), [{type: 'vibrate', pattern: [40, 30, 70]}]);
     assert.deepEqual(env.log.vibrate, []);
     assert.equal(env.elements['vibrate-button'].hidden, false, 'switch shown in the shell');
     // Audio starts at boot, no tap needed.
@@ -301,6 +301,50 @@ const scenarios = {
     none.elements['battle-dialog'].setAttribute('open', '');
     await tick();
     assert.equal(none.api.wakeLockHeld(), false, 'browsers without the API simply skip it');
+  },
+
+  async shellApp() {
+    // docs/73 §10: the shell App answers the page's hello with its features; the 「App」 menu
+    // group appears only then, and its rows post update / refresh to the native bridge.
+    const menuApp = (env) => {
+      const group = new El('phone-menu-app');
+      group.hidden = true;
+      const rows = ['update', 'refresh'].map((action) => {
+        const row = new El(`row-${action}`);
+        row.attrs['data-app-action'] = '';
+        row.dataset.appAction = action;
+        return row;
+      });
+      group.querySelectorAll = (sel) => { assert.equal(sel, '[data-app-action]'); return rows; };
+      env.elements['phone-menu-app'] = group;
+      env.elements['app-version-note'] = new El('app-version-note');
+      return {group, rows, note: env.elements['app-version-note']};
+    };
+    let env = mobileEnv({shell: true});
+    assert.deepEqual(env.log.native, [{type: 'app', action: 'hello'}], 'the page asks the App what it can do');
+    let menu = menuApp(env);
+    assert.equal(menu.group.hidden, true, 'hidden until the App answers (older Apps never do)');
+    assert.equal(env.window.PokeTacticsShell.onNative({type: 'app_info', versionName: '1.0.150', versionCode: 150,
+      features: ['update', 'refresh'], latestName: '1.0.151', latestCode: 151, updateAvailable: true}), true);
+    assert.equal(menu.group.hidden, false);
+    assert.ok(menu.rows.every((row) => !row.hidden));
+    assert.equal(menu.note.textContent, '有新版本 1.0.151（当前 1.0.150）');
+    assert.ok(menu.note.classList.contains('app-update-available'));
+    env.click(menu.rows[0]);
+    env.click(menu.rows[1]);
+    assert.deepEqual(env.log.native.slice(1), [{type: 'app', action: 'update'}, {type: 'app', action: 'refresh'}]);
+    assert.equal(env.api.status.app.versionName, '1.0.150');
+    env.window.PokeTacticsShell.onNative({type: 'app_info', versionName: '1.0.151', versionCode: 151, features: ['update'],
+      latestName: '1.0.151', latestCode: 151, updateAvailable: false});
+    assert.equal(menu.note.textContent, '当前 1.0.151');
+    assert.equal(menu.rows[1].hidden, true, 'a feature the App does not list is not offered');
+    assert.equal(env.window.PokeTacticsShell.onNative({type: 'other'}), false);
+    // A plain browser: no bridge, nothing posted, the group stays hidden.
+    env = mobileEnv();
+    menu = menuApp(env);
+    env.click(menu.rows[0]);
+    assert.equal(menu.group.hidden, true);
+    assert.equal(env.api.appAction('update'), false);
   },
 
   async install() {

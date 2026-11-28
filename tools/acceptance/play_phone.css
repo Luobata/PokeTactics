@@ -368,3 +368,6 @@ body.portal-play.stage-ui.layout-phone .portal-nav { display: none; }
 }
 .stage-ui.layout-phone.is-busy .stage-hud::after { animation: pm-busy 0s linear .7s forwards; }
 @keyframes pm-busy { to { opacity: 1; visibility: visible; } }
+
+/* docs/73 §10: the menu row says when a newer App is on the server. */
+.phone-menu .app-update-available { color: #d79a2b; font-weight: 700; }

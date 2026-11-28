@@ -229,6 +229,9 @@ class PhoneLayer(unittest.TestCase):
     def test_android_shell_back_hook_native_vibration_and_autoplay(self):
         self.run_scenario('shellBack')
 
+    def test_shell_app_menu_group_update_and_refresh(self):
+        self.run_scenario('shellApp')
+
     def test_wake_lock_is_held_only_while_the_battle_is_open(self):
         self.run_scenario('wakeLock')
 

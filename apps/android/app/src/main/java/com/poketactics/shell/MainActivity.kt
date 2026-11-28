@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
@@ -69,6 +70,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var errorDetail: TextView
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var vibes: Vibes
+    private lateinit var updater: Updater
+    private lateinit var updatePanel: UpdatePanel
+    private lateinit var updateBanner: TextView
+    private var latestUpdate: Updater.Info? = null
+    private var autoChecked = false
+    private var refreshPending = false
+    private val hideBanner = Runnable { updateBanner.visibility = View.GONE }
+    private val refreshFallback = Runnable { finishRefresh("timeout") }
 
     private var loadedUrl: String? = null
     private var listenerOrigin: String? = null
@@ -103,12 +112,18 @@ class MainActivity : ComponentActivity() {
         }
         // The debug build is the one the preview ships: chrome://inspect and the adb E2E.
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        updater = Updater(this, prefs)
+        updatePanel = UpdatePanel(this, updater, ::showWithoutBars, ::refreshContent) { info ->
+            latestUpdate = info
+            notifyPage()
+        }
         buildViews()
         applyOrientation()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = onSystemBack()
         })
         load(prefs.url)
+        handleShellAction(intent)
     }
 
     // ------------------------------------------------------------------ views
@@ -164,6 +179,22 @@ class MainActivity : ComponentActivity() {
         root.addView(webView, match)
         root.addView(loading, match)
         root.addView(errorView, match)
+        // Startup hint when a newer App is on the server: small, at the top, never blocks the game.
+        updateBanner = TextView(this).apply {
+            id = R.id.update_banner
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xEE244236.toInt()) }
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            setOnClickListener {
+                visibility = View.GONE
+                updatePanel.show(latestUpdate)
+            }
+        }
+        root.addView(updateBanner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(52) })
         setContentView(root)
 
         // Bars are hidden, so only the camera cutout needs keeping clear.
@@ -243,6 +274,13 @@ class MainActivity : ComponentActivity() {
     private fun handleMessage(data: String) {
         val json = runCatching { JSONObject(data) }.getOrNull() ?: return
         when (json.optString("type")) {
+            // In-game menu (play_mobile.js): 「检查更新」, 「刷新游戏内容」, and the page asking what the App can do.
+            "app" -> when (json.optString("action")) {
+                "update" -> { Log.i(TAG, "app: update panel from the page"); updatePanel.show(latestUpdate) }
+                "refresh" -> { Log.i(TAG, "app: refresh from the page"); refreshContent() }
+                "refresh_ready" -> finishRefresh("page")
+                "hello" -> notifyPage()
+            }
             "vibrate" -> {
                 val raw = json.optJSONArray("pattern")
                 val pattern = if (raw != null) LongArray(raw.length()) { raw.optLong(it) }
@@ -307,6 +345,13 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "exit dialog dismissed")
             hideSystemBars()
         }
+        showWithoutBars(dialog)
+        exitDialog = dialog
+        Log.i(TAG, "exit dialog shown")
+    }
+
+    /** Show a dialog without bringing the system bars back (immersive game). */
+    private fun showWithoutBars(dialog: AlertDialog) {
         // Show without taking focus first so the bars stay hidden, then make it focusable.
         dialog.window?.setFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         dialog.show()
@@ -317,8 +362,82 @@ class MainActivity : ComponentActivity() {
             }
             w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         }
-        exitDialog = dialog
-        Log.i(TAG, "exit dialog shown")
+    }
+
+    // ------------------------------------------------------------------ update + refresh (docs/73 §10)
+    /** Tells the page what this App can do and whether a newer version is on the server. */
+    private fun notifyPage() {
+        if (!pageReady) return
+        val info = JSONObject()
+            .put("type", "app_info")
+            .put("versionName", BuildConfig.VERSION_NAME)
+            .put("versionCode", BuildConfig.VERSION_CODE)
+            .put("features", org.json.JSONArray(listOf("update", "refresh")))
+        latestUpdate?.let { info.put("latestName", it.versionName).put("latestCode", it.versionCode).put("updateAvailable", it.newerThanInstalled()) }
+        webView.evaluateJavascript("window.PokeTacticsShell&&typeof window.PokeTacticsShell.onNative==='function'" +
+            "&&window.PokeTacticsShell.onNative($info)", null)
+    }
+
+    /** Once per launch, after the game loaded: look for a newer App quietly. */
+    private fun quietUpdateCheck() {
+        if (autoChecked) return
+        autoChecked = true
+        updater.check { result ->
+            val info = result.getOrNull() ?: return@check
+            latestUpdate = info
+            notifyPage()
+            if (info.newerThanInstalled() && !updatePanel.isShowing) {
+                updateBanner.text = getString(R.string.update_banner, info.versionName)
+                updateBanner.visibility = View.VISIBLE
+                ui.removeCallbacks(hideBanner)
+                ui.postDelayed(hideBanner, 12_000)
+                Log.i(TAG, "update banner ${info.versionName}")
+            }
+        }
+    }
+
+    /**
+     * 「刷新游戏内容」: drop the HTTP cache, the Service Worker caches and registration
+     * (docs/72), then reload. localStorage stays, so the game resumes the same save.
+     */
+    private fun refreshContent() {
+        Log.i(TAG, "refresh content: clearing caches")
+        refreshPending = true
+        webView.clearCache(true)
+        ui.removeCallbacks(refreshFallback)
+        ui.postDelayed(refreshFallback, 2500)
+        if (!pageReady) return finishRefresh("no page")
+        webView.evaluateJavascript(CLEAR_PAGE_CACHES, null)
+    }
+
+    private fun finishRefresh(via: String) {
+        if (!refreshPending) return
+        refreshPending = false
+        ui.removeCallbacks(refreshFallback)
+        Log.i(TAG, "refresh content: reloading ($via)")
+        val current = webView.url
+        if (current == null || mainFrameFailed) load(prefs.url, force = true)
+        else {
+            pageReady = false
+            loading.visibility = View.VISIBLE
+            ui.removeCallbacks(connectWatchdog)
+            ui.postDelayed(connectWatchdog, CONNECT_TIMEOUT_MS)
+            webView.reload()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShellAction(intent)
+    }
+
+    /** From the hidden settings page: 「检查更新」 / 「刷新游戏内容」. */
+    private fun handleShellAction(intent: Intent?) {
+        when (intent?.getStringExtra(EXTRA_ACTION)) {
+            ACTION_UPDATE -> ui.post { updatePanel.show(latestUpdate) }
+            ACTION_REFRESH -> ui.post { refreshContent() }
+        }
+        intent?.removeExtra(EXTRA_ACTION)
     }
 
     /** True when the page in view is not the configured game page (e.g. the site's 图鉴). */
@@ -412,6 +531,8 @@ class MainActivity : ComponentActivity() {
         applyGestureGuard()
         // Back from the settings page with a new address.
         if (loadedUrl != null && prefs.url != loadedUrl) load(prefs.url, force = true)
+        // Back from "allow installs from this App": continue the update.
+        updater.resumePendingInstall()
     }
 
     override fun onPause() {
@@ -421,6 +542,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         exitDialog?.dismiss()
+        updatePanel.dismiss()
         ui.removeCallbacksAndMessages(null)
         webView.destroy()
         super.onDestroy()
@@ -442,6 +564,8 @@ class MainActivity : ComponentActivity() {
             loading.visibility = View.GONE
             errorView.visibility = View.GONE
             Log.i(TAG, "page ready $url")
+            notifyPage()
+            quietUpdateCheck()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -550,6 +674,13 @@ class MainActivity : ComponentActivity() {
         const val TAG = "PokeTacticsShell"
         private const val BRIDGE = "PokeTacticsNative"
         private const val CONNECT_TIMEOUT_MS = 15_000L
+        const val EXTRA_ACTION = "shell_action"
+        const val ACTION_UPDATE = "update"
+        const val ACTION_REFRESH = "refresh"
+        // Service Worker caches + registration of this origin; the page answers when done.
+        private const val CLEAR_PAGE_CACHES = "(async()=>{try{if(window.caches){for(const k of await caches.keys())await caches.delete(k)}" +
+            "if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister()}}" +
+            "catch(e){}finally{window.PokeTacticsNative&&window.PokeTacticsNative.postMessage(JSON.stringify({type:'app',action:'refresh_ready'}))}})()"
         // "true": the page closed an overlay; "false"/"null": nothing to close / no hook.
         private const val BACK_HOOK =
             "(function(){try{var s=window.PokeTacticsShell;return s&&typeof s.onBack==='function'?!!s.onBack():null}catch(e){return null}})()"

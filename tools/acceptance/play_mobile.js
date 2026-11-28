@@ -184,7 +184,30 @@
     if (closed) shellStatus.closed += 1;
     return closed;
   }
-  window.PokeTacticsShell = {version: 1, onBack, status: shellStatus};
+  // Native → page (docs/73 §10): the shell App says which features it has and whether a newer
+  // App is on the server. Older Apps never call this, so the 「App」 menu group stays hidden there.
+  function onNative(message) {
+    if (!message || message.type !== "app_info") return false;
+    status.app = message;
+    const features = Array.isArray(message.features) ? message.features : [];
+    const group = document.getElementById("phone-menu-app");
+    if (group) {
+      group.hidden = !features.length;
+      for (const row of group.querySelectorAll("[data-app-action]")) row.hidden = !features.includes(row.dataset.appAction);
+    }
+    const note = document.getElementById("app-version-note");
+    if (note) {
+      note.textContent = message.updateAvailable ? `有新版本 ${message.latestName}（当前 ${message.versionName}）` : `当前 ${message.versionName}`;
+      note.classList.toggle("app-update-available", Boolean(message.updateAvailable));
+    }
+    return true;
+  }
+  function appAction(action) {
+    if (!inShell()) return false;
+    shell().postMessage(JSON.stringify({type: "app", action}));
+    return true;
+  }
+  window.PokeTacticsShell = {version: 1, onBack, onNative, status: shellStatus};
 
   // ------------------------------------------------------------ install + service worker
   function syncInstallButton() {
@@ -272,6 +295,7 @@
     else if (target.closest?.("#install-button")) promptInstall();
     else if (target.closest?.("[data-app-reload]")) location.reload();
     else if (target.closest?.("[data-app-dismiss]")) document.getElementById("app-update")?.remove();
+    else if (target.closest?.("[data-app-action]")) appAction(target.closest("[data-app-action]").dataset.appAction);
   });
 
   function boot() {
@@ -281,6 +305,7 @@
     syncInstallButton();
     watchBattle();
     registerWorker();
+    appAction("hello");  // a shell App that supports it answers with onNative({type: "app_info"})
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
@@ -296,5 +321,5 @@
   else document.addEventListener("DOMContentLoaded", shellAudio);
 
   window.PlayMobile = {status, displayMode, standalone, vibrationEnabled, setVibration, buzz, promptInstall,
-                       unlockAudio, wakeLockHeld: () => Boolean(sentinel), inShell, onBack};
+                       unlockAudio, wakeLockHeld: () => Boolean(sentinel), inShell, onBack, onNative, appAction};
 })();

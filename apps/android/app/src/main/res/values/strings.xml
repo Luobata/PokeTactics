@@ -22,4 +22,17 @@
     <string name="settings_entry_note">打开本页：两指同时按住屏幕 2 秒，或在「连不上服务器」页点「设置地址」。</string>
     <string name="settings_bad_url">地址需以 http:// 或 https:// 开头</string>
     <string name="settings_cache_cleared">已清除网页缓存</string>
+    <!-- In-app update (docs/73 §10) -->
+    <string name="update_title">检查更新</string>
+    <string name="update_checking">正在检查新版本…</string>
+    <string name="update_latest">已经是最新版本</string>
+    <string name="update_check_again">再检查一次</string>
+    <string name="update_download">下载并安装</string>
+    <string name="update_install">安装</string>
+    <string name="update_retry">重试</string>
+    <string name="update_close">关闭</string>
+    <string name="update_refresh">刷新游戏内容</string>
+    <string name="update_refresh_note">网页内容更新没生效时用：清掉 App 里缓存的网页再重新载入，对局进度不受影响。</string>
+    <string name="update_banner">有新版本 %1$s · 点这里更新</string>
+    <string name="settings_update">检查 App 更新</string>
 </resources>
