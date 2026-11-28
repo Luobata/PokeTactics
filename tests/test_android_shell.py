@@ -157,7 +157,8 @@ class AppUpdate(unittest.TestCase):
                        'ACTION_MANAGE_UNKNOWN_APP_SOURCES', 'FLAG_GRANT_READ_URI_PERMISSION'):
             self.assertIn(needle, updater)
         panel = (KOTLIN / 'UpdatePanel.kt').read_text()
-        for needle in ('R.string.update_retry', 'bar.progress', 'updater.install(', 'onRefresh()'):
+        for needle in ('R.string.update_retry', 'bar.progress', 'updater.install(', 'onRefresh()',
+                       '"download_failed" -> check(thenDownload = true)'):
             self.assertIn(needle, panel)
 
     def test_menu_bridge_and_refresh(self):

@@ -112,11 +112,14 @@ class UpdatePanel(
 
     private fun current() = "当前版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）"
 
-    private fun check() {
+    private fun check(thenDownload: Boolean = false) {
         setState("checking", activity.getString(R.string.update_checking), null, current())
         updater.check { result ->
             if (!isShowing) return@check
-            result.fold(::present) { error ->
+            result.fold({ latest ->
+                present(latest)
+                if (thenDownload && latest.newerThanInstalled()) download()
+            }) { error ->
                 setState("check_failed", "检查失败：${error.message ?: error}", activity.getString(R.string.update_retry), current())
             }
         }
@@ -136,7 +139,9 @@ class UpdatePanel(
     private fun onAction() {
         when (state) {
             "check_failed", "latest" -> check()
-            "available", "download_failed" -> download()
+            "available" -> download()
+            // The server may have republished since (new sha256 / version): ask again, then download.
+            "download_failed" -> check(thenDownload = true)
             "ready" -> downloaded?.let { updater.install(it) }
         }
     }
