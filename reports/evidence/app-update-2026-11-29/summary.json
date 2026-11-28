@@ -1,0 +1,237 @@
+{
+  "ok": true,
+  "serial": "dora-cloud-phone",
+  "via": "shell",
+  "steps": [
+    {
+      "step": "device",
+      "t": 0.9,
+      "model": "Pixel 8",
+      "manufacturer": "Google",
+      "android": "14",
+      "sdk": "34",
+      "chrome": "158.0.8127.44",
+      "screen": "1080x2400"
+    },
+    {
+      "step": "test server",
+      "t": 2.8,
+      "port": 31319,
+      "serving": "1.0.157"
+    },
+    {
+      "step": "ok  old version installed",
+      "t": 6.0,
+      "installed": 156,
+      "server": 157
+    },
+    {
+      "step": "error page",
+      "t": 22.2,
+      "line": "error page: 连接超时（15 秒）：确认手机连着公司内网 / VPN"
+    },
+    {
+      "step": "tether bound",
+      "t": 22.5,
+      "phone": "localhost:8851",
+      "server": "127.0.0.1:31319"
+    },
+    {
+      "step": "ok  settings page opened from the error page",
+      "t": 24.7,
+      "focus": "mCurrentFocus=Window{8abbbd u0 com.poketactics.shell/com.poketactics.shell.SettingsActivity}"
+    },
+    {
+      "step": "settings",
+      "t": 26.2,
+      "url": "http://localhost:8851/play"
+    },
+    {
+      "step": "ok  startup check shows the banner, no dialog",
+      "t": 32.9,
+      "line": "update banner 1.0.157"
+    },
+    {
+      "step": "ok  page knows both versions",
+      "t": 33.0,
+      "app": {
+        "type": "app_info",
+        "versionName": "1.0.156",
+        "versionCode": 156,
+        "features": [
+          "update",
+          "refresh"
+        ],
+        "latestName": "1.0.157",
+        "latestCode": 157,
+        "updateAvailable": true
+      }
+    },
+    {
+      "step": "panel",
+      "t": 49.6
+    },
+    {
+      "step": "ok  a corrupt download is refused and offers 重试",
+      "t": 54.6
+    },
+    {
+      "step": "ok  Android asks to allow installs from this App",
+      "t": 60.4,
+      "focus": "mCurrentFocus=Window{5b23c43 u0 com.android.settings/com.android.settings.spa.SpaActivity}"
+    },
+    {
+      "step": "installer",
+      "t": 62.9,
+      "focus": "mCurrentFocus=Window{8ca49e1 u0 com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity}"
+    },
+    {
+      "step": "installer pressed",
+      "t": 66.3,
+      "how": "keyboard (mCurrentFocus=Window{8ca49e1 u0 com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity})"
+    },
+    {
+      "step": "ok  the installed version is now the server's",
+      "t": 69.5,
+      "installed": 157,
+      "expected": 157
+    },
+    {
+      "step": "tether bound",
+      "t": 72.0,
+      "phone": "localhost:8851",
+      "server": "127.0.0.1:31319"
+    },
+    {
+      "step": "ok  after the update the App runs the new version",
+      "t": 77.5,
+      "app": {
+        "type": "app_info",
+        "versionName": "1.0.157",
+        "versionCode": 157,
+        "features": [
+          "update",
+          "refresh"
+        ],
+        "latestName": "1.0.157",
+        "latestCode": 157,
+        "updateAvailable": false
+      }
+    },
+    {
+      "step": "ok  menu shows the current version",
+      "t": 79.4,
+      "note": "当前 1.0.157"
+    },
+    {
+      "step": "ok  刷新游戏内容 reloads and keeps the save slot",
+      "t": 87.5,
+      "via": "refresh content: reloading (page)",
+      "slot": true,
+      "same": true,
+      "caches_after": 1
+    }
+  ],
+  "app": "com.poketactics.shell",
+  "checks": {
+    "old version installed": {
+      "ok": true,
+      "installed": 156,
+      "server": 157
+    },
+    "settings page opened from the error page": {
+      "ok": true,
+      "focus": "mCurrentFocus=Window{8abbbd u0 com.poketactics.shell/com.poketactics.shell.SettingsActivity}"
+    },
+    "startup check shows the banner, no dialog": {
+      "ok": true,
+      "line": "update banner 1.0.157"
+    },
+    "page knows both versions": {
+      "ok": true,
+      "app": {
+        "type": "app_info",
+        "versionName": "1.0.156",
+        "versionCode": 156,
+        "features": [
+          "update",
+          "refresh"
+        ],
+        "latestName": "1.0.157",
+        "latestCode": 157,
+        "updateAvailable": true
+      }
+    },
+    "a corrupt download is refused and offers 重试": {
+      "ok": true
+    },
+    "Android asks to allow installs from this App": {
+      "ok": true,
+      "focus": "mCurrentFocus=Window{5b23c43 u0 com.android.settings/com.android.settings.spa.SpaActivity}"
+    },
+    "the installed version is now the server's": {
+      "ok": true,
+      "installed": 157,
+      "expected": 157
+    },
+    "after the update the App runs the new version": {
+      "ok": true,
+      "app": {
+        "type": "app_info",
+        "versionName": "1.0.157",
+        "versionCode": 157,
+        "features": [
+          "update",
+          "refresh"
+        ],
+        "latestName": "1.0.157",
+        "latestCode": 157,
+        "updateAvailable": false
+      }
+    },
+    "menu shows the current version": {
+      "ok": true,
+      "note": "当前 1.0.157"
+    },
+    "刷新游戏内容 reloads and keeps the save slot": {
+      "ok": true,
+      "via": "refresh content: reloading (page)",
+      "slot": true,
+      "same": true,
+      "caches_after": 1
+    }
+  },
+  "device": {
+    "model": "Pixel 8",
+    "manufacturer": "Google",
+    "android": "14",
+    "sdk": "34",
+    "chrome": "158.0.8127.44",
+    "screen": "1080x2400"
+  },
+  "from": {
+    "versionCode": 156,
+    "versionName": "1.0.156"
+  },
+  "tether": {
+    "phone": "localhost:8851",
+    "server": "127.0.0.1:31319"
+  },
+  "loaded_via_settings": true,
+  "to": {
+    "versionCode": 157,
+    "versionName": "1.0.157"
+  },
+  "seconds": 93.4,
+  "screenshots": [
+    "01-startup-banner.jpg",
+    "02-panel-available.jpg",
+    "03-panel-downloading.jpg",
+    "04-panel-download-failed-retry.jpg",
+    "05-allow-unknown-sources.jpg",
+    "06-system-installer.jpg",
+    "07-installed.jpg",
+    "08-menu-after-update.jpg"
+  ],
+  "note": "A = 1.0.156 (adb install), B = 1.0.157 served by a private test server over the adb tether; screenshots cropped to keep game sprites out"
+}

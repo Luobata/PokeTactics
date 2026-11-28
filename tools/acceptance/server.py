@@ -777,6 +777,14 @@ class Handler(SimpleHTTPRequestHandler):
             self._static_bytes((PWA_DIR / name).read_bytes(), "image/png", "public, max-age=86400")
         elif parsed.path in ("/app", "/app/"):
             self._html(app_download_page(getattr(self.server, "app_dir", None)))
+        elif parsed.path == "/app/PokeTactics.json":
+            # Version record written by tools/android/build.sh; the shell App's 「检查更新」 reads it (docs/73 §10).
+            app_dir = getattr(self.server, "app_dir", None)
+            info = Path(app_dir) / "PokeTactics.json" if app_dir else None
+            if not info or not info.is_file():
+                return self._json({"ok": False, "error": "No APK built yet (tools/android/build.sh)"}, 404,
+                                  {"Cache-Control": "no-store"})
+            self._static_bytes(info.read_bytes(), "application/json; charset=utf-8", "no-store")
         elif parsed.path == f"/app/{APP_APK}":
             app_dir = getattr(self.server, "app_dir", None)
             apk = Path(app_dir) / APP_APK if app_dir else None

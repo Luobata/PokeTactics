@@ -39,6 +39,12 @@ class ApkDownload(unittest.TestCase):
                 self.assertIn('/hub/assets/portal.css', page, 'site navigation styles')
                 for needle in ('1.0.7', 'abc1234', 'https://10.0.0.5:8821/play', '允许来自此来源的应用', '仍然安装'):
                     self.assertIn(needle, page)
+                # The shell App's 「检查更新」 reads the version record (docs/73 §10).
+                status, headers, body = server.get('/app/PokeTactics.json')
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['versionCode'], 7)
+                self.assertIn('application/json', headers['Content-Type'])
+                self.assertEqual(headers['Cache-Control'], 'no-store')
                 status, headers, body = server.get('/app/PokeTactics.apk')
                 self.assertEqual(body, apk)
                 self.assertEqual(headers['Content-Type'], 'application/vnd.android.package-archive')
@@ -52,10 +58,11 @@ class ApkDownload(unittest.TestCase):
             status, _, body = server.get('/app/')
             self.assertEqual(status, 200)
             self.assertIn('tools/android/build.sh', body.decode())
-            with self.assertRaises(urllib.error.HTTPError) as missing:
-                server.get('/app/PokeTactics.apk')
-            self.assertEqual(missing.exception.code, 404)
-            missing.exception.close()
+            for path in ('/app/PokeTactics.apk', '/app/PokeTactics.json'):
+                with self.assertRaises(urllib.error.HTTPError) as missing:
+                    server.get(path)
+                self.assertEqual(missing.exception.code, 404)
+                missing.exception.close()
         finally:
             server.close()
 
@@ -74,9 +81,10 @@ class PreviewWiring(unittest.TestCase):
             result = subprocess.run(['bash', '-n', str(path)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, name + result.stderr)
             self.assertTrue(os.access(path, os.X_OK), f'{name} is executable')
-        result = subprocess.run([sys.executable, '-m', 'py_compile', str(ROOT / 'tools/android/shell_e2e.py')],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for script in ('shell_e2e.py', 'design_shell_e2e.py', 'update_e2e.py'):
+            result = subprocess.run([sys.executable, '-m', 'py_compile', str(ROOT / 'tools/android' / script)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, script + result.stderr)
 
     def test_build_script_keeps_trust_narrow_and_keys_outside_the_repo(self):
         build = (ROOT / 'tools/android/build.sh').read_text()
@@ -127,6 +135,46 @@ class AndroidProject(unittest.TestCase):
             if path.suffix in ('.jar', '.png'):
                 continue
             self.assertNotIn('PRIVATE KEY', path.read_text(errors='replace'), name)
+
+
+class AppUpdate(unittest.TestCase):
+    """docs/73 §10: 检查更新 / 下载安装 / 刷新游戏内容."""
+
+    def test_installer_hand_off_is_narrow(self):
+        manifest = (MAIN / 'AndroidManifest.xml').read_text()
+        self.assertIn('android.permission.REQUEST_INSTALL_PACKAGES', manifest)
+        self.assertRegex(manifest, r'androidx\.core\.content\.FileProvider"\s+android:authorities="\$\{applicationId\}\.updates"'
+                                   r'\s+android:exported="false"\s+android:grantUriPermissions="true"')
+        paths = (MAIN / 'res/xml/update_paths.xml').read_text()
+        self.assertIn('<cache-path name="updates" path="updates/" />', paths)
+        self.assertNotRegex(paths, r'<(files|external|root)-path', 'only the downloaded updates are shared')
+
+    def test_updater_verifies_before_installing(self):
+        updater = (KOTLIN / 'Updater.kt').read_text()
+        for needle in ('/app/PokeTactics.json', '/app/PokeTactics.apk', '"${activity.packageName}.updates"',
+                       'MessageDigest.getInstance("SHA-256")', 'info.sha256', 'archive.packageName != activity.packageName',
+                       'code <= BuildConfig.VERSION_CODE', 'incoming != installed', 'canRequestPackageInstalls()',
+                       'ACTION_MANAGE_UNKNOWN_APP_SOURCES', 'FLAG_GRANT_READ_URI_PERMISSION'):
+            self.assertIn(needle, updater)
+        panel = (KOTLIN / 'UpdatePanel.kt').read_text()
+        for needle in ('R.string.update_retry', 'bar.progress', 'updater.install(', 'onRefresh()',
+                       '"download_failed" -> check(thenDownload = true)'):
+            self.assertIn(needle, panel)
+
+    def test_menu_bridge_and_refresh(self):
+        main = (KOTLIN / 'MainActivity.kt').read_text()
+        for needle in ('"app" -> when', '"update" ->', '"refresh" ->', '"hello" -> notifyPage()', 'quietUpdateCheck()',
+                       'webView.clearCache(true)', 'serviceWorker.getRegistrations', 'PokeTacticsShell.onNative',
+                       'updater.resumePendingInstall()'):
+            self.assertIn(needle, main)
+        self.assertNotIn('localStorage.clear', main, 'refreshing keeps the save slot')
+        settings = (KOTLIN / 'SettingsActivity.kt').read_text()
+        self.assertIn('MainActivity.ACTION_UPDATE', settings)
+        self.assertIn('MainActivity.ACTION_REFRESH', settings)
+        page = (ROOT / 'tools/acceptance/play.html').read_text()
+        self.assertRegex(page, r'id="phone-menu-app" aria-label="App" hidden', 'hidden until the App answers')
+        self.assertIn('data-app-action="update"', page)
+        self.assertIn('data-app-action="refresh"', page)
 
 
 if __name__ == '__main__':

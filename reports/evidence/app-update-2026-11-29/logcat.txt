@@ -1,0 +1,40 @@
+11-29 00:50:35.032 I/PokeTacticsShell( 3883): load https://<redacted>/play
+11-29 00:50:35.071 I/PokeTacticsShell( 3883): insets statusBars=true navigationBars=true cutoutTop=132
+11-29 00:50:35.085 I/PokeTacticsShell( 3883): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:50:35.139 I/PokeTacticsShell( 3883): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:50:50.038 W/PokeTacticsShell( 3883): error page: 连接超时（15 秒）：确认手机连着公司内网 / VPN
+11-29 00:50:54.962 I/PokeTacticsShell( 3883): load http://localhost:8851/play
+11-29 00:50:54.975 I/PokeTacticsShell( 3883): insets statusBars=false navigationBars=true cutoutTop=132
+11-29 00:50:55.067 I/PokeTacticsShell( 3883): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:50:56.797 I/PokeTacticsShell( 3883): page ready http://localhost:8851/play
+11-29 00:50:56.962 I/PokeTacticsShell( 3883): update check: installed 156, server 157 (1.0.157)
+11-29 00:50:56.964 I/PokeTacticsShell( 3883): update banner 1.0.157
+11-29 00:51:15.847 I/PokeTacticsShell( 3883): app: update panel from the page
+11-29 00:51:15.915 I/PokeTacticsShell( 3883): update panel available
+11-29 00:51:18.508 I/PokeTacticsShell( 3883): update panel downloading
+11-29 00:51:20.546 W/PokeTacticsShell( 3883): update download failed: java.io.IOException: 校验失败：文件哈希与服务器记录不一致，请重试
+11-29 00:51:20.550 I/PokeTacticsShell( 3883): update panel download_failed
+11-29 00:51:23.054 I/PokeTacticsShell( 3883): update panel checking
+11-29 00:51:23.200 I/PokeTacticsShell( 3883): update check: installed 156, server 157 (1.0.157)
+11-29 00:51:23.203 I/PokeTacticsShell( 3883): update panel available
+11-29 00:51:23.203 I/PokeTacticsShell( 3883): update panel downloading
+11-29 00:51:25.230 I/PokeTacticsShell( 3883): update downloaded PokeTactics-157.apk 2713551 bytes sha256=f19586d8f26ebd91741f27c3bf917663fcf70ef9b73a5594d3588bf4176acb6c
+11-29 00:51:25.234 I/PokeTacticsShell( 3883): update panel ready
+11-29 00:51:25.235 I/PokeTacticsShell( 3883): update install: asking to allow installs from this App
+11-29 00:51:29.022 I/PokeTacticsShell( 3883): update install: system installer for PokeTactics-157.apk
+11-29 00:51:29.097 I/PokeTacticsShell( 3883): insets statusBars=true navigationBars=true cutoutTop=132
+11-29 00:51:29.246 I/PokeTacticsShell( 3883): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:51:38.424 I/PokeTacticsShell( 5667): load http://localhost:8851/play
+11-29 00:51:38.481 I/PokeTacticsShell( 5667): insets statusBars=true navigationBars=true cutoutTop=132
+11-29 00:51:38.491 I/PokeTacticsShell( 5667): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:51:38.534 W/PokeTacticsShell( 5667): error page: net::ERR_CONNECTION_REFUSED（-6）
+11-29 00:51:38.538 I/PokeTacticsShell( 5667): insets statusBars=false navigationBars=false cutoutTop=132
+11-29 00:51:38.702 I/PokeTacticsShell( 5667): page ready http://localhost:8851/play
+11-29 00:51:38.721 W/PokeTacticsShell( 5667): update check failed: java.net.ConnectException: Failed to connect to localhost/127.0.0.1:8851
+11-29 00:51:42.572 I/PokeTacticsShell( 5667): page ready http://localhost:8851/play
+11-29 00:51:42.763 I/PokeTacticsShell( 5667): update check: installed 157, server 157 (1.0.157)
+11-29 00:51:47.935 I/PokeTacticsShell( 5667): back -> page closed an overlay
+11-29 00:51:51.388 I/PokeTacticsShell( 5667): app: refresh from the page
+11-29 00:51:51.388 I/PokeTacticsShell( 5667): refresh content: clearing caches
+11-29 00:51:51.499 I/PokeTacticsShell( 5667): refresh content: reloading (page)
+11-29 00:51:53.215 I/PokeTacticsShell( 5667): page ready http://localhost:8851/play

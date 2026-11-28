@@ -1,6 +1,7 @@
 package com.poketactics.shell
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
@@ -89,6 +90,19 @@ class SettingsActivity : Activity() {
                 Toast.makeText(this@SettingsActivity, R.string.settings_cache_cleared, Toast.LENGTH_SHORT).show()
             }
         })
+        // Update / refresh run in the game screen (the dialog and the WebView live there).
+        fun shellAction(viewId: Int, label: Int, action: String) = Button(this).apply {
+            id = viewId
+            text = getString(label)
+            setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_ACTION, action)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                finish()
+            }
+        }
+        column.addView(shellAction(R.id.settings_update, R.string.settings_update, MainActivity.ACTION_UPDATE))
+        column.addView(shellAction(R.id.settings_refresh, R.string.update_refresh, MainActivity.ACTION_REFRESH))
         column.addView(note("版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 默认地址 ${BuildConfig.DEFAULT_URL}", 12f))
         setContentView(ScrollView(this).apply { addView(column) })
         url.requestFocus()

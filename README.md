@@ -125,6 +125,7 @@ python3 tools/android/shell_e2e.py --serial <adb-serial> --tether-port 8820   # 
 ```
 
 返回键行为、证书选择、隐藏设置页（两指按住 2 秒）、安装步骤与限制见 [docs/73](docs/73-android-shell-app.md)；iOS 以后用 WKWebView 壳。
+App 自带「检查更新」：启动时静默检查，游戏内「≡ 菜单 → App → 检查更新」一键下载、校验并调起系统安装；「刷新游戏内容」清掉缓存的网页重新载入（docs/73 §10）。
 
 玩法仿真与存档运行时使用 Python 标准库，画面渲染另需 Pillow。本仓库是独立项目：用到的 PokeWalk
 （[ESP32-PokemonGo](https://github.com/Luobata/ESP32-PokemonGo)）像素资源、招式 / 名字数据、音乐与音效源码已 fork 到

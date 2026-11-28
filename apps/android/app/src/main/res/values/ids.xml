@@ -14,4 +14,13 @@
     <item name="settings_save" type="id" />
     <item name="settings_reset" type="id" />
     <item name="settings_clear" type="id" />
+    <item name="settings_update" type="id" />
+    <item name="settings_refresh" type="id" />
+    <item name="update_banner" type="id" />
+    <item name="update_status" type="id" />
+    <item name="update_detail" type="id" />
+    <item name="update_progress" type="id" />
+    <item name="update_action" type="id" />
+    <item name="update_refresh" type="id" />
+    <item name="update_close" type="id" />
 </resources>
