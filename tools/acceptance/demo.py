@@ -1575,6 +1575,12 @@ class Session:
             if self.is_depth and isinstance(meta.get('ledger'), list):
                 self.last_rule_ledger = {'round': r, 'rows': copy.deepcopy(
                     [row for row in meta['ledger'] if row.get('team') == 0])}
+                # arena_v3: reactions the player completed this run (UI only, not saved;
+                # the page keeps a cross-run discovery list in localStorage).
+                seen = set(getattr(self, 'kw_seen', ()))
+                seen.update(row['id'] for row in meta['ledger']
+                            if row.get('team') == 0 and row.get('source') == 'reaction' and row.get('triggers'))
+                self.kw_seen = sorted(seen)
 
     def _track_arena_progress(self, meta):
         """Fold one committed player battle into the run's challenge counters."""
@@ -2796,6 +2802,8 @@ def state_json(sess, lite=False) -> dict:
                     returning = held[1:] + [o.extra_item for o in pair if getattr(o, 'extra_item', None)]
                     v['merge_note'] = ('买入即升星' + ('；' + '、'.join(items_mod.FINISHED[k]['name'] for k in returning)
                                                      + ' 将回到仓库' if returning else ''))
+                if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
+                    v['keywords'] = arena_session.piece_keyword_view(template)
                 v['buyable'] = 'blocked' not in v and p.gold >= v['price']
                 v['reason'] = v.get('blocked') or (None if p.gold >= v['price'] else f"金币不足（需要 {v['price']} 金）")
                 v['pool_remaining'] = sess.pool.remaining[sid]
@@ -2966,6 +2974,8 @@ def state_json(sess, lite=False) -> dict:
             st['standings'][seat.seat]['provisional_rank'] = place
         if sess.is_depth:
             st['depth'] = _depth_view(sess)
+        if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
+            st['keywords'] = arena_session.keywords_view(sess, getattr(sess, 'kw_seen', ()))
         # Read-only explanations for the prep moments (docs/62): augment fit,
         # machine learners, skill cards, recipe matrix, equip carriers.
         try:

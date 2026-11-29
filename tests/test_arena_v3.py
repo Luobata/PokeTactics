@@ -218,6 +218,17 @@ class SessionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             codec.decode(json.loads(text), 5)
 
+    def test_state_exposes_keywords_only_in_v3(self):
+        s = self.new()
+        st = self.demo.state_json(s)
+        self.assertEqual([a['id'] for a in st['keywords']['axes']], list(kw.AXIS_ORDER))
+        self.assertEqual(len(st['keywords']['reactions']), len(kw.REACTIONS))
+        self.assertTrue(all(len(card['keywords']) >= 2 for card in st['shop'] if card))
+        v2 = self.demo._new_session(4242, {'mode': 'arena', 'edition': 'v2'})
+        st2 = self.demo.state_json(v2)
+        self.assertNotIn('keywords', st2)
+        self.assertTrue(all('keywords' not in card for card in st2['shop'] if card))
+
     def test_bots_pick_keywords_during_a_game(self):
         s = self.new(seed=11)
         for _ in range(14):

@@ -1,0 +1,55 @@
+/* arena_v3 keyword UI (play_keywords.js, docs/78). Axis colours come from the
+ * rules (arena_keywords.AXES) through the --kw custom property. */
+.kw-chips{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.kw-chip{display:inline-flex;align-items:center;gap:2px;padding:0 5px;border-radius:999px;font-size:10.5px;line-height:16px;
+  color:#26301a;background:color-mix(in srgb,var(--kw) 22%,#fff);border:1px solid color-mix(in srgb,var(--kw) 60%,#fff);white-space:nowrap}
+.kw-chip i{font-style:normal;font-weight:700;color:color-mix(in srgb,var(--kw) 80%,#000)}
+.kw-chip.kw-pick{background:color-mix(in srgb,var(--kw) 40%,#fff8e0)}
+.kw-dots{position:absolute;right:4px;top:4px;display:flex;gap:2px;pointer-events:none;z-index:3}
+.kw-dots i{width:7px;height:7px;border-radius:50%;background:var(--kw);box-shadow:0 0 0 1px rgba(255,255,255,.85)}
+.kw-unit{margin:6px 0;padding:6px 8px;border-radius:10px;background:#f7f9ef;border:1px solid #dfe6c8;font-size:12px}
+.kw-unit-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.kw-unit-head>span:first-child{font-weight:700;margin-right:2px}
+.kw-unit-picks{display:grid;gap:4px;margin-top:5px}
+.kw-pick{padding:4px 6px;border-left:3px solid var(--kw);background:#fff;border-radius:6px;display:grid;gap:1px}
+.kw-pick span{color:#4b553c}
+.kw-note{margin:4px 0 0;color:#6a7258;font-size:11.5px}
+.kw-defs{margin-top:4px}
+.kw-defs summary{cursor:pointer;color:#5b6a3a;font-size:11.5px}
+.kw-defs ul{margin:4px 0 0;padding-left:16px;display:grid;gap:2px}
+.depth-mod-option.kw-option{border-left:4px solid var(--kw)}
+.kw-slot{font-size:10.5px;color:color-mix(in srgb,var(--kw) 70%,#222);font-weight:700}
+.kw-axes{margin-top:8px;font-size:12px}
+.kw-axis-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:5px}
+.kw-axis{padding:5px 7px;border-radius:9px;background:#fff;border:1px solid #e3e8d2;border-top:3px solid var(--kw)}
+.kw-axis.empty{opacity:.55}
+.kw-axis.active{background:color-mix(in srgb,var(--kw) 10%,#fff)}
+.kw-axis-head{display:flex;align-items:center;gap:6px}
+.kw-count{font-weight:800;color:color-mix(in srgb,var(--kw) 75%,#000)}
+.kw-pips{display:flex;gap:2px;margin-left:auto}
+.kw-pip{min-width:15px;text-align:center;border-radius:4px;font-size:10px;line-height:15px;background:#eef1e4;color:#8a9078}
+.kw-pip.on{background:var(--kw);color:#fff}
+.kw-words{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.kw-word{font-size:10.5px;padding:0 4px;border-radius:5px;background:#f0f2e8;color:#8a9078}
+.kw-word.on{background:color-mix(in srgb,var(--kw,#8aa050) 30%,#fff);color:#27301b;font-weight:700}
+.kw-effects{margin:4px 0 0;padding-left:14px;display:grid;gap:1px;color:#3f4a2e}
+.kw-effects .kw-next{color:#9aa086}
+.kw-reactions{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:5px}
+.kw-reaction{padding:5px 7px;border-radius:9px;background:#fff;border:1px dashed #d6dcc4;display:grid;gap:2px}
+.kw-reaction.ready{border-style:solid;border-color:#e07bd0;background:#fff6fd}
+.kw-reaction.known b{color:#a3398f}
+.kw-reaction em{font-style:normal;font-size:10px;margin-left:5px;padding:0 4px;border-radius:4px;background:#fbe3f6;color:#a3398f}
+.kw-reaction em.kw-run{background:#e5f6dc;color:#3c7a22}
+.kw-reaction small{color:#6a7258}
+.kw-more summary{cursor:pointer;color:#5b6a3a;margin:4px 0}
+@media (max-width:560px){
+  .kw-axis-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kw-reactions{grid-template-columns:1fr}
+  .kw-chip{font-size:10px;line-height:15px}
+}
+.ix-mod-card.ix-kw-card{border-left:4px solid var(--kw)}
+.ix-kw-slot{font-style:normal;font-size:11px;font-weight:700;color:color-mix(in srgb,var(--kw) 70%,#222)}
+/* Shop cards: chip row on desktop, axis dots on the art on phones (keeps the sheet short). */
+.shop-art>.kw-dots{display:none}
+body.layout-phone #shop .kw-chips{display:none}
+body.layout-phone .shop-art>.kw-dots{display:flex;flex-direction:column;top:28px;right:8px}

@@ -1,0 +1,166 @@
+/* arena_v3 keyword UI (docs/78): keyword chips on shop cards / units, the
+ * 流派 (axis) panel and the reaction codex. play.js calls PlayKeywords.render(ctx)
+ * after PlayDepth.render. States without state.keywords (v1 / v2) leave the page
+ * untouched. Reactions the player triggered are remembered across runs in
+ * localStorage (discovery only; no gameplay effect). */
+(function () {
+  "use strict";
+  let ctx = null;
+  const STORE = "pt.kw.seenReactions";
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
+  const setHTML = (el, html) => {
+    if (!el || el.__src === html) return;
+    el.innerHTML = html;
+    el.__src = html;
+  };
+  function decoration(host, cls, html) {
+    if (!host) return;
+    const old = host.querySelector(`:scope > .${cls}`);
+    if (old && old.__sig === html) return;
+    old?.remove();
+    if (!html) return;
+    host.insertAdjacentHTML("beforeend", html);
+    const added = host.querySelector(`:scope > .${cls}`);
+    if (added) added.__sig = html;
+  }
+  function ensure(id, tag, anchor, where, className) {
+    let node = $(id);
+    if (!node && anchor) {
+      node = document.createElement(tag);
+      node.id = id;
+      node.className = className;
+      anchor.insertAdjacentElement(where, node);
+    }
+    return node;
+  }
+  const ROLE = {main: "主", sub: "副", pick: "★"};
+  const chip = (k, extra = "") => `<span class="kw-chip kw-${esc(k.role || "main")}" style="--kw:${esc(k.color)}" title="${esc((k.option ? k.option + "：" + k.text : k.define) || "")}">${k.role ? `<i>${ROLE[k.role] || ""}</i>` : ""}${esc(k.option || k.name)}${extra}</span>`;
+
+  function seenStore() {
+    try { return new Set(JSON.parse(localStorage.getItem(STORE) || "[]")); } catch (_) { return new Set(); }
+  }
+  function remember(ids) {
+    const all = seenStore();
+    const before = all.size;
+    ids.forEach((id) => all.add(id));
+    if (all.size !== before) {
+      try { localStorage.setItem(STORE, JSON.stringify([...all].sort())); } catch (_) { /* private mode */ }
+    }
+    return all;
+  }
+
+  // ------------------------------------------------------------ shop + tiles
+  function renderShop(state) {
+    document.querySelectorAll("#shop [data-shop]").forEach((card) => {
+      const p = state.shop[Number(card.dataset.shop)];
+      const info = card.querySelector(".shop-info");
+      const rows = p?.keywords || [];
+      decoration(info, "kw-chips", rows.length ? `<div class="kw-chips">${rows.map((k) => chip(k)).join("")}</div>` : "");
+      // Phones: the chip row would lengthen the shop sheet over the bench; show axis dots on the art.
+      decoration(card.querySelector(".shop-art"), "kw-dots", rows.length
+        ? `<span class="kw-dots" title="${esc(rows.map((k) => `${k.axis_name}·${k.name}`).join(" / "))}">${rows.map((k) => `<i style="--kw:${esc(k.color)}"></i>`).join("")}</span>` : "");
+    });
+  }
+
+  function decorateTiles() {
+    const tiles = [...($("ally-board")?.querySelectorAll("[data-loc]") || []), ...($("bench")?.querySelectorAll("[data-loc]") || [])];
+    for (const tile of tiles) {
+      const p = ctx.pieceAt(tile.getAttribute("data-loc"));
+      const rows = (p?.keywords || []).filter((k) => k.role !== "pick");
+      decoration(tile, "kw-dots", rows.length
+        ? `<span class="kw-dots" title="${esc(rows.map((k) => `${k.axis_name}·${k.name}`).join(" / "))}">${rows.map((k) => `<i style="--kw:${esc(k.color)}"></i>`).join("")}</span>` : "");
+    }
+  }
+
+  // ------------------------------------------------------------ unit detail
+  function renderDetail() {
+    const card = document.querySelector("#unit-detail .unit-detail-card:not(.shop-detail)");
+    const p = ctx.selected() ? ctx.pieceAt(ctx.selected()) : null;
+    if (!card) return;
+    const existing = card.querySelector(".kw-unit");
+    if (!p || !(p.keywords || []).length) { existing?.remove(); return; }
+    const base = p.keywords.filter((k) => k.role !== "pick");
+    const picks = p.keywords.filter((k) => k.role === "pick");
+    const defs = base.map((k) => `<li><b style="color:${esc(k.color)}">${esc(k.axis_name)}·${esc(k.name)}</b> ${esc(k.define)}</li>`).join("");
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>`;
+    if (existing && existing.__sig === html) return;
+    existing?.remove();
+    const section = document.createElement("section");
+    section.className = "kw-unit";
+    section.innerHTML = html;
+    section.__sig = html;
+    const anchor = card.querySelector(".depth-unit") || card.querySelector(".detail-actions");
+    anchor ? anchor.before(section) : card.append(section);
+  }
+
+  // ------------------------------------------------------------ axes + reactions
+  function renderAxes(keywords) {
+    const list = $("synergy-list");
+    const box = ensure("kw-axes", "section", $("depth-bond-rules") || list, "afterend", "kw-axes");
+    if (!box) return;
+    const seen = remember(keywords.reactions.filter((r) => r.seen).map((r) => r.id));
+    const axes = keywords.axes.map((a) => {
+      const pips = a.thresholds.map((n, i) => `<span class="kw-pip${a.count >= n ? " on" : ""}" title="${esc(a.effects[i])}">${n}</span>`).join("");
+      const active = a.effects.slice(0, a.tier).map((text, i) => `<li>${a.thresholds[i]}：${esc(text)}</li>`).join("");
+      const next = a.tier < a.thresholds.length ? `<li class="kw-next">${a.thresholds[a.tier]}：${esc(a.effects[a.tier])}</li>` : "";
+      const words = a.keywords.map((k) => `<span class="kw-word${k.on_board ? " on" : ""}">${esc(k.name)}</span>`).join("");
+      return `<div class="kw-axis${a.tier ? " active" : ""}${a.count ? "" : " empty"}" style="--kw:${esc(a.color)}"><div class="kw-axis-head"><b>${esc(a.name)}</b><span class="kw-count">${Number(a.count)}</span><span class="kw-pips">${pips}</span></div><div class="kw-words">${words}</div>${a.count ? `<ul class="kw-effects">${active}${next}</ul>` : ""}</div>`;
+    }).join("");
+    const rank = (r) => r.ready ? 0 : r.keys.some((k) => k.on_board) ? 1 : 2;
+    const rows = [...keywords.reactions].sort((a, b) => rank(a) - rank(b));
+    const reaction = (r) => {
+      const known = seen.has(r.id);
+      const state = r.ready ? "可触发" : r.keys.some((k) => k.on_board) ? "差一个" : "";
+      return `<div class="kw-reaction${r.ready ? " ready" : ""}${known ? " known" : ""}"><div><b>${known ? esc(r.name) : "？？？"}</b>${state ? `<em>${state}</em>` : ""}${r.seen ? '<em class="kw-run">本局已触发</em>' : ""}</div><span class="kw-keys">${r.keys.map((k) => `<span class="kw-word${k.on_board ? " on" : ""}" style="--kw:${esc(k.color)}">${esc(k.name)}</span>`).join("＋")}</span><small>${known || r.ready ? esc(r.effect) : esc(r.need)}</small></div>`;
+    };
+    const shown = rows.filter((r) => rank(r) < 2);
+    const hidden = rows.filter((r) => rank(r) === 2);
+    setHTML(box, `<p class="bond-group-title">流派 · 机制词条</p><p class="kw-note">${esc(keywords.note)}</p><div class="kw-axis-grid">${axes}</div><p class="bond-group-title">反应 <small>已发现 ${seen.size}/${keywords.reactions.length}</small></p><div class="kw-reactions">${shown.map(reaction).join("") || '<p class="kw-note">场上凑齐两个词条即可触发反应；首次触发后在这里点亮。</p>'}</div>${hidden.length ? `<details class="kw-more"><summary>其余 ${hidden.length} 个反应</summary><div class="kw-reactions">${hidden.map(reaction).join("")}</div></details>` : ""}`);
+  }
+
+  function relabel(state) {
+    // v3 star-up choices are keyword picks: reuse the depth chooser, rename its texts.
+    const head = document.querySelector("#unit-detail .depth-unit-head > span");
+    if (head && head.textContent !== "升星词条") head.textContent = "升星词条";
+    const empty = document.querySelector("#unit-detail .depth-unit-head > em");
+    if (empty && /技能强化|强化/.test(empty.textContent)) empty.textContent = "升到 2★ 时可从 3 个词条中选 1 个";
+    document.querySelectorAll("#unit-detail .depth-unit > .depth-note").forEach((note) => {
+      if (note.textContent.startsWith("选择一项本命技能强化")) note.textContent = "选择一个升星词条（永久）：";
+    });
+    document.querySelectorAll(".depth-mod-pips").forEach((pip) => {
+      pip.title = pip.classList.contains("pending") ? "可选择升星词条" : "已选升星词条";
+    });
+    const p = ctx.selected() ? ctx.pieceAt(ctx.selected()) : null;
+    const options = new Map((p?.mod_options || []).map((m) => [m.id, m]));
+    document.querySelectorAll("#unit-detail .depth-mod-option").forEach((button) => {
+      const m = options.get(button.dataset.depthMod);
+      if (!m || button.querySelector(".kw-slot")) return;
+      button.style.setProperty("--kw", m.color || "#999");
+      button.classList.add("kw-option");
+      button.insertAdjacentHTML("afterbegin", `<span class="kw-slot">${esc(m.slot_name)} · ${esc(m.axis_name)}·${esc(m.keyword_name)}${m.change === "magnitude" ? " · 数值" : ""}</span>`);
+    });
+  }
+
+  function render(context) {
+    ctx = context;
+    const state = context.state;
+    const keywords = state?.keywords;
+    document.body.classList.toggle("keyword-edition", Boolean(keywords));
+    if (!keywords) {
+      $("kw-axes")?.remove();
+      document.querySelectorAll(".kw-chips,.kw-dots,.kw-unit").forEach((node) => node.remove());
+      return;
+    }
+    if (context.reason !== "selection") {
+      renderShop(state);
+      renderAxes(keywords);
+    }
+    decorateTiles();
+    renderDetail();
+    relabel(state);
+  }
+
+  window.PlayKeywords = {render, seen: () => [...seenStore()]};
+})();

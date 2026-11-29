@@ -532,6 +532,8 @@
   const SOURCE_LOOK = {
     order: ["令", "#b8f08a"], quest: ["★", "#ffd86b"], augment: ["✦", "#ffcf7a"], bond: ["◆", "#ffe08a"],
     item: ["◈", "#9fd8ff"], resonance: ["❖", "#8ff0d8"], weather: ["☁", "#cfe6ff"], skill_mod: ["✧", "#f0b8ff"], terrain: ["▦", "#d8e8a8"], depth: ["➜", "#f0f4e8"],
+    // arena_v3 keyword layer (docs/78): picks, marks, reactions, axis resonance.
+    keyword: ["◆", "#f6c66b"], mark: ["●", "#ff9e6b"], reaction: ["✸", "#ff6bd6"], axis: ["❖", "#8ff0d8"],
   };
 
   /** Cause-linked choreography: every action's owned outcomes and pops are

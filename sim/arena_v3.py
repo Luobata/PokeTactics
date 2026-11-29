@@ -327,7 +327,7 @@ def add_marks(battle, source, target, key, n, t, origin='mark'):
         battle.events.append((t, 'effect', source.idx, target.idx, 'mark_' + key,
                               {'source': 'mark', 'team': source.team, 'kind': 'debuff',
                                'label': f'{MARK_NAMES[key]}×{target.kw_marks[key]}',
-                               'value': target.kw_marks[key], 'mark': key}))
+                               'value': 0, 'stacks': target.kw_marks[key], 'mark': key}))
         battle.fx.ledger.add(source.team, 'mark', key, triggers=1)
     if key == 'shock' and target.kw_marks['shock'] >= shock_threshold(battle, source.team):
         target.kw_marks['shock'] = 0

@@ -665,6 +665,7 @@
     renderInventory();
     const ctx = layoutContext("selection");
     window.PlayDepth?.render(ctx);
+    window.PlayKeywords?.render(ctx);
     window.PlayWeather?.render(ctx);
     window.PlayTree?.render(ctx);
     window.PlayBranch?.render(ctx);
@@ -771,6 +772,7 @@
     // then mirrors the result into the HUD, dock badges and contextual bar.
     const context = layoutContext();
     window.PlayDepth?.render(context);
+    window.PlayKeywords?.render(context);
     window.PlayWeather?.render(context);
     window.PlayTree?.render(context);
     window.PlayBranch?.render(context);

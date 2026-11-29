@@ -381,6 +381,64 @@ def piece_keywords(owned):
     return tuple(sorted(keys))
 
 
+def _chip(key, role, option=None):
+    import arena_keywords
+    spec = arena_keywords.KEYWORDS[key]
+    axis = arena_keywords.AXES[spec['axis']]
+    row = {'id': key, 'name': spec['name'], 'axis': spec['axis'], 'axis_name': axis['name'],
+           'color': axis['color'], 'role': role, 'define': spec['define']}
+    if option is not None:
+        row.update(option=option['name'], slot_name=option['slot_name'], text=option['text'])
+    return row
+
+
+def piece_keyword_view(piece, picks=()):
+    """Keyword chips for a card: 主 / 副 plus picked star-up options."""
+    import arena_keywords
+    try:
+        final = arena_keywords.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        paths = [path for _, _, path in arena_keywords.routes() if piece.species_id in path]
+        if not paths:
+            return []
+        final = paths[0][-1]
+    main, sub = arena_keywords.FAMILY_AXES[final]
+    rows = [_chip(main, 'main'), _chip(sub, 'sub')]
+    for key in picks:
+        if is_keyword_pick(key):
+            option = arena_keywords.option_by_id(key)
+            rows.append(_chip(option['keyword'], 'pick', option))
+    return rows
+
+
+def keywords_view(session, seen=()):
+    """Axis resonance and reaction catalogue for the player's board (arena_v3)."""
+    import arena_keywords as kw
+    seat = session.player
+    cards = board_keywords(seat)
+    counts = kw.axis_counts(cards)
+    present = {k for card in cards for k in card}
+    axes = []
+    for axis in kw.AXIS_ORDER:
+        spec = kw.AXES[axis]
+        tier = kw.resonance_levels({axis: counts[axis]})[axis]
+        axes.append({'id': axis, 'name': spec['name'], 'color': spec['color'], 'brief': spec['brief'],
+                     'count': counts[axis], 'tier': tier, 'thresholds': list(kw.RESONANCE_THRESHOLDS),
+                     'effects': list(kw.RESONANCE[axis]),
+                     'keywords': [{'id': k, 'name': kw.KEYWORDS[k]['name'], 'on_board': k in present}
+                                  for k in kw.AXIS_KEYWORDS[axis]]})
+    reactions = []
+    for rid, spec in kw.REACTIONS.items():
+        a, b = spec['keys']
+        reactions.append({'id': rid, 'name': spec['name'], 'need': spec['need'], 'effect': spec['effect'],
+                          'keys': [{'id': k, 'name': kw.KEYWORDS[k]['name'],
+                                    'color': kw.AXES[kw.KEYWORDS[k]['axis']]['color'], 'on_board': k in present}
+                                   for k in (a, b)],
+                          'ready': a in present and b in present, 'seen': rid in set(seen)})
+    return {'axes': axes, 'reactions': reactions,
+            'note': '每只上场宝可梦对每条轴计 1 次（主副词条、升星词条、装备、开战所在地形）；2 / 4 / 6 档生效。'}
+
+
 def mod_view(key):
     if is_keyword_pick(key):
         import arena_keywords
@@ -760,7 +818,10 @@ def pve_bonus(session, seat):
 
 
 def owned_view_extras(owned, seat):
-    return {'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
+    extras = {}
+    if _seat_ruleset(seat) == 'arena_v3':
+        extras['keywords'] = piece_keyword_view(owned.piece, getattr(owned, 'skill_mods', None) or ())
+    return {**extras, 'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
             'mod_options': pending_mod_options(owned, seat),
             'is_core': bool(getattr(owned, 'is_core', False)),
             'extra_item': getattr(owned, 'extra_item', None),

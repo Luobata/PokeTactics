@@ -575,7 +575,39 @@ class Bot:
             score += 60 * sum(min(stack.get(t, 0), 6) for t in piece.types)
         if tactics.is_depth(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
             score += self._breakpoint_bonus(piece)
+        if tactics.is_keywords(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
+            score += self._axis_bonus(piece)
         return score
+
+    def _axis_bonus(self, piece) -> int:
+        """arena_v3: build toward one keyword axis and complete reactions.
+
+        Each bot leans to a seat-assigned axis until its board has three
+        units, then follows the board's strongest axis (deterministic).
+        """
+        import arena_keywords as kw
+        import arena_session
+        try:
+            final = kw.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+        except KeyError:
+            final = next(path[-1] for _, _, path in kw.routes() if piece.species_id in path)
+        main, sub = kw.FAMILY_AXES[final]
+        cards = arena_session.board_keywords(self)
+        if len(cards) >= 3:
+            counts = kw.axis_counts(cards)
+            axis = max(kw.AXIS_ORDER, key=lambda a: (counts[a], -kw.AXIS_ORDER.index(a)))
+        else:
+            axis = kw.AXIS_ORDER[getattr(self, 'seat', 0) % len(kw.AXIS_ORDER)]
+        bonus = 0
+        if kw.KEYWORDS[main]['axis'] == axis:
+            bonus += 260
+        if kw.KEYWORDS[sub]['axis'] == axis:
+            bonus += 120
+        present = {k for card in cards for k in card}
+        if any(set(spec['keys']) <= present | {main, sub} and not set(spec['keys']) <= present
+               for spec in kw.REACTIONS.values()):
+            bonus += 150
+        return bonus
 
     def _breakpoint_bonus(self, piece) -> int:
         """arena_v2: a new family that moves a type toward its depth breakpoint."""

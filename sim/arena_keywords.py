@@ -656,7 +656,7 @@ def route_final(species_id, branch_id=None):
 def option_view(option):
     """Shape shared with arena_depth.mod_view so the existing chooser renders it."""
     return {'id': option['id'], 'name': option['name'],
-            'description': f"〔{option['keyword_name']}·{ROLE_NAMES[option['role']]}〕{option['text']}",
+            'description': option['text'],
             'slot': option['slot'], 'slot_name': option['slot_name'], 'keyword': option['keyword'],
             'keyword_name': option['keyword_name'], 'axis': option['axis'],
             'axis_name': AXES[option['axis']]['name'], 'color': AXES[option['axis']]['color'],
