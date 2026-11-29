@@ -531,8 +531,8 @@ def prevent_death(battle, unit, t):
     """不屈: the first lethal hit leaves 1 HP (once per battle)."""
     if has(unit, 'last_stand.link') and not unit.kw_survive_used:
         unit.kw_survive_used = True
-        unit.hp = 1
-        _book(battle, unit, unit, 'last_stand.link', t, 'buff', 1)
+        unit.hp = max(1, int(unit.max_hp * .15))
+        _book(battle, unit, unit, 'last_stand.link', t, 'heal', unit.hp)
         battle._emit_state(unit, t)
         return True
     return False
