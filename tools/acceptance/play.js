@@ -1719,7 +1719,8 @@
     systemTab = "augments";
     roleFilter = "all";
     resetScout();
-    const edition = document.querySelector('input[name="new-edition"]:checked')?.value === "v1" ? "v1" : "v2";
+    const picked = document.querySelector('input[name="new-edition"]:checked')?.value;
+    const edition = ["v1", "v2", "v3"].includes(picked) ? picked : "v3";
     const result = await api("new", { mode: "arena", edition });
     if (result?.ok) {
       $("new-dialog").close();

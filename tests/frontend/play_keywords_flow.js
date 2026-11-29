@@ -88,6 +88,20 @@ async function playRoundsUntilStarUp(limit = 12) {
   const browser = await launch();
   const errors = [];
   try {
+    // A first visit (no saved slot) starts the new game from the page itself: it must be arena_v3.
+    {
+      const fresh = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
+      const page = await fresh.newPage();
+      await page.addInitScript(() => localStorage.setItem('poketactics.play.guide', 'done'));
+      await page.goto(`${base}/play`);
+      await page.waitForSelector('#ally-board [data-loc="g0,0"]');
+      await page.waitForFunction(() => localStorage.getItem('poketactics.play.arena.slot'), null, {timeout: 8000});
+      const version = await page.evaluate(() => fetch(`/api/demo/action?cmd=state&sid=${localStorage.getItem('poketactics.play.arena.slot')}`)
+        .then((r) => r.json()).then((r) => r.state.arena.version));
+      assert.equal(version, 'arena_v3', 'the page starts new runs on arena_v3');
+      assert.equal(await page.locator('input[name="new-edition"]:checked').getAttribute('value'), 'v3', 'new-game dialog defaults to v3');
+      await fresh.close();
+    }
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, deviceScaleFactor: 2});
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(String(error)));
