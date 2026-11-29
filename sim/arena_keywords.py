@@ -1,0 +1,921 @@
+"""Mechanism keyword vocabulary for the arena_v3 build system (docs/76, docs/77).
+
+This module is the *mechanism layer only*: vocabulary, per-family keyword
+pools, reactions, axis resonance, annotations of every existing arena source,
+and coverage reports.  Nothing here is imported by combat, sessions or the
+renderer, so arena_v1 / arena_v2 behaviour and golden fingerprints cannot move.
+Battle wiring is a later phase (docs/76 §8.3 P1-P3).
+
+Vocabulary
+----------
+* 6 axes x 18 keywords.  Every keyword is a *resource* with three roles:
+  ``produce`` (make it), ``amplify`` (more / longer / bigger), ``consume``
+  (cash it in).  A card is worth what it produces plus what it consumes; a
+  team is worth whether producers and consumers line up.
+* Each amplifying effect lives in one damage *zone*.  Bonuses inside a zone
+  add, bonuses across zones multiply (docs/77 §2) -- this is the rule that
+  makes cross-keyword builds worth more than stacking one number.
+* Star-up: 2★ picks one of three keyword options (本色 / 接入 / 协同), 3★ one
+  of three transformations (主轴质变 / 副轴兑现 / 灵感).  The inspiration slot
+  is generated from the board's strongest axis with a seed-derived tie break.
+"""
+import hashlib
+import random
+
+VERSION = 'keywords_v1'
+RULESET = 'arena_v3'
+
+ROLES = ('produce', 'amplify', 'consume')
+ROLE_NAMES = {'produce': '铺', 'amplify': '增', 'consume': '收'}
+
+# ------------------------------------------------------------------ axes
+AXES = {
+    'affliction': {'name': '异常', 'color': '#e8743b',
+                   'brief': '叠在敌人身上的层数资源，越叠越痛'},
+    'suppression': {'name': '压制', 'color': '#9b6dd6',
+                    'brief': '敌人身上的窗口：更脆、更弱、动不了'},
+    'position': {'name': '阵地', 'color': '#b08a4a',
+                 'brief': '击退、拉拽与地格，把站位变成伤害'},
+    'tempo': {'name': '节奏', 'color': '#3fa7d6',
+              'brief': '能量：更快施法、施法更多次、让敌人施不了法'},
+    'guard': {'name': '守护', 'color': '#4caf7a',
+              'brief': '护盾、治疗与反击，让承伤变成收益'},
+    'offense': {'name': '攻势', 'color': '#d64545',
+                'brief': '输出形态：更多次、更多目标、越残越凶'},
+}
+AXIS_ORDER = tuple(AXES)
+
+# ------------------------------------------------------------------ zones
+# Same zone: additive.  Different zones: multiplicative.  Caps keep any one
+# zone from carrying a build on its own (docs/77 §2.1).
+ZONES = {
+    'power': {'name': '威力区', 'cap': .60,
+              'brief': '无条件的自身增伤（踢势、生命之玉、强化）。最拥挤，叠多了收益递减'},
+    'conditional': {'name': '条件区', 'cap': 1.00,
+                    'brief': '对带某种状态的目标增伤（对灼烧、对受控、对低能量）'},
+    'exposed': {'name': '易伤区', 'cap': .40,
+                'brief': '目标受到的伤害提高（破绽）。同类取强，不叠加'},
+    'execute': {'name': '处刑区', 'cap': .80,
+                'brief': '需要两个条件同时成立的大额增伤（处刑反应、背水窗口）'},
+    'count': {'name': '次数区', 'cap': None,
+              'brief': '同一动作打出更多次、更多目标（连击、扩散、回响）。不是倍率，而是实例数'},
+    'stack': {'name': '层数区', 'cap': None,
+              'brief': '异常层数及其上限。持续伤害 = 层数 × 每层强度'},
+    'mitigation': {'name': '减伤区', 'cap': .60,
+                   'brief': '受到伤害降低（威压、减伤姿态）。与护盾吸收相乘'},
+}
+
+# ------------------------------------------------------------------ amplification forms
+# How a keyword or reaction makes 1 + 1 > 2 (docs/77 §3).  ``guard`` is the
+# brake that keeps the form from running away; ``measured`` names the combo
+# in sim/keyword_amplify.COMBOS that demonstrates it.
+AMP_FORMS = {
+    'zone': dict(name='乘区叠乘', shape='multiplicative', measured='three_zones',
+                 formula='(1+a)(1+b)(1+c) > 1+a+b+c',
+                 guard='同区相加并有上限；单次结算总倍率 ≤4',
+                 inspiration='ARPG 的伤害乘区；自走棋主 C 的三件套'),
+    'count': dict(name='次数×单次', shape='multiplicative', measured='combo_burn',
+                  formula='命中次数 × 目标数 × 每次附带效果',
+                  guard='派生命中触发系数 0.5；扩散不再扩散',
+                  inspiration='MOBA 的普攻特效 × 攻速；卡牌游戏的法强 × 多段'),
+    'chain': dict(name='触发链', shape='multiplicative', measured='echo_chain',
+                  formula='Σ 系数^深度（深度 ≤2）',
+                  guard='触发系数 0.5、深度 ≤2、反应产物不再触发反应',
+                  inspiration='ARPG 的触发系数；卡牌游戏的「触发两次」'),
+    'conversion': dict(name='转化', shape='multiplicative', measured='shield_bash',
+                       formula='资源 A → 资源 B，A 与 B 两条轴的加成都生效',
+                       guard='转化有上限（护盾 15–20%、反弹 30%）',
+                       inspiration='ARPG 的伤害转化；MOBA 的护盾转伤害'),
+    'compound': dict(name='复利', shape='compounding', measured='toxin_ramp',
+                     formula='层数 × 持续时间 ≈ 平方增长；层数影响叠层速度',
+                     guard='层数上限、4 秒无新层清空、净化',
+                     inspiration='无限叠层类英雄；成长型随从'),
+    'doubler': dict(name='倍增器', shape='multiplicative', measured='doubler',
+                    formula='一次事件的全部后续再来一遍（×1.6）',
+                    guard='同一事件只吃一个倍增器；只出现在 3★ 质变与宝物',
+                    inspiration='卡牌游戏的「效果触发两次」随从'),
+    'threshold': dict(name='阈值跃迁', shape='multiplicative', measured='blaze_toxin',
+                      formula='达到 N 层或 2/4/6 断点时一次性结算',
+                      guard='跃迁后清层；断点只给规则不给裸数值',
+                      inspiration='自走棋的羁绊断点；集换卡牌的进化阶段'),
+    'loop': dict(name='资源闭环', shape='compounding', measured='energy_loop',
+                 formula='G = g / (1 - r)，回报率 r ≤ 0.6',
+                 guard='单次返还 ≤ 施法消耗 60%；每战次数上限',
+                 inspiration='集换卡牌的能量加速引擎；卡牌游戏的减费循环'),
+    'swing': dict(name='剪刀差', shape='multiplicative', measured='drain_swing',
+                  formula='我方 +x、敌方 −x：一个动作产生 2x 差距',
+                  guard='掠取量有上限，敌人能量为 0 时无收益',
+                  inspiration='卡牌游戏的节奏交换（tempo swing）'),
+}
+
+# ------------------------------------------------------------------ timing words
+TIMINGS = {
+    'battle_start': '开战', 'after_cast': '施法后', 'every_nth_basic': '普攻第 N 次',
+    'on_direct_hit': '直接命中时', 'on_hit_taken': '受击时', 'low_hp': '低血时',
+    'on_kill': '击倒时', 'ally_cast': '队友施法时', 'every_n_seconds': '每 N 秒',
+}
+ACTIONS = ('施加', '叠加', '消耗', '引爆', '转化', '传染', '延长')
+
+# ------------------------------------------------------------------ keywords
+# ``stack``: (cap, threshold, on_threshold) for layered resources.
+KEYWORDS = {
+    # 异常
+    'burn': dict(name='灼烧', axis='affliction', zone='stack', stack=(6, 3, 'atk_down'),
+                 define='层数 1–6，每层每秒 0.8% 最大生命；≥3 层时攻击 -15%',
+                 produce='施法、普攻叠层', amplify='上限 +2、施加时多叠 1 层',
+                 consume='对灼烧目标增伤；引燃：立即结算剩余层数 ×3 秒伤害并清层；阵亡时传染',
+                 counter='火属性免疫、净化清层、快速击杀施加者'),
+    'toxin': dict(name='剧毒', axis='affliction', zone='stack', stack=(8, 4, 'heal_cut'),
+                  define='层数 1–8，伤害随持续时间爬升；≥4 层受治疗 -30%',
+                  produce='施法、受击反制、普攻', amplify='上限 +3、斜坡加速',
+                  consume='对中毒目标追击；毒爆：消耗全部层数造成爆发伤害',
+                  counter='毒/钢属性免疫、净化、魔法防守'),
+    'shock': dict(name='感电', axis='affliction', zone='stack', stack=(3, 3, 'paralyze'),
+                  define='层数 1–3，满层转为麻痹 1.2 秒并清层（受控制递减约束）',
+                  produce='普攻、连锁、受击', amplify='满层阈值 -1、传导时叠层',
+                  consume='对感电/麻痹目标传导；满层时掠能',
+                  counter='地面免疫传导、接地斗篷、控制递减窗口'),
+    'frost': dict(name='寒霜', axis='affliction', zone='stack', stack=(4, 4, 'freeze'),
+                  define='层数 1–4，每层行动间隔 +5%；满 4 层冰冻 1 秒并清层',
+                  produce='直接命中叠层', amplify='每层减速加深、满层阈值 -1',
+                  consume='碎冰：对冰冻目标的下一击 +50% 并解冻',
+                  counter='冰属性免疫冰冻、火系蒸腾抵消、分散攻击来源'),
+    # 压制
+    'exposed': dict(name='破绽', axis='suppression', zone='exposed',
+                    define='受到伤害 +X%，持续 N 秒（即现有易伤，同类取强）',
+                    produce='本命标记、龙威', amplify='持续 +、扩散到邻格',
+                    consume='对破绽目标追击；处决阈值 +5%',
+                    counter='护盾、换位脱离集火、击杀标记者'),
+    'daunt': dict(name='威压', axis='suppression', zone='mitigation',
+                  define='造成的伤害 -X%，持续 N 秒',
+                  produce='开战、施法后', amplify='范围 +、持续 +',
+                  consume='对被威压的目标减伤翻倍；被威压者攻击你时反击',
+                  counter='净体、特殊攻击绕开物理威压、晚开战爆发'),
+    'control': dict(name='受控', axis='suppression', zone='conditional',
+                    define='统称定身、畏缩、眩晕、嘲讽、睡眠（受递减保护）',
+                    produce='施法、受击、击退撞墙', amplify='时长 +、范围 +',
+                    consume='对受控目标增伤（控制追击）；控制结束时追加伤害',
+                    counter='控制递减窗口、净化、不眠/接地斗篷'),
+    # 阵地
+    'impact': dict(name='冲击', axis='position', zone='count',
+                   define='击退、拉拽、突进、换位',
+                   produce='本命、普攻第 N 次、开战', amplify='距离 +1、撞击伤害',
+                   consume='撞击：撞到单位或边界时受伤并眩晕；落点加成',
+                   counter='靠墙站、无空位时击退失效、厚底靴免疫钉格'),
+    'field': dict(name='布场', axis='position', zone='conditional',
+                  define='在格子上留下效果（岩钉、泥沼、火场、花田），敌人进入或停留时结算',
+                  produce='施法后、阵亡时', amplify='格数 +、强度 +',
+                  consume='敌人站在己方布场格时受伤 +；钉刺（与冲击的反应）',
+                  counter='高速旋转/悬崖掠袭清钉、厚底靴、不进场'),
+    # 节奏
+    'charge': dict(name='充能', axis='tempo', zone='count',
+                   define='为自己或队友补能量',
+                   produce='施法后、普攻', amplify='额外 +N、作用人数 +',
+                   consume='溢能：满能时溢出的能量转为护盾或下一发增伤',
+                   counter='掠能、压迫感、先打掉充能者'),
+    'echo': dict(name='回响', axis='tempo', zone='count',
+                 define='本命追加一次 X% 的重放',
+                 produce='施法后、满能溢出', amplify='回响比例 +、回响目标 +',
+                 consume='回响也会触发「施法后」词条（触发系数 0.5，深度 ≤2）',
+                 counter='镜面护符反射施法、控制打断施法节奏'),
+    'drain': dict(name='掠能', axis='tempo', zone='conditional',
+                  define='削减敌人能量，可能转给自己',
+                  produce='命中、开战', amplify='转化比例 +',
+                  consume='对低能量目标增伤；掠满时释放',
+                  counter='先制之爪等高起手能量、多施法者分散'),
+    # 守护
+    'shield': dict(name='护盾', axis='guard', zone='mitigation',
+                   define='临时生命，单槽、只覆盖更弱的护盾',
+                   produce='开战、施法后、低血时', amplify='护盾 +40%、持续 +',
+                   consume='有盾时增伤；破盾：护盾被打破时对周围造成伤害；盾反',
+                   counter='持续伤害绕开护盾、破盾前不打（转火）'),
+    'heal': dict(name='治疗', axis='guard', zone='count',
+                 define='恢复生命（受封疗影响）',
+                 produce='施法后、每 N 秒', amplify='治疗 +、作用人数 +',
+                 consume='潮涌：溢出治疗转护盾；治疗时为对象充能',
+                 counter='封疗针、剧毒 ≥4 层、爆发秒杀'),
+    'retaliate': dict(name='反击', axis='guard', zone='count',
+                      define='受击时的反制（反伤、反弹、受击施加异常）',
+                      produce='受击时、嘲讽', amplify='反弹比例 +、次数 +',
+                      consume='嘲讽中的反击翻倍；盾反',
+                      counter='远程不触发邻格反制、持续伤害、无视嘲讽的集火'),
+    # 攻势
+    'combo': dict(name='连击', axis='offense', zone='count',
+                  define='普攻计数，第 N 次追打或附加效果',
+                  produce='普攻', amplify='N -1、追打比例 +',
+                  consume='连击命中会叠异常层（与异常轴相乘）',
+                  counter='威压、控制普攻者、换目标清节拍'),
+    'spread': dict(name='扩散', axis='offense', zone='count',
+                   define='溅射、弹射、贯穿、连锁等「打到多个目标」的形状',
+                   produce='施法、普攻', amplify='目标数 +、比例 +',
+                   consume='扩散命中也会叠层或施加（让铺异常变成范围效果）',
+                   counter='分散站位、地面截断电连锁'),
+    'last_stand': dict(name='背水', axis='offense', zone='execute',
+                       define='低血时触发的收益或保命',
+                       produce='低血时', amplify='阈值 +、收益 +',
+                       consume='保命后获得一段爆发窗口',
+                       counter='一次打满（越过保命）、持续伤害、封疗压低血线'),
+}
+KEYWORD_ORDER = tuple(KEYWORDS)
+AXIS_KEYWORDS = {axis: tuple(k for k in KEYWORD_ORDER if KEYWORDS[k]['axis'] == axis)
+                 for axis in AXIS_ORDER}
+
+# ------------------------------------------------------------------ reactions
+# Two keywords on the same target / settlement.  Products never re-trigger a
+# reaction; each reaction fires at most once per source per REACTION_COOLDOWN.
+REACTION_COOLDOWN = 1.5
+REACTIONS = {
+    'blaze_toxin': dict(name='爆燃', keys=('burn', 'toxin'), need='灼烧 ≥3 且 剧毒 ≥3',
+                        effect='清空两种层数，对目标及邻格造成（层数和 × 2.5%）最大生命伤害',
+                        form='threshold', zone='stack', params={'per_stack': .025, 'min': 3}),
+    'steam': dict(name='蒸腾', keys=('burn', 'frost'), need='灼烧与寒霜同时存在',
+                  effect='互相抵消，按抵消层数 ×4% 最大生命造成伤害，并施加 3 秒破绽',
+                  form='conversion', zone='stack', params={'per_stack': .04, 'exposed': .10}),
+    'shatter': dict(name='碎冰', keys=('frost', 'impact'), need='被击退的目标处于冰冻',
+                    effect='受到 12% 最大生命伤害并解冻',
+                    form='conversion', zone='execute', params={'damage': .12}),
+    'overload': dict(name='过载', keys=('shock', 'drain'), need='感电满层时目标能量 ≥40',
+                     effect='麻痹的同时掠走 15 能量',
+                     form='swing', zone='conditional', params={'energy': 15, 'min_energy': 40}),
+    'execution': dict(name='处刑', keys=('exposed', 'control'), need='目标同时带破绽与受控',
+                      effect='直接命中 +40%（处刑区）',
+                      form='zone', zone='execute', params={'bonus': .40}),
+    'spike_trap': dict(name='钉刺', keys=('impact', 'field'), need='击退落点在己方布场格',
+                       effect='布场效果 ×2，并定身 0.5 秒',
+                       form='doubler', zone='count', params={'mult': 2., 'root': .5}),
+    'resonance': dict(name='共振', keys=('charge', 'echo'), need='满能时收到充能',
+                      effect='溢出的能量使下一次本命回响 +30%',
+                      form='loop', zone='count', params={'echo': .30}),
+    'shield_bash': dict(name='盾反', keys=('shield', 'retaliate'), need='护盾吸收直接伤害',
+                        effect='吸收量的 30% 反弹给攻击者',
+                        form='conversion', zone='count', params={'reflect': .30}),
+    'tidal': dict(name='潮涌', keys=('heal', 'shield'), need='治疗溢出',
+                  effect='溢出治疗转护盾（上限 15% 最大生命）；水 4 断点改为提高上限',
+                  form='conversion', zone='mitigation', params={'cap': .15}),
+    'venom_flurry': dict(name='毒蚀连段', keys=('combo', 'toxin'), need='连击追打命中',
+                         effect='每次追打额外叠 1 层剧毒',
+                         form='count', zone='stack', params={'stacks': 1}),
+}
+
+# ------------------------------------------------------------------ resonance
+RESONANCE_THRESHOLDS = (2, 4, 6)
+RESONANCE = {
+    'affliction': ('施加异常层时，施加者 +8 能量（2 秒一次）',
+                   '带异常的敌人倒下时，层数传染给最近的敌人',
+                   '所有异常上限 +2，反应伤害 +25%'),
+    'suppression': ('破绽、威压持续 +1 秒', '受控结束时目标获得 2 秒破绽',
+                    '处刑只需二者之一，加成减半'),
+    'position': ('击退附带冲击伤害', '被击退者眩晕 0.8 秒', '开战时在敌方前排布 2 格己方场地'),
+    'tempo': ('施放本命后为能量最低的队友 +10', '首次施放本命后返还 30 能量',
+              '每场第一次溢能必定触发共振'),
+    'guard': ('开战为最脆弱的邻格队友加盾', '首次半血时嘲讽并加盾', '护盾被打破时恢复破盾量 20% 的生命'),
+    'offense': ('每第 5 次普攻追打 40%', '击倒后邻近队友攻速 +20%',
+                '扩散与连击的追打也能触发「直接命中时」词条'),
+}
+# Item resonance tags (arena_item_synergy.TAG_ORDER) fold into axes.
+ITEM_TAG_AXIS = {'status': 'affliction', 'impact': 'position', 'arcane': 'tempo',
+                 'guard': 'guard', 'strike': 'offense'}
+
+# ------------------------------------------------------------------ families
+# Route final species -> (main keyword, sub keyword).  docs/76 附录 A.
+FAMILY_AXES = {
+    # 1 费
+    12: ('heal', 'control'), 31: ('retaliate', 'toxin'), 68: ('combo', 'impact'),
+    76: ('control', 'last_stand'), 108: ('heal', 'impact'), 114: ('control', 'retaliate'),
+    162: ('exposed', 'combo'), 164: ('charge', 'control'), 171: ('charge', 'shock'),
+    26: ('shock', 'spread'), 40: ('heal', 'control'), 195: ('control', 'field'),
+    211: ('toxin', 'retaliate'), 106: ('impact', 'combo'), 237: ('retaliate', 'impact'),
+    272: ('heal', 'charge'), 286: ('combo', 'control'), 306: ('impact', 'retaliate'),
+    # 2 费
+    3: ('heal', 'toxin'), 6: ('burn', 'last_stand'), 9: ('impact', 'spread'),
+    34: ('toxin', 'impact'), 45: ('heal', 'control'), 59: ('retaliate', 'burn'),
+    73: ('toxin', 'spread'), 94: ('drain', 'control'), 208: ('impact', 'last_stand'),
+    242: ('heal', 'shield'), 122: ('shield', 'charge'), 127: ('exposed', 'control'),
+    130: ('daunt', 'impact'), 134: ('heal', 'retaliate'), 135: ('charge', 'shock'),
+    136: ('burn', 'spread'), 196: ('exposed', 'echo'), 197: ('drain', 'shield'),
+    36: ('shield', 'heal'), 181: ('shock', 'charge'), 198: ('drain', 'exposed'),
+    200: ('drain', 'control'), 214: ('exposed', 'last_stand'), 215: ('combo', 'frost'),
+    124: ('frost', 'control'), 125: ('shock', 'charge'), 254: ('combo', 'last_stand'),
+    257: ('combo', 'burn'), 260: ('impact', 'field'), 334: ('heal', 'charge'),
+    350: ('heal', 'shield'),
+    # 3 费
+    65: ('exposed', 'echo'), 80: ('drain', 'heal'), 91: ('frost', 'combo'),
+    230: ('spread', 'exposed'), 121: ('charge', 'echo'), 212: ('combo', 'exposed'),
+    128: ('impact', 'last_stand'), 131: ('shield', 'frost'), 142: ('impact', 'drain'),
+    149: ('last_stand', 'impact'), 154: ('heal', 'field'), 157: ('burn', 'charge'),
+    160: ('control', 'impact'), 227: ('retaliate', 'field'), 248: ('field', 'daunt'),
+    282: ('shield', 'retaliate'), 359: ('exposed', 'drain'), 373: ('daunt', 'impact'),
+    376: ('impact', 'shield'),
+    # 4–5 费
+    144: ('frost', 'spread'), 145: ('shock', 'drain'), 146: ('burn', 'last_stand'),
+    150: ('echo', 'last_stand'), 151: ('echo', 'drain'),
+}
+
+# Type -> keyword used by the 2★ 「协同」 option (links origin bonds to a build).
+TYPE_SYNERGY = {
+    'FIRE': 'burn', 'POISON': 'toxin', 'ELECTRIC': 'shock', 'ICE': 'frost',
+    'DRAGON': 'exposed', 'GROUND': 'daunt', 'GRASS': 'control', 'GHOST': 'control',
+    'FLYING': 'impact', 'ROCK': 'field', 'PSYCHIC': 'charge', 'DARK': 'drain',
+    'BUG': 'shield', 'WATER': 'heal', 'STEEL': 'retaliate', 'FIGHTING': 'combo',
+    'NORMAL': 'last_stand',
+}
+ROLE_FALLBACK = {'attack': 'exposed', 'defense': 'shield', 'support': 'charge'}
+
+# ------------------------------------------------------------------ star-up templates
+# For each keyword: deepen (本色·增), link (接入·铺), keystone (主轴质变),
+# payoff (副轴兑现·收).  ``amp`` links the option to the amplification model
+# (sim/keyword_amplify.py) and to the zone it occupies.
+def _t(name, role, text, form, zone, change='rule', **params):
+    """``change``: 'rule' rewrites behaviour; 'magnitude' only scales the card's own keyword."""
+    return dict(name=name, role=role, text=text, form=form, zone=zone, change=change, params=params)
+
+
+TEMPLATES = {
+    'burn': {
+        'deepen': _t('余烬加深', 'amplify', '施加〔灼烧〕时额外 +1 层', 'count', 'stack', change='magnitude', stacks=1),
+        'link': _t('引燃之触', 'produce', '【直接命中时】叠 1 层〔灼烧〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
+        'keystone': _t('烈焰风暴', 'consume', '〔灼烧〕上限 6→10；满层时自动引燃（结算剩余层数 ×3 秒伤害并清层）', 'compound', 'stack', cap=10, detonate=10),
+        'payoff': _t('借火', 'consume', '对〔灼烧〕目标直接命中 +4%/层（最多 +24%）', 'zone', 'conditional', per_stack=.04, cap=.24),
+    },
+    'toxin': {
+        'deepen': _t('毒素浓缩', 'amplify', '〔剧毒〕斜坡爬升速度 +50%', 'compound', 'stack', change='magnitude', ramp=.5),
+        'link': _t('淬毒', 'produce', '【直接命中时】叠 1 层〔剧毒〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
+        'keystone': _t('毒爆', 'consume', '〔剧毒〕达 6 层时引爆：消耗全部层数，造成 层数 × 3% 最大生命伤害', 'threshold', 'stack', detonate=6, per_stack=.03),
+        'payoff': _t('腐蚀', 'consume', '对〔剧毒〕目标直接命中 +3%/层（最多 +24%）', 'zone', 'conditional', per_stack=.03, cap=.24),
+    },
+    'shock': {
+        'deepen': _t('高压', 'amplify', '施加〔感电〕时额外 +1 层', 'count', 'stack', change='magnitude', stacks=1),
+        'link': _t('带电', 'produce', '【普攻第 3 次】叠 1 层〔感电〕', 'count', 'stack', stacks=1, nth=3),
+        'keystone': _t('雷暴核心', 'consume', '〔感电〕满层阈值 3→2；麻痹时向 2 格内一名敌人传导 1 层', 'threshold', 'stack', threshold=2, chain=1),
+        'payoff': _t('导体', 'consume', '对〔感电〕或麻痹目标直接命中 +20%', 'zone', 'conditional', bonus=.20),
+    },
+    'frost': {
+        'deepen': _t('深寒', 'amplify', '〔寒霜〕每层行动间隔 +5%→+8%', 'zone', 'mitigation', change='magnitude', slow=.08),
+        'link': _t('霜触', 'produce', '【直接命中时】叠 1 层〔寒霜〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
+        'keystone': _t('绝对零度', 'consume', '冰冻时长 1→1.8 秒；冰冻结束时再叠 2 层〔寒霜〕', 'compound', 'stack', freeze=1.8, refill=2),
+        'payoff': _t('碎冰', 'consume', '对冰冻目标的下一次直接命中 +50% 并解冻', 'zone', 'execute', bonus=.50),
+    },
+    'exposed': {
+        'deepen': _t('洞悉', 'amplify', '施加的〔破绽〕持续 +2 秒、强度 +4%', 'zone', 'exposed', change='magnitude', duration=2., bonus=.04),
+        'link': _t('看破', 'produce', '【施法后】主目标〔破绽〕10%，持续 3 秒', 'zone', 'exposed', bonus=.10, duration=3.),
+        'keystone': _t('弱点扩散', 'consume', '施加〔破绽〕时同时影响目标邻格敌人', 'count', 'exposed', targets=2),
+        'payoff': _t('乘隙', 'consume', '对〔破绽〕目标直接命中追加 25% 追击（每秒一次）', 'count', 'conditional', bonus=.25),
+    },
+    'daunt': {
+        'deepen': _t('震慑', 'amplify', '〔威压〕持续 +2 秒、范围 +1 格', 'zone', 'mitigation', change='magnitude', duration=2.),
+        'link': _t('怒视', 'produce', '【施法后】主目标〔威压〕15%，持续 3 秒', 'zone', 'mitigation', bonus=.15),
+        'keystone': _t('王者威仪', 'consume', '开战时全体敌人〔威压〕10%，持续 5 秒', 'zone', 'mitigation', bonus=.10, targets='all'),
+        'payoff': _t('压制反击', 'consume', '被〔威压〕的敌人攻击自己时，反弹 20% 伤害', 'conversion', 'count', reflect=.20),
+    },
+    'control': {
+        'deepen': _t('缚紧', 'amplify', '施加的〔受控〕时长 +30%', 'zone', 'conditional', change='magnitude', duration=.30),
+        'link': _t('牵制', 'produce', '【施法后】主目标定身 1 秒', 'zone', 'conditional', root=1.),
+        'keystone': _t('连锁束缚', 'consume', '控制结束时，对目标邻格一名敌人定身 0.6 秒（每战 3 次）', 'chain', 'conditional', root=.6, limit=3),
+        'payoff': _t('控制追击', 'consume', '对〔受控〕目标直接命中 +25%', 'zone', 'conditional', bonus=.25),
+    },
+    'impact': {
+        'deepen': _t('重击', 'amplify', '〔冲击〕击退距离 +1；撞击伤害 +50%', 'zone', 'execute', change='magnitude', distance=1, bonus=.5),
+        'link': _t('推挤', 'produce', '【普攻第 4 次】击退目标 1 格', 'count', 'count', nth=4),
+        'keystone': _t('连环冲撞', 'consume', '被击退的目标撞到的单位也被击退 1 格', 'chain', 'count', chain=1),
+        'payoff': _t('撞墙', 'consume', '被击退撞到边界或单位时受到 15% 攻击伤害并眩晕 0.5 秒', 'conversion', 'execute', damage=.15, stun=.5),
+    },
+    'field': {
+        'deepen': _t('扩张', 'amplify', '〔布场〕格数 +2、持续 +3 秒', 'count', 'count', change='magnitude', cells=2, duration=3.),
+        'link': _t('撒钉', 'produce', '【施法后】在主目标格布 1 格岩钉', 'count', 'count', cells=1),
+        'keystone': _t('主场', 'consume', '开战时在敌方前排布 2 格；己方单位站在己方布场格时造成伤害 +10%', 'zone', 'power', bonus=.10),
+        'payoff': _t('踩踏', 'consume', '站在己方布场格上的敌人受到伤害 +15%', 'zone', 'conditional', bonus=.15),
+    },
+    'charge': {
+        'deepen': _t('链式传能', 'amplify', '〔充能〕对象已满能时，溢出的能量转给 2 格内能量最高的另一名未满队友', 'loop', 'count', relay=True),
+        'link': _t('传能', 'produce', '【施法后】为能量最高的未满队友 +10 能量', 'loop', 'count', energy=10),
+        'keystone': _t('溢能', 'consume', '满能后溢出的能量转为下一次本命 +1%/点（最多 +30%）', 'conversion', 'power', per_energy=.01, cap=.30),
+        'payoff': _t('蓄势待发', 'consume', '每收到一次队友充能，下一次本命 +8%（最多 3 层）', 'zone', 'conditional', per_stack=.08, cap=3),
+    },
+    'echo': {
+        'deepen': _t('余音', 'amplify', '〔回响〕改为打向 2 格内另一名敌人，也会对它结算「直接命中时」词条', 'chain', 'count', retarget=True),
+        'link': _t('回声', 'produce', '【施法后】追加一次 30% 回响（触发系数 0.5）', 'chain', 'count', ratio=.30),
+        'keystone': _t('双重施法', 'consume', '本命施放两次，第二次 60%（倍增器，同一事件只吃一个）', 'doubler', 'count', ratio=.60),
+        'payoff': _t('和鸣', 'consume', '回响命中时为自身返还 10 能量', 'loop', 'count', energy=10),
+    },
+    'drain': {
+        'deepen': _t('贪食', 'amplify', '〔掠能〕得到的能量全部归自己（不再减半）', 'swing', 'conditional', keep=1.),
+        'link': _t('窃能', 'produce', '【直接命中时】掠 4 能量，自身得一半（每 2 秒一次）', 'swing', 'conditional', energy=4, every=2.),
+        'keystone': _t('断流', 'consume', '掠能使敌人能量归零时，该敌人 2 秒内无法获得能量', 'threshold', 'conditional', lock=2.),
+        'payoff': _t('饥饿', 'consume', '对能量低于 30 的敌人直接命中 +20%', 'zone', 'conditional', bonus=.20),
+    },
+    'shield': {
+        'deepen': _t('加固', 'amplify', '施加的〔护盾〕+30%', 'zone', 'mitigation', change='magnitude', ratio=.30),
+        'link': _t('护持', 'produce', '【施法后】为自己或最虚弱队友施加 8% 最大生命护盾', 'count', 'mitigation', shield=.08),
+        'keystone': _t('破盾冲击', 'consume', '自己施加的护盾被打破时，对破盾者造成护盾量 50% 的伤害', 'conversion', 'count', ratio=.50),
+        'payoff': _t('盾击', 'consume', '携有护盾时直接命中 +15%', 'zone', 'conditional', bonus=.15),
+    },
+    'heal': {
+        'deepen': _t('分流', 'amplify', '〔治疗〕溢出的部分转给 2 格内另一名受伤队友', 'conversion', 'count', relay=True),
+        'link': _t('包扎', 'produce', '【施法后】治疗最虚弱的队友 6% 最大生命', 'count', 'count', heal=.06),
+        'keystone': _t('生命之泉', 'consume', '溢出治疗转为护盾（上限 20%），并为对象充能 5', 'conversion', 'mitigation', cap=.20, energy=5),
+        'payoff': _t('感恩', 'consume', '被你治疗的队友 3 秒内造成伤害 +10%', 'zone', 'power', bonus=.10),
+    },
+    'retaliate': {
+        'deepen': _t('尖刺', 'amplify', '〔反击〕命中时使攻击者畏缩 0.4 秒（同目标 3 秒一次）', 'count', 'conditional', flinch=.4),
+        'link': _t('荆甲', 'produce', '【受击时】反弹 10% 直接伤害', 'conversion', 'count', reflect=.10),
+        'keystone': _t('以牙还牙', 'consume', '嘲讽期间反击比例翻倍', 'doubler', 'count', mult=2.),
+        'payoff': _t('复仇', 'consume', '每次反击后，自己下一次直接命中 +10%（最多 5 层）', 'compound', 'conditional', per_stack=.10, cap=5),
+    },
+    'combo': {
+        'deepen': _t('疾打', 'amplify', '〔连击〕计数 N -1', 'count', 'count', change='magnitude', nth=-1),
+        'link': _t('追打', 'produce', '【普攻第 4 次】追打 40%', 'count', 'count', nth=4, ratio=.40),
+        'keystone': _t('乱舞', 'consume', '连击追打也会触发「直接命中时」词条（触发系数 0.5）', 'chain', 'count', coefficient=.5),
+        'payoff': _t('连段收束', 'consume', '对同一目标每命中一次 +3%（最多 +30%，换目标清空）', 'compound', 'conditional', per_hit=.03, cap=.30),
+    },
+    'spread': {
+        'deepen': _t('波及', 'amplify', '〔扩散〕目标 +1', 'count', 'count', change='magnitude', targets=1),
+        'link': _t('溅射', 'produce', '【直接命中时】对邻格一名敌人造成 30%（溅射不再溅射）', 'count', 'count', ratio=.30, targets=1),
+        'keystone': _t('洪流', 'consume', '扩散命中也会叠异常层与施加控制（触发系数 0.5）', 'chain', 'count', coefficient=.5),
+        'payoff': _t('群殴', 'consume', '每命中一名额外敌人，本次主目标伤害 +8%', 'zone', 'conditional', per_target=.08),
+    },
+    'last_stand': {
+        'deepen': _t('死斗', 'amplify', '〔背水〕阈值 1/3 → 1/2', 'threshold', 'execute', change='magnitude', threshold=.5),
+        'link': _t('不屈', 'produce', '首次致命伤保留 1 生命（每战一次）', 'threshold', 'execute', survive=1),
+        'keystone': _t('背水一战', 'consume', '首次降到 30% 以下时，5 秒内伤害 +40%、受到伤害 -20%', 'zone', 'execute', bonus=.40, reduction=.20),
+        'payoff': _t('血债', 'consume', '每损失 10% 生命，直接命中 +4%', 'compound', 'execute', per_step=.04),
+    },
+}
+TEMPLATE_KINDS = ('deepen', 'link', 'keystone', 'payoff')
+SLOT_NAMES = {'deepen': '本色', 'link': '接入', 'synergy': '协同',
+              'keystone': '主轴质变', 'payoff': '副轴兑现', 'inspiration': '灵感'}
+# Budget points: 2★ options target 15–25 per-battle contribution (1★ same-cost
+# unit = 100), 3★ transformations 30–45 (docs/76 §4).
+BUDGET = {2: (15, 25), 3: (30, 45)}
+
+# Hand-written signature pools (docs/76 §4.1).  Anything not listed is built
+# from TEMPLATES; the 3★ third slot is always the inspiration slot.
+SIGNATURE = {
+    6: {  # 喷火龙
+        2: (dict(slot='deepen', keyword='burn', name='余烬蔓延', role='amplify', form='count', zone='stack',
+                 text='大字爆炎的邻格也叠 2 层〔灼烧〕'),
+            dict(slot='link', keyword='last_stand', name='逆境之火', role='produce', form='count', zone='stack',
+                 text='【低血时】每次直接命中额外叠 1 层〔灼烧〕'),
+            dict(slot='synergy', keyword='impact', name='乘风', role='produce', form='count', zone='count',
+                 text='【开战】跃向最远敌人，落地时周围敌人叠 1 层〔灼烧〕')),
+        3: (dict(slot='keystone', keyword='burn', name='烈焰风暴', role='consume', form='compound', zone='stack',
+                 text='〔灼烧〕上限 6→10，满 10 层自动引燃'),
+            dict(slot='payoff', keyword='last_stand', name='背水一炎', role='consume', form='threshold', zone='execute',
+                 text='首次降到 30% 以下时，引燃全场带〔灼烧〕的敌人')),
+    },
+    131: {  # 拉普拉斯
+        2: (dict(slot='deepen', keyword='shield', name='冰甲', role='amplify', form='zone', zone='mitigation', change='magnitude',
+                 text='冰霜庇护的护盾 +30%，持续 +2 秒'),
+            dict(slot='link', keyword='frost', name='霜壳', role='produce', form='conversion', zone='stack',
+                 text='被护盾挡下的直接攻击使攻击者叠 1 层〔寒霜〕'),
+            dict(slot='synergy', keyword='heal', name='潮汐', role='produce', form='conversion', zone='count',
+                 text='护盾到期未破时转为等量治疗')),
+        3: (dict(slot='keystone', keyword='shield', name='绝对零度', role='consume', form='conversion', zone='execute',
+                 text='护盾被打破时，冰冻破盾者 1.5 秒'),
+            dict(slot='payoff', keyword='frost', name='冰河时代', role='consume', form='count', zone='stack',
+                 text='全队直接命中带〔寒霜〕的目标时，叠层 +1')),
+    },
+    26: {  # 雷丘
+        2: (dict(slot='deepen', keyword='shock', name='高压', role='amplify', form='count', zone='stack',
+                 text='电流链每跳叠 1 层〔感电〕'),
+            dict(slot='link', keyword='spread', name='分叉', role='produce', form='count', zone='count',
+                 text='电流链跳跃次数 +1'),
+            dict(slot='synergy', keyword='shock', name='静电场', role='produce', form='count', zone='stack',
+                 text='【开战】最近 2 名敌人各叠 2 层〔感电〕')),
+        3: (dict(slot='keystone', keyword='shock', name='雷暴核心', role='consume', form='threshold', zone='stack',
+                 text='〔感电〕满层阈值改为 2，麻痹时连锁一次'),
+            dict(slot='payoff', keyword='spread', name='雷网', role='consume', form='zone', zone='conditional',
+                 text='每次连锁跳跃对带〔感电〕的目标 +30%')),
+    },
+}
+
+
+# ------------------------------------------------------------------ helpers
+def keyword_view(key):
+    spec = KEYWORDS[key]
+    return {'id': key, 'name': spec['name'], 'axis': spec['axis'],
+            'axis_name': AXES[spec['axis']]['name'], 'color': AXES[spec['axis']]['color'],
+            'zone': spec['zone'], 'define': spec['define'], 'produce': spec['produce'],
+            'amplify': spec['amplify'], 'consume': spec['consume'], 'counter': spec['counter']}
+
+
+def routes():
+    """(family_id, cost, path) for every supported route of families_v2."""
+    import arena_families
+    out = []
+    for fid, (cost, paths) in sorted(arena_families.FAMILIES.items()):
+        for path in paths:
+            out.append((fid, cost, tuple(path)))
+    return out
+
+
+def route_cost(final_species):
+    for fid, cost, path in routes():
+        if path[-1] == final_species:
+            return cost
+    raise KeyError(final_species)
+
+
+def _types(final_species):
+    from data import pokedex
+    return tuple(pokedex().species_record(final_species).get('types') or ())
+
+
+def _role(final_species):
+    import arena_skills
+    return arena_skills.skill_of(final_species).get('role', 'attack')
+
+
+def synergy_keyword(final_species):
+    """Origin-bond keyword for the 2★ 协同 slot: first type not already main/sub."""
+    main, sub = FAMILY_AXES[final_species]
+    for element in _types(final_species):
+        key = TYPE_SYNERGY.get(element)
+        if key and key not in (main, sub):
+            return key
+    key = ROLE_FALLBACK.get(_role(final_species), 'exposed')
+    if key in (main, sub):
+        key = next(k for k in ('exposed', 'shield', 'charge', 'combo') if k not in (main, sub))
+    return key
+
+
+def _option(final_species, star, slot, keyword, template_kind):
+    spec = TEMPLATES[keyword][template_kind]
+    return {'id': f'{final_species}:{star}:{slot}:{keyword}', 'species': final_species,
+            'star': star, 'slot': slot, 'slot_name': SLOT_NAMES[slot], 'keyword': keyword,
+            'keyword_name': KEYWORDS[keyword]['name'], 'axis': KEYWORDS[keyword]['axis'],
+            'name': spec['name'], 'role': spec['role'], 'text': spec['text'],
+            'form': spec['form'], 'zone': spec['zone'], 'params': dict(spec['params']),
+            'change': spec['change'], 'template': f'{keyword}.{template_kind}', 'signature': False}
+
+
+def _signature_option(final_species, star, row):
+    return {'id': f"{final_species}:{star}:{row['slot']}:{row['keyword']}", 'species': final_species,
+            'star': star, 'slot': row['slot'], 'slot_name': SLOT_NAMES[row['slot']],
+            'keyword': row['keyword'], 'keyword_name': KEYWORDS[row['keyword']]['name'],
+            'axis': KEYWORDS[row['keyword']]['axis'], 'name': row['name'], 'role': row['role'],
+            'text': row['text'], 'form': row['form'], 'zone': row['zone'], 'params': {},
+            'change': row.get('change', 'rule'), 'template': None, 'signature': True}
+
+
+def fixed_options(final_species, star):
+    """The fixed part of a family's pool: 3 options at 2★, 2 at 3★."""
+    if final_species not in FAMILY_AXES:
+        raise KeyError(f'没有词条分配的形态 {final_species}')
+    if star not in (2, 3):
+        raise ValueError('词条只在 2★ / 3★ 选择')
+    sig = SIGNATURE.get(final_species, {}).get(star)
+    if sig:
+        return [_signature_option(final_species, star, row) for row in sig]
+    main, sub = FAMILY_AXES[final_species]
+    if star == 2:
+        return [_option(final_species, 2, 'deepen', main, 'deepen'),
+                _option(final_species, 2, 'link', sub, 'link'),
+                _option(final_species, 2, 'synergy', synergy_keyword(final_species), 'link')]
+    return [_option(final_species, 3, 'keystone', main, 'keystone'),
+            _option(final_species, 3, 'payoff', sub, 'payoff')]
+
+
+def _derive(seed, round_no, final_species):
+    h = hashlib.sha256(b'K_INSPIRE')
+    for value in (seed, round_no, final_species):
+        h.update((int(value) & 0xFFFFFFFF).to_bytes(4, 'little'))
+    return random.Random(int.from_bytes(h.digest()[:8], 'little'))
+
+
+def reactions_with(keyword):
+    return [rid for rid, spec in REACTIONS.items() if keyword in spec['keys']]
+
+
+def inspiration_option(final_species, board_axes=None, seed=0, round_no=0):
+    """3★ inspiration: grows from the board's strongest axis (docs/76 §4, §6).
+
+    ``board_axes``: {axis: count} from :func:`axis_counts`.  Preference:
+    (1) amplify a reaction joining this family's main keyword with a keyword
+    of the top axis; (2) the payoff of a top-axis keyword this card lacks;
+    (3) with an empty board, the payoff of the family's synergy keyword.
+    Ties break through a seed-derived stream, so the same seed/round/species
+    always shows the same option.
+    """
+    main, sub = FAMILY_AXES[final_species]
+    rnd = _derive(seed, round_no, final_species)
+    counts = {axis: int((board_axes or {}).get(axis, 0)) for axis in AXIS_ORDER}
+    best = max(counts.values())
+    if best <= 0:
+        keyword = synergy_keyword(final_species)
+        option = _option(final_species, 3, 'inspiration', keyword, 'payoff')
+        option['source'] = 'synergy'
+        return option
+    tops = [axis for axis in AXIS_ORDER if counts[axis] == best]
+    axis = tops[rnd.randrange(len(tops))] if len(tops) > 1 else tops[0]
+    partners = AXIS_KEYWORDS[axis]
+    reactions = [rid for rid, spec in REACTIONS.items()
+                 if main in spec['keys'] and any(k in spec['keys'] and k != main for k in partners)]
+    if reactions:
+        rid = reactions[rnd.randrange(len(reactions))]
+        spec = REACTIONS[rid]
+        other = next(k for k in spec['keys'] if k != main)
+        return {'id': f'{final_species}:3:inspiration:{rid}', 'species': final_species, 'star': 3,
+                'slot': 'inspiration', 'slot_name': SLOT_NAMES['inspiration'], 'keyword': other,
+                'keyword_name': KEYWORDS[other]['name'], 'axis': KEYWORDS[other]['axis'],
+                'name': f"{spec['name']}·强化", 'role': 'consume',
+                'text': f"自己参与的「{spec['name']}」效果 +50%，并且自己也能铺〔{KEYWORDS[other]['name']}〕（每 3 秒一次）",
+                'form': spec['form'], 'zone': spec['zone'], 'params': {'reaction': rid, 'bonus': .5},
+                'change': 'rule', 'template': None, 'signature': False, 'source': 'reaction', 'reaction': rid}
+    candidates = [k for k in partners if k not in (main, sub)] or list(partners)
+    keyword = candidates[rnd.randrange(len(candidates))]
+    option = _option(final_species, 3, 'inspiration', keyword, 'payoff')
+    option['source'] = 'axis'
+    return option
+
+
+def star_options(final_species, star, board_axes=None, seed=0, round_no=0):
+    """Three choices for a family reaching ``star`` (2 or 3)."""
+    options = fixed_options(final_species, star)
+    if star == 3:
+        options.append(inspiration_option(final_species, board_axes, seed, round_no))
+    return options
+
+
+def card_keywords(final_species, picks=()):
+    """Keywords a piece carries: main, sub, plus picked option keywords (deduplicated)."""
+    main, sub = FAMILY_AXES[final_species]
+    seen = [main, sub]
+    for option in picks:
+        key = option['keyword'] if isinstance(option, dict) else option
+        if key not in seen:
+            seen.append(key)
+    return tuple(seen)
+
+
+def axis_counts(cards):
+    """Team axis resonance count: each card contributes each axis once.
+
+    ``cards``: iterable of keyword collections (one per on-board piece; add
+    its items' keywords to the same collection).
+    """
+    counts = {axis: 0 for axis in AXIS_ORDER}
+    for keywords in cards:
+        for axis in {KEYWORDS[k]['axis'] for k in keywords}:
+            counts[axis] += 1
+    return counts
+
+
+def resonance_levels(counts):
+    """{axis: highest reached threshold index (1..3) or 0}."""
+    levels = {}
+    for axis, n in counts.items():
+        levels[axis] = sum(1 for threshold in RESONANCE_THRESHOLDS if n >= threshold)
+    return levels
+
+
+def reactions_available(keywords):
+    """Reactions whose two keywords are both present in ``keywords``."""
+    present = set(keywords)
+    return [rid for rid, spec in REACTIONS.items() if set(spec['keys']) <= present]
+
+
+# ------------------------------------------------------------------ source annotations (P0)
+# (keyword, role) tuples for every existing arena source.  Battle code does not
+# read these yet; coverage() and the tests do.  Empty tuple = economy / pure
+# panel source that intentionally carries no mechanism keyword.
+P, A, C = 'produce', 'amplify', 'consume'
+SKILL_KEYWORDS = {
+    'spark_chain': (('shock', P), ('spread', P)),
+    'four_arm_combo': (('combo', P), ('impact', P)),
+    'venom_rush': (('toxin', P), ('toxin', C)),
+    'shadow_siphon': (('drain', P),),
+    'flame_storm': (('spread', P), ('burn', P)),
+    'psychic_blink': (('impact', P), ('last_stand', C)),
+    'venom_armor': (('retaliate', P), ('toxin', P)),
+    'stone_pulse': (('spread', P), ('control', P)),
+    'flame_guard': (('control', P), ('retaliate', A)),
+    'venom_tide': (('spread', P), ('toxin', P)),
+    'twin_cannon': (('spread', P), ('impact', P)),
+    'slow_field': (('drain', P), ('spread', P)),
+    'healing_song': (('heal', P),),
+    'cleansing_powder': (('heal', P),),
+    'moon_blessing': (('shield', P),),
+    'aroma_garden': (('heal', P),),
+    'solar_relay': (('heal', P),),
+    'star_resonance': (('charge', P),),
+    'rock_spikes': (('field', P),),
+    'sweeping_kick': (('impact', P),),
+    'rescue_tongue': (('heal', P), ('impact', P)),
+    'root_domain': (('control', P),),
+    'life_pulse': (('heal', P),),
+    'barrier_relay': (('shield', P),),
+    'storm_conductor': (('shock', P), ('shock', C), ('spread', P)),
+    'armor_pincer': (('exposed', P),),
+    'gale_cross': (('control', C), ('combo', P)),
+    'bull_rush': (('impact', P),),
+    'frost_shelter': (('shield', P),),
+    'cliff_swoop': (('impact', P),),
+    'alert_tail': (('combo', P),),
+    'toxic_spines': (('toxin', P), ('spread', P)),
+    'mud_anchor': (('control', P),),
+    'spinning_cleanup': (('spread', P),),
+    'watchful_lullaby': (('charge', P),),
+    'beacon_relay': (('charge', P),),
+    'charged_beacon': (('shock', P), ('shock', C)),
+    'fracture_vision': (('exposed', C),),
+    'horn_pressure': (('control', C), ('exposed', P)),
+    'moon_guard': (('drain', P), ('shield', P)),
+    'iron_fault': (('impact', P),),
+    'bliss_chorus': (('heal', P),),
+    'cinder_eruption': (('spread', P), ('burn', C)),
+    'cross_bullet': (('combo', P), ('exposed', C)),
+    'dragon_crosscurrent': (('spread', P),),
+    'undertow_lock': (('control', P), ('control', C), ('impact', P)),
+    'crag_citadel': (('field', P), ('field', C), ('impact', P)),
+    'verdant_sanctuary': (('heal', P),),
+    'phantom_hex': (('burn', C), ('toxin', C), ('shock', C)),
+    'frost_kiss': (('control', C),),
+    'dragon_vein': (('heal', P), ('charge', P)),
+    'night_plunder': (('drain', P),),
+    'spiteful_wail': (('drain', P),),
+    'razor_flurry': (('combo', P),),
+    'icicle_aegis': (('spread', P),),
+    'steel_pinion': (('impact', P),),
+    'glacier_beam': (('spread', P), ('frost', P)),
+    'storm_peck': (('drain', P),),
+    'sky_blaze': (),
+    'mind_shatter': (),
+    'ancient_mind': (('drain', P),),
+    'dragon_dive': (('impact', P),),
+}
+TRAIT_KEYWORDS = {
+    'static': (('shock', P), ('retaliate', P)), 'guts': (('last_stand', C),),
+    'poison_point': (('toxin', P), ('retaliate', P)), 'blaze': (('last_stand', C),),
+    'sturdy': (('last_stand', P),), 'intimidate': (('daunt', P),),
+    'torrent': (('last_stand', C),), 'compound_eyes': (),
+    'volt_absorb': (('heal', P),), 'magic_guard': (),
+    'natural_cure': (), 'healer': (('heal', A),),
+    'chlorophyll': (), 'swift_swim': (),
+    'venom_scales': (('toxin', P), ('retaliate', P)), 'effect_spore': (('control', P), ('retaliate', P)),
+    'static_fleece': (('shock', P), ('retaliate', P)), 'poison_needles': (('toxin', P), ('retaliate', P)),
+    'cursed_body': (('control', P), ('retaliate', P)), 'tangling_vines': (('control', P), ('retaliate', P)),
+    'mud_wrap': (('control', P), ('retaliate', P)), 'spin_guard': (('shield', P), ('retaliate', P)),
+    'galvanize': (('charge', P),), 'water_absorb': (('heal', P),), 'flash_fire': (('heal', P),),
+    'competitive': (('last_stand', C),), 'anger_point': (('last_stand', C),),
+    'synchronize': (('retaliate', P),), 'insomnia': (), 'clear_body': (),
+    'opening_barrier': (('shield', P),), 'pressure': (('drain', P),), 'unnerve': (('daunt', P),),
+    'stone_core': (('last_stand', P),), 'steel_core': (('last_stand', P),),
+    'swarm': (('last_stand', C),), 'cornered': (('last_stand', C),), 'raging_tide': (('last_stand', C),),
+    'crushing_grip': (('exposed', C),), 'weakness_read': (('exposed', P), ('exposed', C)),
+    'rising_kick': (), 'sharpened_blades': (), 'regenerator': (('heal', P),),
+    'moonlight': (('shield', P),), 'soothing_lick': (('shield', P), ('heal', C)),
+    'benevolence': (('heal', C),), 'lingering_aroma': (('heal', C),), 'keen_eye': (),
+    'ice_body': (('heal', P),), 'lightning_rod': (('charge', P),), 'flame_body': (('heal', P),),
+    'psychic_surge': (('last_stand', C),), 'safeguard': (('last_stand', P),),
+    'spectral_grasp': (('control', P), ('retaliate', P)), 'frost_absorb': (('heal', P),),
+    'shed_skin': (), 'night_feed': (('drain', P), ('burn', C), ('exposed', C)),
+    'nightmare_touch': (('control', P), ('retaliate', P)), 'honed_claws': (),
+    'shell_armor': (('last_stand', P),), 'steel_feathers': (('control', P), ('retaliate', P)),
+    'outrage': (('last_stand', C),), 'tidal_renewal': (('heal', P),),
+    'charge_relay': (('charge', P),), 'ignite_pursuit': (('burn', P), ('burn', C)),
+    'sheer_force': (), 'rain_dish': (('heal', P),), 'verdant_rhythm': (('heal', P),),
+}
+ITEM_KEYWORDS = {
+    'healing_needle': (('heal', C),), 'leftovers': (('heal', P),), 'sash': (('last_stand', P),),
+    'choice_band': (), 'bright_powder': (), 'focus_lens': (), 'swift_feather': (),
+    'scarf_fire': (), 'scarf_water': (), 'scarf_electric': (), 'weather_stone': (), 'lucky_egg': (),
+    'heart_bell': (('heal', C), ('shield', P)), 'ward_bracer': (('shield', C),),
+    'clarity_charm': (('shield', P),), 'contagion_orb': (('burn', A), ('toxin', A), ('spread', P)),
+    'metronome': (('combo', A),), 'heavy_boots': (), 'trap_lens': (('field', A),),
+    'drain_fang': (('heal', P),), 'tide_shell': (('impact', C), ('shield', P)),
+    'dew_charm': (('heal', A),), 'torrent_orb': (('charge', P),), 'pulse_band': (('combo', C), ('charge', P)),
+    'relay_coil': (('charge', C), ('shield', P)), 'grounding_cloak': (),
+    'storm_chime': (('impact', C), ('charge', P)), 'life_orb': (),
+    'damp_rock': (), 'heat_rock': (), 'mind_crystal': (('charge', P),),
+    'quick_claw': (('charge', P),), 'escape_pack': (('impact', P), ('shield', P)),
+    'blast_core': (('spread', P),), 'boomerang': (('spread', P),),
+    'impact_gauntlet': (('impact', P),), 'echo_bell': (('echo', P),),
+    'flame_orb': (('burn', P),), 'toxic_orb': (('toxin', P),),
+    'static_glove': (('shock', P), ('shock', C)), 'taunt_bell': (('control', P), ('retaliate', A)),
+    'red_card': (('impact', P), ('retaliate', P)), 'weakness_policy': (('last_stand', C),),
+    'reaper_scale': (('charge', P),), 'revival_seed': (('last_stand', P),),
+    'rally_whistle': (('charge', C),), 'mirror_coat': (('retaliate', P),),
+    'lightning_rod': (('drain', P),), 'safety_goggles': (), 'light_clay': (('shield', A),),
+    'expert_belt': (), 'kings_rock': (('control', P),),
+}
+TECHNIQUE_KEYWORDS = {
+    'cut': (('spread', P),), 'surf': (('spread', P),), 'rest': (('heal', P),),
+    'rain_dance': (), 'sunny_day': (), 'thunder': (('shock', P),),
+    'thunderbolt': (('shock', P),), 'ice_beam': (('frost', P),), 'toxic': (('toxin', P),),
+    'earthquake': (('spread', P),), 'roar': (('impact', P),), 'rapid_spin': (),
+    'stealth_rock': (('field', P),), 'taunt': (('control', P),), 'sleep_powder': (('control', P),),
+    'protect': (('last_stand', C),), 'helping_hand': (('charge', C),), 'heal_bell': (('heal', P),),
+}
+BOND_KEYWORDS = {
+    # element deep breakpoints (arena_depth.BOND_RULES)
+    'rock_bulwark': (('shield', A),), 'sky_dive': (('impact', P),), 'phase_out': (('last_stand', P),),
+    'tidal_overflow': (('heal', C), ('shield', P)), 'wildfire': (('burn', P),),
+    'arc_chain': (('shock', P), ('spread', P)), 'thorn_snare': (('control', P), ('last_stand', C)),
+    'venom_mark': (('toxin', C),), 'aftershock': (('control', P),), 'solidarity': (),
+    'flurry': (('combo', P),), 'telekinesis': (('impact', P),), 'molt': (('shield', P), ('last_stand', C)),
+    'deep_freeze': (('frost', P),), 'iron_reflect': (('retaliate', P),), 'ambush': (('exposed', C),),
+    'dragon_scale': (('daunt', A),),
+    # tactical bonds (arena_bonds.TACTICS)
+    'bond_erosion': (('burn', C), ('toxin', C), ('charge', P)), 'bond_combo': (('combo', A),),
+    'bond_guard': (('shield', P),), 'bond_inspiration': (('heal', C), ('charge', C)),
+    'bond_frostline': (('frost', P),), 'bond_spirit': (('control', P), ('retaliate', P)),
+    'bond_mindsong': (('charge', P),), 'bond_dragon_pressure': (('exposed', P), ('spread', A)),
+}
+AUGMENT_KEYWORDS = {
+    'dual_wield': (), 'elite_squad': (), 'bond_resonance': (), 'fast_track': (), 'free_roll': (),
+    'salvage': (), 'treasure_hunter': (), 'interest_master': (),
+    'charge_horn': (('impact', P), ('shield', P), ('charge', P)), 'vanguard': (('shield', P),),
+    'sniper_nest': (), 'undying': (('last_stand', P),), 'chain_reaction': (('spread', P),),
+    'giant_slayer': (), 'executioner': (('last_stand', C),), 'mana_siphon': (('charge', P),),
+    'hold_the_line': (('daunt', A),),
+    'poison_catalyst': (('toxin', C), ('charge', P)), 'watch_echo': (('heal', C), ('charge', P)),
+    'barrier_feedback': (('shield', C), ('charge', P)), 'native_inspiration': (('charge', C),),
+    'breach_momentum': (('impact', C), ('exposed', P)), 'growth_mark': (), 'growth_bulwark': (),
+    'war_drum': (), 'xp_doctrine': (),
+}
+SOURCE_TABLES = {'skill': SKILL_KEYWORDS, 'trait': TRAIT_KEYWORDS, 'item': ITEM_KEYWORDS,
+                 'technique': TECHNIQUE_KEYWORDS, 'bond': BOND_KEYWORDS, 'augment': AUGMENT_KEYWORDS}
+
+# Gaps the coverage report is expected to show until P4 fills them (docs/76 附录 A.1,
+# docs/77 §6).  The test asserts the computed gaps equal this set, so closing or
+# opening a gap is always a deliberate edit.
+KNOWN_GAPS = frozenset({
+    ('daunt', 'produce'), ('echo', 'produce'),
+    ('daunt', 'consume'), ('drain', 'consume'), ('echo', 'consume'), ('frost', 'consume'),
+    ('retaliate', 'consume'), ('spread', 'consume'),
+})
+
+
+def source_existing_ids():
+    """Ids each annotation table must cover (current arena_v2 catalogs)."""
+    import arena_skills, arena_traits, items, techniques, arena_depth, arena_bonds
+    skills = {v['id'] for v in arena_skills.SKILLS.values()}
+    traits = {v['id'][len('trait_'):] for v in (list(arena_traits.TRAITS.values())
+                                                + list(arena_traits._TACTICAL_DEFAULTS.values())
+                                                + list(arena_traits.ALTERNATIVES.values()))}
+    item_ids = {k for k in items.catalog('arena_v2') if not k.endswith('_plus')}
+    techs = set(techniques.ids_for('arena_v2'))
+    bonds = {rule[1] for rule in arena_depth.BOND_RULES.values()} | set(arena_bonds.TACTICS)
+    augments = set(arena_depth.AUGMENTS) | set(arena_depth.AUGMENT_TAGS)
+    return {'skill': skills, 'trait': traits, 'item': item_ids, 'technique': techs,
+            'bond': bonds, 'augment': augments}
+
+
+def coverage():
+    """Producer / amplifier / consumer counts per keyword across all sources.
+
+    Card counts come from star-up pools too: every family's 2★/3★ fixed
+    options count as one source each (that is what the player can pick).
+    """
+    table = {k: {'produce': [], 'amplify': [], 'consume': []} for k in KEYWORD_ORDER}
+    for kind, rows in SOURCE_TABLES.items():
+        for sid, tags in rows.items():
+            for keyword, role in tags:
+                table[keyword][role].append(f'{kind}:{sid}')
+    for final in FAMILY_AXES:
+        for star in (2, 3):
+            for option in fixed_options(final, star):
+                table[option['keyword']][option['role']].append(f"star:{option['id']}")
+    costs = {k: sorted({route_cost(final) for final, pair in FAMILY_AXES.items() if k in pair})
+             for k in KEYWORD_ORDER}
+    report = {}
+    for k in KEYWORD_ORDER:
+        base = {role: [s for s in table[k][role] if not s.startswith('star:')] for role in ROLES}
+        report[k] = {
+            'name': KEYWORDS[k]['name'], 'axis': KEYWORDS[k]['axis'],
+            'produce': len(table[k]['produce']), 'amplify': len(table[k]['amplify']),
+            'consume': len(table[k]['consume']),
+            'existing': {role: len(base[role]) for role in ROLES},
+            'family_main': sum(1 for pair in FAMILY_AXES.values() if pair[0] == k),
+            'family_sub': sum(1 for pair in FAMILY_AXES.values() if pair[1] == k),
+            'costs': costs[k],
+        }
+    return report
+
+
+def coverage_gaps(report=None, min_existing_produce=3, min_existing_consume=1):
+    """Keyword roles the *existing* (pre-v3) sources do not cover well enough."""
+    report = report or coverage()
+    gaps = set()
+    for k, row in report.items():
+        if row['existing']['produce'] < min_existing_produce:
+            gaps.add((k, 'produce'))
+        if row['existing']['consume'] < min_existing_consume:
+            gaps.add((k, 'consume'))
+    return gaps
+
+
+def main():
+    report = coverage()
+    print(f'{VERSION}: {len(KEYWORDS)} 词条 / {len(AXES)} 轴 / {len(REACTIONS)} 反应 / {len(FAMILY_AXES)} 条路线')
+    print('词条   轴   现有(铺/增/收)  含升星池(铺/增/收)  家族主/副  费档')
+    for k, row in report.items():
+        e = row['existing']
+        print(f"{row['name']:<4} {AXES[row['axis']]['name']:<3} {e['produce']:>3}/{e['amplify']:>2}/{e['consume']:>2}"
+              f"        {row['produce']:>3}/{row['amplify']:>2}/{row['consume']:>2}"
+              f"           {row['family_main']:>2}/{row['family_sub']:<2}   {row['costs']}")
+    print('现有来源缺口：', sorted(coverage_gaps(report)))
+
+
+if __name__ == '__main__':
+    main()

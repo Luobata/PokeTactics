@@ -15,6 +15,8 @@ PokeTactics 的核心迭代杠杆：**调一次数值在表现层要重做一局
 | `experiment_effectiveness.py` | 克制作用范围 × 倍率压缩 × 等级拍平六臂对照实验（报告见 reports/） |
 | `experiment_melee.py` | 近战/远程补偿六臂对照实验（远程惩罚/突进/坚韧） |
 | `experiment_tiering.py` | 档位重排对照实验：旧档位（按进化阶段）vs 新档位（按形态 BST），档内 BST 方差/极差 + 同档内战胜率带宽 + 确定性回归 |
+| `arena_keywords.py` | arena_v3 机制词条层（docs/76、77）：6 轴 18 词条、乘区、反应、流派、家族升星词条池、全部现有来源的标注与覆盖统计；尚未接入战斗。`python3 sim/arena_keywords.py` 打印覆盖表 |
+| `keyword_amplify.py` | 组合放大模型：协同系数（1+1>2）、乘法与复利的区分、刹车；`python3 sim/keyword_amplify.py` 打印 12 个组合的实测 |
 
 ## 用法
 
