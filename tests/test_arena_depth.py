@@ -188,14 +188,17 @@ class SessionTest(unittest.TestCase):
             p.stop()
 
     def new(self, seed=4242):
-        s = self.demo._new_session(seed, {'mode': 'arena'})
+        # These tests pin arena_v2 behaviour; new runs default to arena_v3 (docs/77).
+        s = self.demo._new_session(seed, {'mode': 'arena', 'edition': 'v2'})
         self.assertEqual(s.ruleset, 'arena_v2')
         for reward in list(s.arena_augments_pending):
             arena.claim_augment(s, reward['id'], reward['options'][0]['id'])
         return s
 
-    def test_new_arena_defaults_to_v2_and_v1_is_opt_in(self):
+    def test_new_arena_defaults_to_v3_and_older_editions_are_opt_in(self):
         self.assertEqual(self.demo._new_session(1, {'mode': 'arena', 'edition': 'v1'}).ruleset, 'arena_v1')
+        self.assertEqual(self.demo._new_session(1, {'mode': 'arena', 'edition': 'v2'}).ruleset, 'arena_v2')
+        self.assertEqual(self.demo._new_session(1, {'mode': 'arena'}).ruleset, 'arena_v3')
         state = self.demo.state_json(self.new())
         self.assertIn('terrain', state['depth'])
         self.assertEqual(state['arena']['version'], 'arena_v2')

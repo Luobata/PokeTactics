@@ -25,7 +25,13 @@ LOSS_RELIEF_STREAK = 3
 
 
 def is_depth(session):
-    return getattr(session, 'ruleset', None) == RULESET
+    import tactics
+    return tactics.is_depth(getattr(session, 'ruleset', None))
+
+
+def is_keywords(session):
+    import tactics
+    return tactics.is_keywords(getattr(session, 'ruleset', None))
 
 
 def augment_keys(seat):
@@ -336,33 +342,114 @@ def roll_rewards(rng, result, seat):
 
 
 # ------------------------------------------------------------------ skill mods
-def pending_mod_options(owned):
+# arena_v2: role-wide either/or modifiers (arena_depth.MODS).
+# arena_v3: per-family keyword picks (arena_keywords.star_options); ids look like
+# "6:2:deepen:burn" and are stored in the same ``skill_mods`` list.
+def _seat_ruleset(seat):
+    return getattr(getattr(seat, 'inventory', None), 'ruleset', None)
+
+
+def is_keyword_pick(key):
+    return isinstance(key, str) and ':' in key
+
+
+def board_keywords(seat):
+    """Keyword sets of a seat's on-board pieces (cards + items) for axis counts."""
+    import arena_keywords
+    cards = []
+    for owned in getattr(seat, 'board', ()) or ():
+        cards.append(piece_keywords(owned))
+    return cards
+
+
+def piece_keywords(owned):
+    import arena_keywords
+    piece = owned.piece
+    keys = set()
+    try:
+        final = arena_keywords.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        final = None
+    if final is not None:
+        picks = [arena_keywords.option_by_id(k) for k in (getattr(owned, 'skill_mods', None) or ())
+                 if is_keyword_pick(k)]
+        keys.update(arena_keywords.card_keywords(final, picks))
+    for item in (getattr(owned, 'item', None), getattr(owned, 'extra_item', None)):
+        if item:
+            base = item[:-5] if item.endswith('_plus') else item
+            keys.update(k for k, _ in arena_keywords.ITEM_KEYWORDS.get(base, ()))
+    return tuple(sorted(keys))
+
+
+def mod_view(key):
+    if is_keyword_pick(key):
+        import arena_keywords
+        return arena_keywords.option_view(arena_keywords.option_by_id(key))
+    return arena_depth.mod_view(key)
+
+
+def pending_mod_options(owned, seat=None, ruleset=None, seed=0):
     star = getattr(owned.piece, 'star', 1)
     taken = list(getattr(owned, 'skill_mods', None) or [])
     if star < 2 or len(taken) >= star - 1:
         return []
-    role = getattr(owned.piece, 'role_key', 'attack')
     next_star = len(taken) + 2
+    ruleset = ruleset or _seat_ruleset(seat)
+    if ruleset == 'arena_v3':
+        import arena_keywords
+        try:
+            final = arena_keywords.route_final(owned.piece.species_id, getattr(owned.piece, 'branch_id', None))
+        except KeyError:
+            return []
+        board = arena_keywords.axis_counts(board_keywords(seat)) if seat is not None else {}
+        return [arena_keywords.option_view(o)
+                for o in arena_keywords.star_options(final, next_star, board, seed=seed)]
+    role = getattr(owned.piece, 'role_key', 'attack')
     return [arena_depth.mod_view(key) for key in arena_depth.mod_options(role, next_star)]
 
 
-def choose_mod(owned, key):
-    options = [row['id'] for row in pending_mod_options(owned)]
+def valid_mod(owned, key, ruleset, position):
+    """Save validation: is ``key`` a legal pick number ``position`` (0-based) for this piece?"""
+    if ruleset == 'arena_v3':
+        import arena_keywords
+        if not is_keyword_pick(key):
+            return False
+        try:
+            final = arena_keywords.route_final(owned.piece.species_id, getattr(owned.piece, 'branch_id', None))
+        except KeyError:
+            return False
+        star = position + 2
+        return star <= getattr(owned.piece, 'star', 1) and key in arena_keywords.possible_options(final, star)
+    role = getattr(owned.piece, 'role_key', 'attack')
+    return (not is_keyword_pick(key) and position + 2 <= getattr(owned.piece, 'star', 1)
+            and key in arena_depth.mod_options(role, position + 2))
+
+
+def choose_mod(owned, key, seat=None, ruleset=None, seed=0):
+    options = {row['id']: row for row in pending_mod_options(owned, seat, ruleset, seed)}
     if key not in options:
         raise ValueError('这只宝可梦当前不能选择该技能强化')
     owned.skill_mods = list(getattr(owned, 'skill_mods', None) or []) + [key]
+    if is_keyword_pick(key):
+        row = options[key]
+        return f'{owned.piece.name}获得升星词条「{row["name"]}」（{row["keyword_name"]}）'
     return f'{owned.piece.name}的本命技能获得「{arena_depth.MODS[key]["name"]}」'
 
 
-def auto_mods(seat, prefer_first=True):
+def auto_mods(seat, prefer_first=True, seed=0):
     """Bots (and unattended players) take a role-appropriate default."""
     for owned in seat.all_pieces():
         while True:
-            options = pending_mod_options(owned)
+            options = pending_mod_options(owned, seat, seed=seed)
             if not options:
                 break
-            choice = _bot_mod(owned, options) if not prefer_first else options[0]['id']
-            choose_mod(owned, choice)
+            if prefer_first:
+                choice = options[0]['id']
+            elif is_keyword_pick(options[0]['id']):
+                choice = _bot_keyword(seat, owned, options)
+            else:
+                choice = _bot_mod(owned, options)
+            choose_mod(owned, choice, seat, seed=seed)
 
 
 def _bot_mod(owned, options):
@@ -370,6 +457,19 @@ def _bot_mod(owned, options):
                   'amplify', 'quake', 'overflow', 'sustain')
     ids = [row['id'] for row in options]
     return min(ids, key=preference.index)
+
+
+def _bot_keyword(seat, owned, options):
+    """Bots build toward their strongest axis: pick the option feeding it (ties: slot order)."""
+    import arena_keywords
+    counts = arena_keywords.axis_counts(board_keywords(seat))
+    mine = set(piece_keywords(owned))
+    def score(index_row):
+        index, row = index_row
+        reaction = 2 if row['slot'] == 'inspiration' and row['id'].rsplit(':', 1)[-1] in arena_keywords.REACTIONS else 0
+        link = 1 if row['keyword'] not in mine else 0
+        return (counts.get(row['axis'], 0) + reaction + link, -index)
+    return max(enumerate(options), key=score)[1]['id']
 
 
 # ------------------------------------------------------------------ core unit
@@ -602,7 +702,7 @@ def begin_round(session):
         if seat is not session.player:
             fast_track(session, seat)
             session_combine_bot(session, seat)
-            auto_mods(seat, prefer_first=False)
+            auto_mods(seat, prefer_first=False, seed=session.seed)
             bot_core(seat)
             _bot_items(seat)
     if session.player.alive:
@@ -660,8 +760,8 @@ def pve_bonus(session, seat):
 
 
 def owned_view_extras(owned, seat):
-    return {'skill_mods': [arena_depth.mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
-            'mod_options': pending_mod_options(owned),
+    return {'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
+            'mod_options': pending_mod_options(owned, seat),
             'is_core': bool(getattr(owned, 'is_core', False)),
             'extra_item': getattr(owned, 'extra_item', None),
             'extra_item_name': (items.FINISHED[owned.extra_item]['name']

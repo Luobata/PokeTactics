@@ -111,6 +111,8 @@ def grant_shield(battle, caster, patient, amount, t, cast_index, *,
     if not battle._arena_on or not patient.alive:
         return False
     amount = max(0, int(amount))
+    if caster is not None and getattr(caster, 'kw_shield_mult', 1.) != 1.:
+        amount = int(amount * caster.kw_shield_mult)
     if getattr(battle, 'depth', False) and caster is not None:
         from arena_depth import has_item
         if has_item(caster, 'light_clay'):

@@ -8,7 +8,9 @@ import rng as rng_mod
 
 RULESET = 'arena_v1'
 DEPTH_RULESET = 'arena_v2'
-RULESETS = (RULESET, DEPTH_RULESET)
+KEYWORD_RULESET = 'arena_v3'
+DEPTH_RULESETS = (DEPTH_RULESET, KEYWORD_RULESET)
+RULESETS = (RULESET, DEPTH_RULESET, KEYWORD_RULESET)
 ROLE_NAMES = {'attack': '攻击型', 'defense': '防守型', 'support': '辅助型'}
 ROLE_DESCRIPTIONS = {
     'attack': '攻击与特攻提高 12%，专注输出；需要队友保护。',
@@ -171,7 +173,7 @@ def augment_pool(session, seat):
     locked = set(AUGMENT_LOCKS)
     if seat is session.player:
         locked -= set(getattr(session, 'arena_unlocks', {}).get('augments', ()))
-    if getattr(session, 'ruleset', RULESET) == DEPTH_RULESET:
+    if getattr(session, 'ruleset', RULESET) in DEPTH_RULESETS:
         pool = (set(AUGMENTS) - _depth.V2_EXCLUDED) | set(_depth.AUGMENTS)
         return sorted(pool - set(_keys(seat)) - locked)
     return sorted(set(AUGMENTS) - set(_keys(seat)) - locked)
@@ -235,7 +237,7 @@ def begin_round(session):
             if seat is session.player:
                 session.arena_augments_pending = [{'id': f'augment-r{r}', 'round': r, 'options': options,
                                                    'rerolled': False}]
-            elif session.ruleset == DEPTH_RULESET:
+            elif session.ruleset in DEPTH_RULESETS:
                 choice = bot_augment_choice(seat, options)
                 seat.arena_augments_selected.append(choice)
                 import arena_session
@@ -432,7 +434,7 @@ def claim_augment(session, reward_id, choice):
         raise ValueError('请选择本轮提供的海克斯强化')
     session.player.arena_augments_selected.append(augment_view(choice))
     pending.remove(row)
-    if session.ruleset == DEPTH_RULESET:
+    if session.ruleset in DEPTH_RULESETS:
         import arena_session
         arena_session.on_augment_claimed(session, session.player, choice)
     return '获得海克斯：' + ALL_AUGMENTS[choice]['name']
@@ -522,7 +524,7 @@ def battle_options(session, a, b):
                'arena_teams': [_keys(seat) if seat is not None else [] for seat in (a, b)],
                'arena_growth': [growth_stacks(seat, session.round_no) if seat is not None else {}
                                 for seat in (a, b)]}
-    if ruleset == DEPTH_RULESET:
+    if ruleset in DEPTH_RULESETS:
         options['arena_terrain'] = _depth.terrain_for_round(session.seed, session.round_no)
         import arena_session
         import arena_climate

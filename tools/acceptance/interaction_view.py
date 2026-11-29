@@ -353,9 +353,9 @@ def skill_block(sess):
             'targeting': s.get('targeting'), 'targeting_name': TARGETING_ZH.get(s.get('targeting'), ''),
             'behavior': s.get('behavior'), 'tags': list(s.get('tags') or []),
             'technique': (techniques_mod.view(o.technique)['name'] if o.technique else None),
-            'mods': [{'id': key, 'name': arena_depth.MODS[key]['name'], 'delta': MOD_DELTA.get(key, ''),
-                      'description': arena_depth.MODS[key]['description']}
-                     for key in (row['id'] for row in arena_session.pending_mod_options(o))]
+            'mods': [{'id': row['id'], 'name': row['name'], 'delta': MOD_DELTA.get(row['id'], ''),
+                      'description': row['description']}
+                     for row in arena_session.pending_mod_options(o, p, sess.ruleset, sess.seed)]
             if sess.is_depth else [],
         }
     return rows

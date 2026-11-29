@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""arena_v2 balance probe: bot-only full games, placement by augment / breakpoint / order.
+"""Depth-edition balance probe: bot-only full games, placement by augment / breakpoint / order.
 
     python3 tools/acceptance/depth_balance_probe.py --seeds 1-24 --workers 4 --output probe.json
+    python3 tools/acceptance/depth_balance_probe.py --edition v2 --seeds 1-24   # frozen arena_v2
+
+arena_v3 games also report star-up keyword picks and each bot's strongest axis.
 
 Each seed plays a whole arena_v2 game with the human seat empty. For every bot
 we record its final placement (1 = champion) and what it used: augments, depth
@@ -23,12 +26,16 @@ for _path in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'moc
         sys.path.insert(0, str(_path))
 
 
-def play(seed):
+EDITION = 'v3'
+
+
+def play(seed, edition=None):
     import arena_bonds
+    import arena_keywords
     import arena_depth
     import arena_session
     import demo
-    s = demo._new_session(seed, {'mode': 'arena'})
+    s = demo._new_session(seed, {'mode': 'arena', 'edition': edition or EDITION})
     snapshots = {}
 
     def snapshot():
@@ -43,6 +50,12 @@ def play(seed):
                     'items': sorted({k for o in bot.board for k in (o.item, getattr(o, 'extra_item', None)) if k}),
                     'costs': [o.piece.tier for o in bot.board], 'level': bot.level,
                     'round': s.round_no}
+                if arena_session.is_keywords(s):
+                    axes = arena_keywords.axis_counts(arena_session.board_keywords(bot))
+                    snapshots[bot.seat].update(
+                        picks=sorted(arena_keywords.option_by_id(k)['impl'] for o in bot.board
+                                     for k in (getattr(o, 'skill_mods', None) or ()) if ':' in k),
+                        axes=axes, top_axis=max(arena_keywords.AXIS_ORDER, key=lambda a: (axes[a], -arena_keywords.AXIS_ORDER.index(a))))
 
     while s.phase != 'over':
         if s.phase == 'battle':
@@ -59,7 +72,7 @@ def play(seed):
         rows.append({'seed': seed, 'seat': bot.seat, 'rank': bot.rank,
                      'augments': arena_session.augment_keys(bot),
                      'quests_done': list(arena_session.seat_state(bot)['quests_done']), **snap})
-    return {'seed': seed, 'rounds': s.round_no, 'bots': rows}
+    return {'seed': seed, 'rounds': s.round_no, 'edition': s.ruleset, 'bots': rows}
 
 
 def summarize(games):
@@ -77,6 +90,10 @@ def summarize(games):
                 by['item'][key].append(row['rank'])
             for key in row.get('quests_done', []):
                 by['quest_done'][key].append(row['rank'])
+            for key in row.get('picks', []):
+                by['pick'][key].append(row['rank'])
+            if row.get('top_axis'):
+                by['top_axis'][row['top_axis']].append(row['rank'])
     report = {}
     for group, table in by.items():
         report[group] = sorted(({'id': key, 'n': len(ranks), 'avg_rank': round(statistics.mean(ranks), 2),
@@ -90,7 +107,17 @@ def summarize(games):
         'champion_avg_star': round(statistics.mean(statistics.mean(c['stars']) for c in champions
                                                   if c.get('stars')), 2),
         'three_star_units_on_final_boards': sum(r.get('stars', []).count(3) for g in games for r in g['bots'])}
+    if any(c.get('top_axis') for c in champions):
+        counts = defaultdict(int)
+        for c in champions:
+            counts[c.get('top_axis')] += 1
+        report['games']['champion_top_axis'] = dict(sorted(counts.items()))
     return report
+
+
+def _set_edition(edition):
+    global EDITION
+    EDITION = edition
 
 
 def parse_seeds(text):
@@ -109,8 +136,11 @@ def main(argv=None):
     parser.add_argument('--seeds', default='1-12')
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--output')
+    parser.add_argument('--edition', default='v3', choices=('v2', 'v3'))
     args = parser.parse_args(argv)
-    with Pool(args.workers) as pool:
+    global EDITION
+    EDITION = args.edition
+    with Pool(args.workers, initializer=_set_edition, initargs=(args.edition,)) as pool:
         games = pool.map(play, parse_seeds(args.seeds))
     report = summarize(games)
     if args.output:

@@ -1,8 +1,7 @@
 """Mechanism keyword layer (docs/76, docs/77): vocabulary, pools, coverage, amplification.
 
-The layer is not wired into battles yet; these tests also pin that isolation.
+Battle wiring (arena_v3 only) is covered by tests/test_arena_v3.py.
 """
-import re
 import subprocess
 import sys
 import unittest
@@ -153,13 +152,6 @@ class SourceAnnotationTest(unittest.TestCase):
 
 
 class IsolationTest(unittest.TestCase):
-    def test_battle_code_does_not_import_the_keyword_layer(self):
-        pattern = re.compile(r'^\s*(import|from)\s+(arena_keywords|keyword_amplify)\b', re.M)
-        offenders = [p.name for p in SIM.glob('*.py')
-                     if p.name not in ('arena_keywords.py', 'keyword_amplify.py')
-                     and pattern.search(p.read_text(encoding='utf-8'))]
-        self.assertEqual(offenders, [])
-
     def test_import_does_not_load_combat(self):
         code = ('import sys; sys.path.insert(0, %r); import arena_keywords, keyword_amplify; '
                 'print("combat" in sys.modules)' % str(SIM))

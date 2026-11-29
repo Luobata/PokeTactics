@@ -413,6 +413,10 @@ def _h_duo_first_strike(battle, inst, t, **_):
 # ------------------------------------------------------------- resonance rules
 def _team_holders(battle, team, tag):
     d = _d()
+    if getattr(battle, 'keywords', False):
+        import arena_keywords
+        import arena_v3
+        return arena_v3.axis_holders(battle, team, arena_keywords.ITEM_TAG_AXIS[tag])
     return [u for u in battle.units if u.team == team and any(tag in item_tags(k) for k in d._items(u))]
 
 
@@ -603,6 +607,16 @@ def team_instances(battle, team, members):
     keys = [k for u in members for k in d._items(u)]
     active = active_resonances(keys)
     battle.item_resonance[team] = {'counts': tag_counts(keys), 'active': active}
+    if getattr(battle, 'keywords', False):
+        # arena_v3: the five item tags read the matching keyword axis (cards + items + terrain).
+        import arena_keywords
+        import arena_v3
+        tiers = arena_v3.axis_tiers(battle, team)
+        active = {tag: min(2, tiers.get(axis, 0)) for tag, axis in arena_keywords.ITEM_TAG_AXIS.items()
+                  if tiers.get(axis, 0)}
+        battle.item_resonance[team] = {'counts': {tag: battle.kw_axes[team][axis]
+                                                  for tag, axis in arena_keywords.ITEM_TAG_AXIS.items()},
+                                       'active': active, 'axes': dict(battle.kw_axes[team])}
     instances = []
     for spec in TEAM_SPECS:
         tag, need = spec.id[4:].rsplit('_', 1)

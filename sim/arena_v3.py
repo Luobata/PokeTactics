@@ -1,0 +1,1116 @@
+"""arena_v3 battle layer: keyword marks, star-up keyword picks, reactions, axes.
+
+arena_v3 = arena_v2 depth rules + this module (docs/76, docs/77).  Every entry
+point is reached only when ``battle.keywords`` is true, so arena_v1 / arena_v2
+battles never execute a line of it.
+
+* Marks: 灼烧 / 剧毒 / 感电 / 寒霜 are stack resources on a unit, separate from
+  the single major-status slot.  Burn and toxin coexist (that is what makes
+  爆燃 possible).  Shock and frost are progress bars toward paralysis /
+  freeze, which still go through status.apply_debuff (immunity + DR window).
+* Bridges: every successful major burn / poison from any existing source
+  (moves, items, traits, bonds) also adds marks; native skills of fire /
+  poison / electric / ice type seed their element's marks (1★ 初阶 forms do
+  not); flame / toxic orbs and static gloves add marks on every proc.
+* Picks: the piece's ``skill_mods`` hold arena_keywords option ids; each maps
+  to an ``impl`` key handled here.
+* Reactions are universal rules: any source on either team can complete one.
+* Axis resonance replaces item-only resonance counts (arena_item_synergy reads
+  ``axis_tiers``); tier 6 and the suppression axis are implemented here.
+* Terrain cells grant keywords (余烬→灼烧, 泥沼→寒霜, 荆棘→反击, 高地→破绽,
+  能量泉→充能, 圣域→治疗).
+
+All effects are deterministic: no RNG draws.
+"""
+from data import ENERGY_MAX
+import arena_keywords as kw
+
+EPS = 1e-9
+MARKS = ('burn', 'toxin', 'shock', 'frost')
+MARK_IMMUNE = {'burn': ('FIRE',), 'toxin': ('POISON', 'STEEL'), 'shock': ('ELECTRIC',), 'frost': ('ICE',)}
+MARK_CAP = {'burn': 6, 'toxin': 8, 'shock': 3, 'frost': 4}
+MARK_DURATION = 4.
+BURN_DOT = .005        # share of max HP per stack per second
+TOXIN_DOT = .003
+TOXIN_RAMP = .10       # +10% per second of continuous poison
+BURN_WEAKEN = .10      # a unit with >=3 burn deals 10% less damage
+FROST_SLOW = .05
+ELEMENT_MARK = {'FIRE': 'burn', 'POISON': 'toxin', 'ELECTRIC': 'shock', 'ICE': 'frost'}
+BRIDGE = {'burn': 'burn', 'poison': 'toxin'}
+BRIDGE_STACKS = 2
+TERRAIN_KEYWORD = {'embers': 'burn', 'swamp': 'frost', 'brambles': 'retaliate', 'highland': 'exposed',
+                   'mana_spring': 'charge', 'sanctum': 'heal'}
+# Rule modifiers that act inside other settlements; the ledger lists them as 常驻.
+PASSIVE_IMPLS = frozenset({'shield.deepen', 'toxin.deepen', 'frost.deepen', 'daunt.deepen', 'last_stand.deepen',
+                           'burn.keystone', 'shock.keystone', 'frost.keystone', 'toxin.keystone'})
+LEDGER_SOURCES = {'keyword': '升星词条', 'mark': '词条层数', 'reaction': '反应', 'axis': '流派'}
+MARK_NAMES = {k: kw.KEYWORDS[k]['name'] for k in MARKS}
+
+
+# ===================================================================== setup
+def unit_init(unit):
+    unit.kw_on = True
+    unit.kw_impls = {}          # impl -> option name
+    unit.kw_keys = set()
+    unit.kw_marks = dict.fromkeys(MARKS, 0)
+    unit.kw_last = dict.fromkeys(MARKS, -99.)
+    unit.kw_first = dict.fromkeys(MARKS, None)
+    unit.kw_src = dict.fromkeys(MARKS, None)
+    unit.kw_ramp = 0.
+    unit.kw_slow = FROST_SLOW
+    unit.kw_cd = {}
+    unit.kw_count = {}
+    unit.kw_daunt = 0.
+    unit.kw_daunt_until = 0.
+    unit.kw_next_cast_bonus = 0.
+    unit.kw_charge_stacks = 0
+    unit.kw_revenge = 0
+    unit.kw_focus = (None, 0)
+    unit.kw_grateful_until = 0.
+    unit.kw_stand_until = 0.
+    unit.kw_stand_used = False
+    unit.kw_flame_used = False
+    unit.kw_survive_used = False
+    unit.kw_prev_shield = 0
+    unit.kw_resonance = False
+    unit.kw_link_cd = {}
+    unit.kw_first_cast = True
+    unit.kw_shield_mult = 1.
+    unit.kw_guard_heals = 0
+    unit.kw_terrain = None
+
+
+def _rare(piece):
+    import arena_families
+    return getattr(piece, 'family_id', None) in arena_families.RARE
+
+
+def _final_of(piece):
+    try:
+        return kw.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        return None
+
+
+def prepare(battle):
+    """Stamp keyword data on units and team axis tiers (before resonance instances)."""
+    battle.kw_axes = {0: {}, 1: {}}
+    battle.kw_tiers = {0: {}, 1: {}}
+    battle.kw_next_dot = 1.
+    battle.kw_reaction_ready = {}
+    battle.kw_highland_hits = set()
+    terrain = battle.arena_terrain or 'plain'
+    for unit in battle.units:
+        unit_init(unit)
+        piece = unit.piece
+        final = _final_of(piece)
+        picks = []
+        for key in getattr(piece, 'skill_mods', ()) or ():
+            if isinstance(key, str) and ':' in key:
+                option = kw.option_by_id(key)
+                picks.append(option)
+                unit.kw_impls[option['impl']] = option['name']
+                if option.get('source') == 'reaction':
+                    link = option['keyword'] + '.link'
+                    unit.kw_impls.setdefault(link, option['name'])
+                    unit.kw_link_cd[option['keyword']] = 3.
+        if final is not None:
+            unit.kw_keys.update(kw.card_keywords(final, picks))
+            if _rare(piece):
+                # Legendaries never cultivate: they carry their main-axis keystone innately.
+                impl = kw.FAMILY_AXES[final][0] + '.keystone'
+                unit.kw_impls.setdefault(impl, kw.TEMPLATES[kw.FAMILY_AXES[final][0]]['keystone']['name'])
+        for item in (getattr(unit, 'item_key', None), getattr(unit, 'extra_item_key', None)):
+            if item:
+                base = item[:-5] if item.endswith('_plus') else item
+                unit.kw_keys.update(k for k, _ in kw.ITEM_KEYWORDS.get(base, ()))
+        if terrain in TERRAIN_KEYWORD and unit.pos in battle.terrain_cells.get(unit.team, ()):
+            unit.kw_terrain = terrain
+            unit.kw_keys.add(TERRAIN_KEYWORD[terrain])
+        if 'shield.deepen' in unit.kw_impls:
+            unit.kw_shield_mult = 1.3
+    for team in (0, 1):
+        members = [u for u in battle.units if u.team == team]
+        counts = kw.axis_counts(u.kw_keys for u in members)
+        battle.kw_axes[team] = counts
+        battle.kw_tiers[team] = kw.resonance_levels(counts)
+        ramp = .5 if any('toxin.deepen' in u.kw_impls for u in members) else 0.
+        slow = .08 if any('frost.deepen' in u.kw_impls for u in members) else FROST_SLOW
+        for enemy in battle.units:
+            if enemy.team != team:
+                enemy.kw_ramp, enemy.kw_slow = ramp, slow
+    for unit in battle.units:
+        for impl in (PASSIVE_IMPLS & set(unit.kw_impls)) | {i for i in unit.kw_impls if i.startswith('insp:')}:
+            battle.fx.ledger.add(unit.team, 'keyword', impl, passive=1)
+    for trigger, handler in (('tick', _on_tick), ('battle_start', _on_start),
+                             ('basic_settled', _on_basic), ('direct_hit', _on_direct_hit),
+                             ('native_primary', _on_primary), ('native_cast', _on_cast),
+                             ('native_heal', _on_heal), ('native_energy', _on_energy),
+                             ('knockback', _on_knockback), ('debuff', _on_debuff),
+                             ('death', _on_death)):
+        battle.fx.subscribe(trigger, handler)
+
+
+def axis_tiers(battle, team):
+    """{axis: tier} used by arena_item_synergy in place of item tag tiers."""
+    return {axis: tier for axis, tier in battle.kw_tiers[team].items() if tier}
+
+
+def axis_holders(battle, team, axis):
+    return [u for u in battle.units if u.team == team
+            and any(kw.KEYWORDS[k]['axis'] == axis for k in getattr(u, 'kw_keys', ()))]
+
+
+def tier(battle, team, axis):
+    return battle.kw_tiers.get(team, {}).get(axis, 0)
+
+
+# ===================================================================== helpers
+def _d():
+    import arena_depth
+    return arena_depth
+
+
+def has(unit, impl):
+    return unit is not None and impl in getattr(unit, 'kw_impls', ())
+
+
+def team_has(battle, team, impl):
+    return any(u.team == team and u.alive and impl in getattr(u, 'kw_impls', ()) for u in battle.units)
+
+
+def _dist(a, b):
+    return abs(a.pos[0] - b.pos[0]) + abs(a.pos[1] - b.pos[1])
+
+
+def _ready(unit, key, t, cooldown):
+    if unit.kw_cd.get(key, -1.) > t + EPS:
+        return False
+    unit.kw_cd[key] = t + cooldown
+    return True
+
+
+def _count(unit, key, every):
+    n = unit.kw_count.get(key, 0) + 1
+    unit.kw_count[key] = n
+    return n % every == 0
+
+
+def _book(battle, source, target, impl, t, kind, value, origin='keyword', label=None):
+    _d()._event(battle, source, target if target is not None else source, impl, t, origin,
+                label or (source.kw_impls.get(impl) if origin == 'keyword' else impl), kind, value,
+                team=source.team)
+
+
+def _indirect(battle, source, target, amount, t):
+    return _d()._indirect_damage(battle, source, target, amount, t)
+
+
+def _enemies(battle, unit):
+    return [e for e in battle.units if e.alive and e.team != unit.team]
+
+
+def _allies(battle, unit, others=True):
+    return [m for m in battle.units if m.alive and m.team == unit.team and (m is not unit or not others)]
+
+
+def _near(battle, unit, anchor, radius, enemies=True, limit=None, exclude=()):
+    pool = _enemies(battle, unit) if enemies else _allies(battle, unit)
+    rows = sorted((v for v in pool if v is not anchor and v not in exclude and _dist(v, anchor) <= radius),
+                  key=lambda v: (_dist(v, anchor), v.local_idx))
+    return rows[:limit] if limit is not None else rows
+
+
+def controlled(target, t):
+    import status
+    st = getattr(target, '_st', None)
+    return (getattr(target, 'root_until', 0.) > t + EPS or status.stunned(target, t)
+            or (st is not None and st.debuff in ('freeze', 'sleep', 'para'))
+            or getattr(target, 'taunt_until', 0.) > t + EPS)
+
+
+def vulnerable(target, t):
+    return getattr(target, 'vulnerable_until', 0.) > t + EPS
+
+
+def _vulnerate(battle, source, target, fraction, duration, t):
+    if tier(battle, source.team, 'suppression') >= 1:
+        duration += 1.
+    current = target.vulnerable_fraction if vulnerable(target, t) else 0.
+    target.vulnerable_fraction = max(current, fraction)
+    target.vulnerable_until = max(target.vulnerable_until, t + duration)
+    target.vulnerability_source = source.idx
+    battle._emit_state(target, t)
+
+
+def _daunt(battle, source, target, fraction, duration, t):
+    if team_has(battle, source.team, 'daunt.deepen'):
+        duration += 2.
+    if tier(battle, source.team, 'suppression') >= 1:
+        duration += 1.
+    if target.kw_daunt_until > t + EPS and target.kw_daunt >= fraction:
+        target.kw_daunt_until = max(target.kw_daunt_until, t + duration)
+        return
+    target.kw_daunt, target.kw_daunt_until = fraction, t + duration
+
+
+def _root(battle, source, target, duration, t):
+    until = max(getattr(target, 'root_until', 0.), t + duration)
+    target.root_until, target.root_source = until, source.idx
+    battle._emit_state(target, t)
+
+
+def _energy(unit, amount):
+    gained = max(0, min(int(amount), ENERGY_MAX - unit.energy))
+    unit.energy += gained
+    return gained
+
+
+def _heal(battle, healer, patient, amount, t):
+    return battle._heal(patient, int(amount), t, source=healer)
+
+
+def _shield(battle, source, patient, amount, t, key):
+    return _d()._shield(battle, source, patient, amount, t, key)
+
+
+def _stun(battle, target, duration, t):
+    st = getattr(target, '_st', None)
+    if st is None or t + EPS < st.ctrl_until:
+        return False
+    st.stun_until = max(st.stun_until, t + duration)
+    st.flinch_until = max(st.flinch_until, t + duration)
+    battle.events.append((t, 'status', target.idx, 'flinch', 'apply', 0))
+    return True
+
+
+def _spikes_at(battle, cell, team):
+    import arena_fields
+    return any(cell in field['cells'] and field['team'] == team for field in arena_fields._fields(battle))
+
+
+# ===================================================================== marks
+def mark_cap(battle, team, key):
+    cap = MARK_CAP[key]
+    if key == 'burn' and team_has(battle, team, 'burn.keystone'):
+        cap = 10
+    if tier(battle, team, 'affliction') >= 3:
+        cap += 2
+    return cap
+
+
+def shock_threshold(battle, team):
+    return 2 if team_has(battle, team, 'shock.keystone') else MARK_CAP['shock']
+
+
+def add_marks(battle, source, target, key, n, t, origin='mark'):
+    """Add ``n`` stacks of ``key`` from ``source`` to ``target``. Returns stacks added."""
+    import status
+    if source is None or not target.alive or target.team == source.team or n <= 0:
+        return 0
+    if set(MARK_IMMUNE[key]) & set(target.piece.types):
+        return 0
+    if has(source, key + '.deepen'):
+        n += 1
+        battle.fx.ledger.add(source.team, 'keyword', key + '.deepen', triggers=1)
+    cap = mark_cap(battle, source.team, key)
+    before = target.kw_marks[key]
+    if before <= 0:
+        target.kw_first[key] = t
+    target.kw_marks[key] = min(cap, before + n)
+    target.kw_last[key] = t
+    target.kw_src[key] = source.idx
+    added = target.kw_marks[key] - before
+    if added <= 0 and before < cap:
+        return 0
+    if added:
+        battle.events.append((t, 'effect', source.idx, target.idx, 'mark_' + key,
+                              {'source': 'mark', 'team': source.team, 'kind': 'debuff',
+                               'label': f'{MARK_NAMES[key]}×{target.kw_marks[key]}',
+                               'value': target.kw_marks[key], 'mark': key}))
+        battle.fx.ledger.add(source.team, 'mark', key, triggers=1)
+    if key == 'shock' and target.kw_marks['shock'] >= shock_threshold(battle, source.team):
+        target.kw_marks['shock'] = 0
+        if target.energy >= kw.REACTIONS['overload']['params']['min_energy']:
+            _reaction(battle, source, target, 'overload', t)
+        if status.apply_debuff(battle, target, 'para', t, source=source):
+            battle.fx.ledger.add(source.team, 'mark', 'shock_para', triggers=1)
+            if team_has(battle, source.team, 'shock.keystone'):
+                battle.fx.ledger.add(source.team, 'keyword', 'shock.keystone', triggers=1)
+                nxt = _near(battle, source, target, 2, limit=1)
+                if nxt:
+                    add_marks(battle, source, nxt[0], 'shock', 1, t)
+    if key == 'frost' and target.kw_marks['frost'] >= MARK_CAP['frost']:
+        target.kw_marks['frost'] = 0
+        if status.apply_debuff(battle, target, 'freeze', t, source=source):
+            battle.fx.ledger.add(source.team, 'mark', 'frost_freeze', triggers=1)
+            if team_has(battle, source.team, 'frost.keystone'):
+                st = target._st
+                st.stun_until = max(st.stun_until, t + 1.8)
+                st.expire = max(st.expire, t + 1.8)
+                target.kw_marks['frost'] = 2
+                battle.fx.ledger.add(source.team, 'keyword', 'frost.keystone', triggers=1)
+    if key == 'burn' and team_has(battle, source.team, 'burn.keystone') and target.kw_marks['burn'] >= cap:
+        _ignite(battle, source, target, t, 'burn.keystone')
+    if key == 'toxin' and team_has(battle, source.team, 'toxin.keystone') and target.kw_marks['toxin'] >= 6:
+        stacks = target.kw_marks['toxin']
+        target.kw_marks['toxin'] = 0
+        owner = next(u for u in battle.units if u.team == source.team and 'toxin.keystone' in u.kw_impls)
+        dealt = _indirect(battle, source, target, target.max_hp * .03 * stacks, t)
+        if dealt:
+            _book(battle, owner, target, 'toxin.keystone', t, 'damage', dealt)
+    if target.alive and target.kw_marks['burn'] >= 3 and target.kw_marks['toxin'] >= 3:
+        _reaction(battle, source, target, 'blaze_toxin', t)
+    if target.alive and target.kw_marks['burn'] > 0 and target.kw_marks['frost'] > 0:
+        _reaction(battle, source, target, 'steam', t)
+    return added
+
+
+def _ignite(battle, source, target, t, impl):
+    """Settle remaining burn stacks x 3 s of burn damage at once, then clear."""
+    stacks = target.kw_marks['burn']
+    if stacks <= 0:
+        return 0
+    target.kw_marks['burn'] = 0
+    dealt = _indirect(battle, source, target, target.max_hp * BURN_DOT * stacks * 3, t)
+    owner = next((u for u in battle.units if u.team == source.team and impl in u.kw_impls), source)
+    if dealt:
+        _book(battle, owner, target, impl, t, 'damage', dealt)
+    return dealt
+
+
+def _reaction_bonus(battle, team, rid):
+    mult = 1.
+    if tier(battle, team, 'affliction') >= 3:
+        mult *= 1.25
+    if team_has(battle, team, 'insp:' + rid):
+        mult *= 1.5
+        battle.fx.ledger.add(team, 'keyword', 'insp:' + rid, triggers=1)
+    return mult
+
+
+def _reaction(battle, source, target, rid, t):
+    key = (rid, target.idx)
+    if battle.kw_reaction_ready.get(key, -1.) > t + EPS:
+        return 0
+    battle.kw_reaction_ready[key] = t + kw.REACTION_COOLDOWN
+    spec = kw.REACTIONS[rid]
+    params = spec['params']
+    mult = _reaction_bonus(battle, source.team, rid)
+    value, kind = 0, 'damage'
+    if rid == 'blaze_toxin':
+        total = target.kw_marks['burn'] + target.kw_marks['toxin']
+        target.kw_marks['burn'] = target.kw_marks['toxin'] = 0
+        amount = target.max_hp * params['per_stack'] * total * mult
+        victims = [target] + [v for v in battle.units if v.alive and v.team == target.team
+                              and v is not target and _dist(v, target) == 1]
+        value = sum(_indirect(battle, source, v, amount, t) for v in victims)
+    elif rid == 'steam':
+        n = min(target.kw_marks['burn'], target.kw_marks['frost'])
+        target.kw_marks['burn'] -= n
+        target.kw_marks['frost'] -= n
+        value = _indirect(battle, source, target, target.max_hp * params['per_stack'] * n * mult, t)
+        _vulnerate(battle, source, target, params['exposed'], 3., t)
+    elif rid == 'shatter':
+        import status
+        value = _indirect(battle, source, target, target.max_hp * params['damage'] * mult, t)
+        status.cleanse(battle, target, t, kinds={'freeze'})
+    elif rid == 'overload':
+        taken = min(target.energy, int(params['energy'] * mult))
+        target.energy -= taken
+        value, kind = _energy(source, taken // 2), 'energy'
+        battle._emit_state(target, t)
+    elif rid == 'spike_trap':
+        _root(battle, source, target, params['root'], t)
+        value = _indirect(battle, source, target, target.max_hp * .06 * mult, t)
+    elif rid == 'shield_bash':
+        value = _indirect(battle, target, source, params['reflect'] * mult * getattr(battle, '_kw_absorbed', 0), t)
+        source, target = target, source
+    elif rid == 'resonance':
+        kind = 'buff'
+    elif rid == 'venom_flurry':
+        kind = 'debuff'
+    else:
+        kind = 'buff'
+    battle.events.append((t, 'effect', source.idx, target.idx, 'reaction_' + rid,
+                          {'source': 'reaction', 'team': source.team, 'kind': kind,
+                           'label': spec['name'], 'value': int(value), 'reaction': rid,
+                           'camera': 'focus'}))
+    battle.fx.ledger.add(source.team, 'reaction', rid, triggers=1,
+                         **({kind: value} if kind in ('damage', 'energy') else {}))
+    return value
+
+
+# ===================================================================== tick
+def _on_tick(battle, t, **_):
+    if t + EPS < battle.kw_next_dot:
+        return
+    battle.kw_next_dot += 1.
+    for unit in battle.units:
+        if not unit.alive or not getattr(unit, 'kw_on', False):
+            continue
+        for key in MARKS:
+            if unit.kw_marks[key] > 0 and t - unit.kw_last[key] > MARK_DURATION + EPS:
+                unit.kw_marks[key] = 0
+                unit.kw_first[key] = None
+        for key, rate in (('burn', BURN_DOT), ('toxin', TOXIN_DOT)):
+            stacks = unit.kw_marks[key]
+            if stacks <= 0 or not unit.alive:
+                continue
+            src_idx = unit.kw_src[key]
+            source = battle.units[src_idx] if src_idx is not None else None
+            if source is None:
+                continue
+            mult = 1.
+            if key == 'toxin':
+                mult += TOXIN_RAMP * (1. + unit.kw_ramp) * (t - (unit.kw_first['toxin'] or t))
+            dealt = _indirect(battle, source, unit, max(1, unit.max_hp * rate * stacks * mult), t)
+            if dealt:
+                battle.fx.ledger.add(source.team, 'mark', key, damage=dealt)
+        _terrain_tick(battle, unit, t)
+
+
+def _terrain_tick(battle, unit, t):
+    if unit.kw_terrain == 'swamp' and int(round(t)) % 2 == 0:
+        enemy = next((e for e in _enemies(battle, unit)), None)
+        if enemy is not None and add_marks(battle, enemy, unit, 'frost', 1, t):
+            battle.fx.ledger.add(enemy.team, 'terrain', 'swamp_frost', triggers=1)
+
+
+# ===================================================================== start / death
+def _on_start(battle, t, **_):
+    for unit in [u for u in battle.units if u.alive]:
+        if has(unit, 'daunt.keystone'):
+            for enemy in _enemies(battle, unit):
+                _daunt(battle, unit, enemy, .10, 5., t)
+            _book(battle, unit, unit, 'daunt.keystone', t, 'debuff', len(_enemies(battle, unit)))
+        if has(unit, 'field.keystone') or (tier(battle, unit.team, 'position') >= 3
+                                            and unit is _first_member(battle, unit.team)):
+            front = _enemy_front(battle, unit)
+            if front is not None:
+                import arena_fields
+                if arena_fields.place_rocks(battle, unit, front, t):
+                    _book(battle, unit, front, 'field.keystone' if has(unit, 'field.keystone') else 'axis_position_6',
+                          t, 'buff', 3, origin='keyword' if has(unit, 'field.keystone') else 'axis',
+                          label=None if has(unit, 'field.keystone') else '阵地·6')
+        if has(unit, 'sig_static_field'):
+            targets = sorted(_enemies(battle, unit), key=lambda e: (_dist(e, unit), e.local_idx))[:2]
+            added = sum(add_marks(battle, unit, e, 'shock', 2, t) for e in targets)
+            if added:
+                _book(battle, unit, targets[0], 'sig_static_field', t, 'debuff', added)
+        if has(unit, 'sig_ride_wind'):
+            enemies = _enemies(battle, unit)
+            if enemies:
+                far = max(enemies, key=lambda e: (_dist(unit, e), -e.local_idx))
+                d = _d()
+                if d._leap(battle, unit, d._free_cell_adjacent(battle, far.pos, far.team), t, 'sig_ride_wind'):
+                    unit.target_idx = far.idx
+                    added = sum(add_marks(battle, unit, e, 'burn', 1, t) for e in _near(battle, unit, unit, 1))
+                    _book(battle, unit, far, 'sig_ride_wind', t, 'debuff', added)
+        unit.kw_prev_shield = unit.shield if unit.shield_until > t + EPS else 0
+
+
+def _first_member(battle, team):
+    return next((u for u in battle.units if u.team == team and u.alive), None)
+
+
+def _enemy_front(battle, unit):
+    enemies = _enemies(battle, unit)
+    if not enemies:
+        return None
+    d = _d()
+    front = [e for e in enemies if d._local_row(battle, e) == 0] or enemies
+    return min(front, key=lambda e: (abs(e.pos[0] - 2.5), e.local_idx))
+
+
+def _on_death(battle, unit, killer, t, **_):
+    pass
+
+
+def prevent_death(battle, unit, t):
+    """不屈: the first lethal hit leaves 1 HP (once per battle)."""
+    if has(unit, 'last_stand.link') and not unit.kw_survive_used:
+        unit.kw_survive_used = True
+        unit.hp = 1
+        _book(battle, unit, unit, 'last_stand.link', t, 'buff', 1)
+        battle._emit_state(unit, t)
+        return True
+    return False
+
+
+# ===================================================================== basic attacks
+def _on_basic(battle, unit, target, t, action_index, actual_hp, **_):
+    if not getattr(unit, 'kw_on', False) or actual_hp <= 0 or not unit.alive:
+        return
+    d = _d()
+    # Items as keyword producers (v3 marks ignore the major-status slot).
+    if d.has_item(unit, 'flame_orb') and target.alive and _ready(unit, ('orb', target.idx), t, 2.):
+        add_marks(battle, unit, target, 'burn', 1, t)
+    if d.has_item(unit, 'toxic_orb') and target.alive and _ready(unit, ('torb', target.idx), t, 2.):
+        add_marks(battle, unit, target, 'toxin', 1, t)
+    if d.has_item(unit, 'static_glove') and target.alive and _count(unit, 'glove', 2):
+        add_marks(battle, unit, target, 'shock', 1, t)
+    if has(unit, 'shock.link') and target.alive and _count(unit, 'shock.link', 3):
+        if add_marks(battle, unit, target, 'shock', 1, t):
+            _book(battle, unit, target, 'shock.link', t, 'debuff', 1)
+    if has(unit, 'impact.link') and target.alive and _count(unit, 'impact.link', 4):
+        _push(battle, unit, target, t, 'impact.link')
+    combo_n = 3 if has(unit, 'combo.deepen') else 4
+    if (has(unit, 'combo.link') or has(unit, 'combo.deepen')) and target.alive and _count(unit, 'combo', combo_n):
+        ratio = .40 if has(unit, 'combo.link') else .30
+        dealt = _indirect(battle, unit, target, actual_hp * ratio, t)
+        if dealt:
+            impl = 'combo.link' if has(unit, 'combo.link') else 'combo.deepen'
+            _book(battle, unit, target, impl, t, 'damage', dealt)
+            _extra_hit(battle, unit, target, t)
+            if target.alive and target.kw_marks['toxin'] > 0 and _ready(unit, ('vf', target.idx), t, 1.5):
+                add_marks(battle, unit, target, 'toxin', 1, t)
+                battle.fx.ledger.add(unit.team, 'reaction', 'venom_flurry', triggers=1)
+
+
+def _extra_hit(battle, unit, target, t):
+    """乱舞 / 攻势 6: every second extra hit lays one mark of the unit's own element."""
+    keystone = has(unit, 'combo.keystone')
+    if not (keystone or tier(battle, unit.team, 'offense') >= 3):
+        return
+    if not _count(unit, 'extra_hit', 2) or not target.alive:
+        return
+    mark = next((ELEMENT_MARK[e] for e in unit.piece.types if e in ELEMENT_MARK), None)
+    done = False
+    if mark is not None:
+        done = bool(add_marks(battle, unit, target, mark, 1, t))
+    elif _ready(unit, ('flinch', target.idx), t, 3.):
+        import status
+        done = status.apply_flinch(battle, target, t)
+    if done:
+        if keystone:
+            _book(battle, unit, target, 'combo.keystone', t, 'debuff', 1)
+        else:
+            battle.fx.ledger.add(unit.team, 'axis', 'axis_offense_6', triggers=1)
+
+
+def _push(battle, unit, target, t, impl):
+    from arena_fields import move_unit
+    destination = battle._knock_cell(target, unit.pos)
+    if destination is None or not target.alive:
+        return False
+    move_unit(battle, target, destination, t, source=unit, reason='knockback')
+    battle.fx.emit('knockback', source=unit, target=target, origin=unit.pos, t=t,
+                   cast_index=None, action_index=len(battle.events) - 1)
+    _book(battle, unit, target, impl, t, 'move', 0)
+    return True
+
+
+# ===================================================================== direct hits
+def _on_direct_hit(battle, source, target, actual_hp, t, action_index, move, basic, **_):
+    if source is None or not getattr(source, 'kw_on', False) or not getattr(target, 'kw_on', False):
+        return
+    if source.team == target.team:
+        return
+    _attacker_side(battle, source, target, actual_hp, t, move, basic)
+    _defender_side(battle, source, target, actual_hp, t, move)
+
+
+def _attacker_side(battle, source, target, actual_hp, t, move, basic):
+    if actual_hp <= 0:
+        return
+    tid = target.idx
+    # focus counter (连段收束) and revenge consumption (复仇)
+    last, n = source.kw_focus
+    source.kw_focus = (tid, n + 1 if last == tid else 1)
+    if source.kw_revenge:
+        source.kw_revenge = 0
+    for key in ('burn', 'toxin', 'frost'):
+        impl = key + '.link'
+        if has(source, impl) and target.alive and _ready(source, (impl, tid), t, source.kw_link_cd.get(key, 2.)):
+            if add_marks(battle, source, target, key, 1, t):
+                _book(battle, source, target, impl, t, 'debuff', 1)
+    if has(source, 'sig_adversity_fire') and source.hp <= source.max_hp * .5 and target.alive:
+        if add_marks(battle, source, target, 'burn', 1, t):
+            _book(battle, source, target, 'sig_adversity_fire', t, 'debuff', 1)
+    if target.alive and target.kw_marks['frost'] > 0 and team_has(battle, source.team, 'sig_ice_age') \
+            and _ready(source, ('ice_age', tid), t, 2.):
+        add_marks(battle, source, target, 'frost', 1, t)
+        battle.fx.ledger.add(source.team, 'keyword', 'sig_ice_age', triggers=1)
+    if has(source, 'drain.link') and target.alive and target.energy > 0 and _ready(source, ('drain', tid), t, 2.):
+        taken = min(target.energy, 4)
+        target.energy -= taken
+        gained = _energy(source, taken // 2)
+        _book(battle, source, target, 'drain.link', t, 'energy', gained)
+    if has(source, 'exposed.payoff') and vulnerable(target, t) and target.alive and _ready(source, 'exposed.payoff', t, 1.):
+        dealt = _indirect(battle, source, target, actual_hp * .25, t)
+        if dealt:
+            _book(battle, source, target, 'exposed.payoff', t, 'damage', dealt)
+    if has(source, 'spread.link') and _ready(source, 'spread.link', t, 1.):
+        side = _near(battle, source, target, 1, limit=1)
+        if side:
+            dealt = _indirect(battle, source, side[0], actual_hp * .30, t)
+            if dealt:
+                _book(battle, source, side[0], 'spread.link', t, 'damage', dealt)
+                if has(source, 'spread.keystone'):
+                    _copy_marks(battle, source, target, [side[0]], t)
+                _extra_hit(battle, source, side[0], t)
+    if has(source, 'frost.payoff') and target.alive and getattr(getattr(target, '_st', None), 'debuff', None) == 'freeze':
+        import status
+        dealt = _indirect(battle, source, target, actual_hp * .5, t)
+        status.cleanse(battle, target, t, kinds={'freeze'})
+        if dealt:
+            _book(battle, source, target, 'frost.payoff', t, 'damage', dealt)
+    if controlled(target, t):
+        if has(source, 'control.deepen') and getattr(target, 'root_until', 0.) > t + EPS \
+                and _ready(source, ('ctrl+', tid), t, 3.):
+            target.root_until += .4
+            _book(battle, source, target, 'control.deepen', t, 'debuff', 0)
+        if has(source, 'control.keystone') and source.kw_count.get('ctrl_chain', 0) < 3:
+            nxt = _near(battle, source, target, 1, limit=1)
+            if nxt and _ready(source, 'control.keystone', t, 1.):
+                source.kw_count['ctrl_chain'] = source.kw_count.get('ctrl_chain', 0) + 1
+                _root(battle, source, nxt[0], .8, t)
+                _book(battle, source, nxt[0], 'control.keystone', t, 'debuff', 1)
+        if tier(battle, source.team, 'suppression') >= 2 and not vulnerable(target, t) \
+                and _ready(source, ('sup4', tid), t, 4.):
+            _vulnerate(battle, source, target, .10, 2., t)
+            battle.fx.ledger.add(source.team, 'axis', 'axis_suppression_4', triggers=1)
+    if (battle.arena_terrain == 'embers' and source.kw_terrain == 'embers' and target.alive
+            and _ready(source, ('embers', tid), t, 2.)):
+        if add_marks(battle, source, target, 'burn', 1, t):
+            battle.fx.ledger.add(source.team, 'terrain', 'embers_burn', triggers=1)
+    if (source.kw_terrain == 'highland' and source.range > 1 and target.alive
+            and (source.idx, tid) not in battle.kw_highland_hits):
+        battle.kw_highland_hits.add((source.idx, tid))
+        _vulnerate(battle, source, target, .08, 3., t)
+        battle.fx.ledger.add(source.team, 'terrain', 'highland_exposed', triggers=1)
+
+
+def _defender_side(battle, source, target, actual_hp, t, move):
+    """``target`` is the defender (owner of guard / retaliate keywords)."""
+    shield_now = target.shield if target.shield_until > t + EPS else 0
+    had = target.kw_prev_shield
+    target.kw_prev_shield = shield_now
+    absorbed = max(0, had - shield_now)
+    broken = had > 0 and shield_now <= 0
+    if target.alive and actual_hp > 0:
+        target.kw_revenge = min(5, target.kw_revenge + 1) if has(target, 'retaliate.payoff') else 0
+    reflect = 0.
+    if has(target, 'retaliate.link'):
+        reflect += .10
+    if has(target, 'retaliate.keystone'):
+        taunting = any(e.alive and getattr(e, 'taunt_source_idx', None) == target.idx
+                       and e.taunt_until > t + EPS for e in battle.units)
+        reflect += .15 * (2. if taunting else 1.)
+    if has(target, 'daunt.payoff') and source.kw_daunt_until > t + EPS:
+        reflect += .20
+    if target.kw_terrain == 'brambles':
+        reflect += .10
+    if reflect and actual_hp > 0 and source.alive:
+        dealt = _indirect(battle, target, source, actual_hp * reflect, t)
+        if dealt:
+            impl = next((k for k in ('retaliate.keystone', 'retaliate.link', 'daunt.payoff') if has(target, k)), None)
+            if impl:
+                _book(battle, target, source, impl, t, 'damage', dealt)
+            else:
+                battle.fx.ledger.add(target.team, 'terrain', 'brambles_reflect', damage=dealt)
+    if has(target, 'retaliate.deepen') and _dist(source, target) == 1 and source.alive \
+            and _ready(target, ('spike', source.idx), t, 3.):
+        import status
+        if status.apply_flinch(battle, source, t):
+            _book(battle, target, source, 'retaliate.deepen', t, 'debuff', 1)
+    if absorbed and source.alive and 'retaliate' in target.kw_keys:
+        battle._kw_absorbed = absorbed
+        _reaction(battle, source, target, 'shield_bash', t)
+    if shield_now > 0 and has(target, 'sig_frost_shell') and source.alive:
+        if add_marks(battle, target, source, 'frost', 1, t):
+            _book(battle, target, source, 'sig_frost_shell', t, 'debuff', 1)
+    if broken:
+        if has(target, 'shield.keystone') and source.alive and _ready(target, 'shield.keystone', t, 3.):
+            dealt = _indirect(battle, target, source, target.max_hp * .10, t)
+            if dealt:
+                _book(battle, target, source, 'shield.keystone', t, 'damage', dealt)
+        if has(target, 'sig_absolute_zero') and source.alive:
+            import status
+            if status.apply_debuff(battle, source, 'freeze', t, source=target):
+                _book(battle, target, source, 'sig_absolute_zero', t, 'debuff', 1)
+        if tier(battle, target.team, 'guard') >= 3 and target.kw_guard_heals < 2 and target.alive:
+            target.kw_guard_heals += 1
+            healed = _heal(battle, target, target, target.max_hp * .05, t)
+            if healed:
+                battle.fx.ledger.add(target.team, 'axis', 'axis_guard_6', heal=healed)
+    if target.alive and target.hp <= target.max_hp * .30 and not target.kw_stand_used:
+        if has(target, 'last_stand.keystone'):
+            target.kw_stand_used = True
+            target.kw_stand_until = t + 5.
+            _book(battle, target, target, 'last_stand.keystone', t, 'buff', 0)
+        if has(target, 'sig_last_flame') and not target.kw_flame_used:
+            target.kw_flame_used = True
+            total = sum(_ignite(battle, target, e, t, 'sig_last_flame') for e in _enemies(battle, target)
+                        if e.kw_marks['burn'] > 0)
+            if not total:
+                _book(battle, target, target, 'sig_last_flame', t, 'damage', 0)
+
+
+# ===================================================================== native skills (大招)
+def _on_primary(battle, unit, target, t, cast_index, lost_hp, move, **_):
+    if not getattr(unit, 'kw_on', False) or not unit.alive or target is None:
+        return
+    if lost_hp <= 0:
+        return
+    mark = ELEMENT_MARK.get((move or {}).get('type'))
+    rider = 0
+    if mark is not None and getattr(unit.piece, 'star', 1) >= 2:
+        produced = {k for k, role in _skill_keywords(unit) if role == 'produce'}
+        rider = 2 if mark in produced else 1
+    if rider and target.alive:
+        add_marks(battle, unit, target, mark, rider, t)
+    if has(unit, 'spread.keystone') and target.alive:
+        if _copy_marks(battle, unit, target, _near(battle, unit, target, 1), t):
+            _book(battle, unit, target, 'spread.keystone', t, 'debuff', 1)
+    if has(unit, 'sig_ember_spread'):
+        added = sum(add_marks(battle, unit, side, 'burn', 2, t) for side in _near(battle, unit, target, 1))
+        if added:
+            _book(battle, unit, target, 'sig_ember_spread', t, 'debuff', added)
+    if has(unit, 'sig_high_voltage'):
+        added = sum(add_marks(battle, unit, side, 'shock', 1, t) for side in _near(battle, unit, target, 2, limit=2))
+        if added:
+            _book(battle, unit, target, 'sig_high_voltage', t, 'debuff', added)
+    # 破绽
+    if has(unit, 'exposed.link') and target.alive:
+        _vulnerate(battle, unit, target, .10, 3., t)
+        _book(battle, unit, target, 'exposed.link', t, 'debuff', 1)
+    if has(unit, 'exposed.deepen') and vulnerable(target, t):
+        target.vulnerable_until += 2.
+        target.vulnerable_fraction = min(.30, target.vulnerable_fraction + .04)
+        _book(battle, unit, target, 'exposed.deepen', t, 'debuff', 1)
+    if has(unit, 'exposed.keystone') and vulnerable(target, t):
+        for side in _near(battle, unit, target, 1):
+            _vulnerate(battle, unit, side, target.vulnerable_fraction, target.vulnerable_until - t, t)
+        _book(battle, unit, target, 'exposed.keystone', t, 'debuff', 1)
+    # 威压 / 受控
+    if has(unit, 'daunt.link') and target.alive:
+        _daunt(battle, unit, target, .15, 3., t)
+        _book(battle, unit, target, 'daunt.link', t, 'debuff', 1)
+    if has(unit, 'control.link') and target.alive:
+        _root(battle, unit, target, 1., t)
+        _book(battle, unit, target, 'control.link', t, 'debuff', 1)
+    # 回响 / 倍增器
+    if has(unit, 'echo.link') or (unit.kw_resonance and target.alive):
+        ratio = (.30 if has(unit, 'echo.link') else 0.) + (.30 if unit.kw_resonance else 0.)
+        if unit.kw_resonance:
+            unit.kw_resonance = False
+            battle.fx.ledger.add(unit.team, 'reaction', 'resonance', triggers=1)
+        _echo(battle, unit, target, lost_hp * ratio, t, 'echo.link' if has(unit, 'echo.link') else None)
+    if has(unit, 'echo.deepen'):
+        side = _near(battle, unit, target, 2, limit=1)
+        if side:
+            _echo(battle, unit, side[0], lost_hp * .25, t, 'echo.deepen')
+    if tier(battle, unit.team, 'tempo') >= 3 and unit.kw_first_cast and target.alive:
+        unit.kw_first_cast = False
+        dealt = _indirect(battle, unit, target, lost_hp * .30, t)
+        if dealt:
+            battle.fx.ledger.add(unit.team, 'axis', 'axis_tempo_6', damage=dealt)
+    if has(unit, 'echo.keystone') and target.alive:
+        dealt = _indirect(battle, unit, target, lost_hp * .60, t)
+        if rider:
+            add_marks(battle, unit, target, mark, rider, t)
+        if dealt:
+            _book(battle, unit, target, 'echo.keystone', t, 'damage', dealt)
+    # 扩散
+    if has(unit, 'spread.deepen'):
+        side = _near(battle, unit, target, 2, limit=1)
+        if side:
+            dealt = _indirect(battle, unit, side[0], lost_hp * .25, t)
+            if dealt:
+                _book(battle, unit, side[0], 'spread.deepen', t, 'damage', dealt)
+                _extra_hit(battle, unit, side[0], t)
+    # 掠能
+    if has(unit, 'drain.deepen') and target.alive and target.energy > 0:
+        taken = min(target.energy, 6)
+        target.energy -= taken
+        _book(battle, unit, target, 'drain.deepen', t, 'energy', _energy(unit, taken))
+    if has(unit, 'drain.keystone') and target.alive and target.energy <= 10:
+        dealt = _indirect(battle, unit, target, target.max_hp * .08, t)
+        if dealt:
+            _book(battle, unit, target, 'drain.keystone', t, 'damage', dealt)
+    # 布场
+    if has(unit, 'field.link') or has(unit, 'field.deepen'):
+        import arena_fields
+        if target.alive and arena_fields.place_rocks(battle, unit, target, t, cast_index):
+            _book(battle, unit, target, 'field.deepen' if has(unit, 'field.deepen') else 'field.link',
+                  t, 'buff', 3)
+
+
+def _copy_marks(battle, source, origin, victims, t):
+    added = 0
+    for victim in victims:
+        for key in MARKS:
+            if origin.kw_marks[key] > 0:
+                added += add_marks(battle, source, victim, key, 1, t)
+    return added
+
+
+def _echo(battle, unit, target, amount, t, impl):
+    dealt = _indirect(battle, unit, target, amount, t)
+    if dealt and impl:
+        _book(battle, unit, target, impl, t, 'damage', dealt)
+    if dealt and has(unit, 'echo.payoff') and _ready(unit, 'echo.payoff', t, 2.):
+        _book(battle, unit, unit, 'echo.payoff', t, 'energy', _energy(unit, 10))
+    if dealt:
+        _extra_hit(battle, unit, target, t)
+    return dealt
+
+
+def _skill_keywords(unit):
+    import arena_skills
+    skill = arena_skills.skill_of(unit.piece.species_id)
+    return kw.SKILL_KEYWORDS.get(skill.get('id'), ())
+
+
+def _is_initial(unit):
+    import arena_skills
+    return arena_skills.skill_for_piece(unit.piece).get('name', '').startswith('初阶·')
+
+
+def _on_cast(battle, unit, t, cast_index, **_):
+    if not getattr(unit, 'kw_on', False) or not unit.alive:
+        return
+    unit.kw_next_cast_bonus = 0.
+    unit.kw_charge_stacks = 0
+    if has(unit, 'charge.link'):
+        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= 2 and m.energy < ENERGY_MAX]
+        if mates:
+            mate = max(mates, key=lambda m: (m.arena_role == 'attack', m.energy, -m.local_idx))
+            gained = _energy(mate, 10)
+            if gained:
+                _after_charge(battle, unit, mate, t)
+                battle._emit_state(mate, t)
+                _book(battle, unit, mate, 'charge.link', t, 'energy', gained)
+    if has(unit, 'charge.keystone'):
+        total = 0
+        for mate in [m for m in _allies(battle, unit) if _dist(m, unit) <= 2]:
+            gained = _energy(mate, 8)
+            total += gained
+            if gained:
+                _after_charge(battle, unit, mate, t)
+            if mate.energy >= ENERGY_MAX:
+                mate.kw_next_cast_bonus = max(mate.kw_next_cast_bonus, .15)
+            battle._emit_state(mate, t)
+        if total:
+            _book(battle, unit, unit, 'charge.keystone', t, 'energy', total)
+    if has(unit, 'shield.link'):
+        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2]
+        patient = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
+        amount = int(patient.max_hp * .08 * unit.kw_shield_mult)
+        if _shield(battle, unit, patient, amount, t, 'kw_shield_link'):
+            _book(battle, unit, patient, 'shield.link', t, 'shield', amount)
+    if has(unit, 'heal.link'):
+        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2 and m.hp < m.max_hp]
+        if mates:
+            patient = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
+            healed = _heal(battle, unit, patient, patient.max_hp * .06, t)
+            if healed:
+                _book(battle, unit, patient, 'heal.link', t, 'heal', healed)
+    if has(unit, 'heal.payoff'):
+        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= 2]
+        if mates:
+            mate = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
+            healed = _heal(battle, unit, mate, mate.max_hp * .04, t)
+            mate.kw_grateful_until = t + 3.
+            _book(battle, unit, mate, 'heal.payoff', t, 'heal', healed or 0)
+    if has(unit, 'sig_tidal'):
+        total = 0
+        for mate in [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2
+                     and m.shield_until > t + EPS and m.shield > 0]:
+            total += _heal(battle, unit, mate, mate.max_hp * .06, t) or 0
+        if total:
+            _book(battle, unit, unit, 'sig_tidal', t, 'heal', total)
+
+
+def _after_charge(battle, giver, mate, t):
+    """Charge recipients: 蓄势待发 stacks and the 共振 reaction (filled to max)."""
+    if has(mate, 'charge.payoff'):
+        mate.kw_charge_stacks = min(3, mate.kw_charge_stacks + 1)
+    if mate.energy >= ENERGY_MAX and 'echo' in mate.kw_keys | giver.kw_keys:
+        if not mate.kw_resonance:
+            mate.kw_resonance = True
+            _reaction(battle, giver, mate, 'resonance', t)
+
+
+def _on_heal(battle, unit, patient, actual, t, cast_index, **_):
+    if not getattr(unit, 'kw_on', False) or actual <= 0 or not patient.alive:
+        return
+    if has(unit, 'heal.deepen') and _ready(unit, 'heal.deepen', t, 1.):
+        others = [m for m in _allies(battle, unit, others=False) if m is not patient and _dist(m, patient) <= 2
+                  and m.hp < m.max_hp]
+        if others:
+            mate = min(others, key=lambda m: (m.hp / m.max_hp, m.local_idx))
+            healed = _heal(battle, unit, mate, actual * .40, t)
+            if healed:
+                _book(battle, unit, mate, 'heal.deepen', t, 'heal', healed)
+    if has(unit, 'heal.keystone') and patient.hp >= patient.max_hp and _ready(unit, ('spring', patient.idx), t, 3.):
+        amount = int(patient.max_hp * .08)
+        if _shield(battle, unit, patient, amount, t, 'kw_heal_keystone'):
+            _energy(patient, 5)
+            _book(battle, unit, patient, 'heal.keystone', t, 'shield', amount)
+    if 'shield' in unit.kw_keys and patient.hp >= patient.max_hp and _ready(unit, ('tidal', patient.idx), t, 3.):
+        amount = int(min(patient.max_hp * kw.REACTIONS['tidal']['params']['cap'], actual))
+        if amount > 0 and _shield(battle, unit, patient, amount, t, 'kw_tidal'):
+            battle.events.append((t, 'effect', unit.idx, patient.idx, 'reaction_tidal',
+                                  {'source': 'reaction', 'team': unit.team, 'kind': 'shield',
+                                   'label': '潮涌', 'value': amount, 'reaction': 'tidal'}))
+            battle.fx.ledger.add(unit.team, 'reaction', 'tidal', triggers=1, shield=amount)
+
+
+def _on_energy(battle, unit, recipient, gained, t, cast_index, **_):
+    if not getattr(unit, 'kw_on', False) or recipient is unit:
+        return
+    _after_charge(battle, unit, recipient, t)
+    if has(unit, 'charge.deepen') and _ready(unit, 'charge.deepen', t, 1.):
+        others = [m for m in _allies(battle, unit) if m is not recipient and _dist(m, unit) <= 2
+                  and m.energy < ENERGY_MAX]
+        if others:
+            mate = min(others, key=lambda m: (m.energy, m.local_idx))
+            got = _energy(mate, 5)
+            if got:
+                battle._emit_state(mate, t)
+                _book(battle, unit, mate, 'charge.deepen', t, 'energy', got)
+
+
+# ===================================================================== knockback
+def _on_knockback(battle, source, target, origin, t, cast_index, action_index, **_):
+    if source is None or not getattr(source, 'kw_on', False) or not target.alive:
+        return
+    if getattr(getattr(target, '_st', None), 'debuff', None) == 'freeze':
+        _reaction(battle, source, target, 'shatter', t)
+    if _spikes_at(battle, target.pos, source.team) and target.alive:
+        _reaction(battle, source, target, 'spike_trap', t)
+    step = (target.pos[0] - (origin[0] if origin else source.pos[0]),
+            target.pos[1] - (origin[1] if origin else source.pos[1]))
+    step = (max(-1, min(1, step[0])), max(-1, min(1, step[1])))
+    ahead = (target.pos[0] + step[0], target.pos[1] + step[1])
+    blocked_by = next((u for u in battle.units if u.alive and u.pos == ahead), None)
+    edge = not (0 <= ahead[0] < battle.cols and 0 <= ahead[1] < battle.rows)
+    if has(source, 'impact.deepen') and not edge and blocked_by is None and _ready(source, ('push+', target.idx), t, 2.):
+        from arena_fields import move_unit
+        move_unit(battle, target, ahead, t, cast_index, source=source, reason='knockback')
+        _book(battle, source, target, 'impact.deepen', t, 'move', 0)
+        return
+    if has(source, 'impact.payoff') and (edge or blocked_by is not None):
+        bonus = 1.5 if has(source, 'impact.deepen') else 1.
+        dealt = _indirect(battle, source, target, source.attack * .15 * bonus, t)
+        _stun(battle, target, .5, t)
+        _book(battle, source, target, 'impact.payoff', t, 'damage', dealt)
+    if has(source, 'impact.keystone') and blocked_by is not None and blocked_by.team == target.team \
+            and _ready(source, 'impact.keystone', t, 2.):
+        cell = (blocked_by.pos[0] + step[0], blocked_by.pos[1] + step[1])
+        if (0 <= cell[0] < battle.cols and 0 <= cell[1] < battle.rows
+                and not any(u.alive and u.pos == cell for u in battle.units)):
+            from arena_fields import move_unit
+            move_unit(battle, blocked_by, cell, t, cast_index, source=source, reason='knockback')
+            _book(battle, source, blocked_by, 'impact.keystone', t, 'move', 0)
+
+
+# ===================================================================== bridges
+def _on_debuff(battle, source, target, kind, t, **_):
+    """Every successful major burn / poison from any source also lays marks."""
+    key = BRIDGE.get(kind)
+    if key is None or source is None or not getattr(source, 'kw_on', False):
+        return
+    if source.team != target.team:
+        add_marks(battle, source, target, key, BRIDGE_STACKS, t)
+
+
+# ===================================================================== combat queries
+def damage_factors(battle, attacker, target, move, t):
+    """(team, source, key, factor) rows appended to arena_depth.damage_multiplier."""
+    rows = []
+    if not getattr(attacker, 'kw_on', False) or not getattr(target, 'kw_on', False):
+        return rows
+    team = attacker.team
+    marks = target.kw_marks
+    if attacker.kw_marks['burn'] >= 3:
+        rows.append((target.team, 'mark', 'burn_weaken', 1. - BURN_WEAKEN))
+    if attacker.kw_daunt_until > t + EPS:
+        rows.append((target.team, 'keyword', 'daunt', 1. - attacker.kw_daunt))
+    if has(attacker, 'burn.payoff') and marks['burn']:
+        rows.append((team, 'keyword', 'burn.payoff', 1. + min(.24, .04 * marks['burn'])))
+    if has(attacker, 'toxin.payoff') and marks['toxin']:
+        rows.append((team, 'keyword', 'toxin.payoff', 1. + min(.24, .03 * marks['toxin'])))
+    paralyzed = getattr(getattr(target, '_st', None), 'debuff', None) == 'para'
+    if has(attacker, 'shock.payoff') and (marks['shock'] or paralyzed):
+        rows.append((team, 'keyword', 'shock.payoff', 1.20))
+    if has(attacker, 'sig_thunder_net') and move is not None and (marks['shock'] or paralyzed):
+        rows.append((team, 'keyword', 'sig_thunder_net', 1.30))
+    if has(attacker, 'drain.payoff') and target.energy < 30:
+        rows.append((team, 'keyword', 'drain.payoff', 1.20))
+    if has(attacker, 'control.payoff') and controlled(target, t):
+        rows.append((team, 'keyword', 'control.payoff', 1.25))
+    if _spikes_at(battle, target.pos, team):
+        if has(attacker, 'field.payoff'):
+            rows.append((team, 'keyword', 'field.payoff', 1.15))
+        if has(attacker, 'field.keystone'):
+            rows.append((team, 'keyword', 'field.keystone', 1.10))
+    if has(attacker, 'shield.payoff') and attacker.shield > 0 and attacker.shield_until > t + EPS:
+        rows.append((team, 'keyword', 'shield.payoff', 1.15))
+    if has(attacker, 'combo.payoff') and attacker.kw_focus[0] == target.idx and attacker.kw_focus[1]:
+        rows.append((team, 'keyword', 'combo.payoff', 1. + min(.30, .03 * attacker.kw_focus[1])))
+    if has(attacker, 'spread.payoff') and move is not None:
+        n = min(3, sum(1 for v in battle.units if v.alive and v.team == target.team and v is not target
+                       and _dist(v, target) == 1))
+        if n:
+            rows.append((team, 'keyword', 'spread.payoff', 1. + .08 * n))
+    if has(attacker, 'last_stand.payoff') and attacker.hp < attacker.max_hp:
+        steps = int((1. - attacker.hp / attacker.max_hp) * 10)
+        if steps:
+            rows.append((team, 'keyword', 'last_stand.payoff', 1. + .04 * steps))
+    if attacker.kw_stand_until > t + EPS:
+        rows.append((team, 'keyword', 'last_stand.keystone', 1.40))
+    if target.kw_stand_until > t + EPS:
+        rows.append((target.team, 'keyword', 'last_stand.keystone', .80))
+    if attacker.kw_revenge:
+        rows.append((team, 'keyword', 'retaliate.payoff', 1. + .10 * attacker.kw_revenge))
+    if move is not None:
+        bonus = attacker.kw_next_cast_bonus + .08 * attacker.kw_charge_stacks
+        if bonus:
+            key = 'charge.payoff' if attacker.kw_charge_stacks else 'charge.keystone'
+            rows.append((team, 'keyword', key, 1. + bonus))
+    if attacker.kw_grateful_until > t + EPS:
+        rows.append((team, 'keyword', 'heal.payoff', 1.10))
+    # 处刑 (universal reaction): exposed AND controlled; suppression 6 needs either.
+    exposed, ctrl = vulnerable(target, t), controlled(target, t)
+    if exposed and ctrl:
+        rows.append((team, 'reaction', 'execution', 1. + .40 * _reaction_bonus(battle, team, 'execution')))
+    elif (exposed or ctrl) and tier(battle, team, 'suppression') >= 3:
+        rows.append((team, 'reaction', 'execution', 1.20))
+    return rows
+
+
+def haste(unit, t):
+    """Attack-speed multiplier from frost marks and 死斗."""
+    mult = 1.
+    if unit.kw_marks['frost']:
+        mult /= 1. + unit.kw_slow * unit.kw_marks['frost']
+    if has(unit, 'last_stand.deepen') and unit.hp < unit.max_hp * .5:
+        mult *= 1.20
+    return mult
+
+
+def ledger_name(source, key):
+    if source == 'reaction':
+        return kw.REACTIONS.get(key, {}).get('name', key)
+    if source == 'mark':
+        names = {'burn_weaken': '灼烧（≥3 层削弱）', 'shock_para': '感电满层麻痹', 'frost_freeze': '寒霜满层冰冻'}
+        return names.get(key) or MARK_NAMES.get(key, key)
+    if source == 'axis':
+        axis, _, level = key[len('axis_'):].rpartition('_')
+        return f"{kw.AXES.get(axis, {}).get('name', axis)}·{level}"
+    if source == 'keyword':
+        if key in ('daunt',):
+            return '威压'
+        kind, _, slot = key.partition('.')
+        if kind in kw.TEMPLATES and slot in kw.TEMPLATES[kind]:
+            return kw.TEMPLATES[kind][slot]['name']
+        for sig in kw.SIGNATURE.values():
+            for rows in sig.values():
+                for row in rows:
+                    if row['impl'] == key:
+                        return row['name']
+    return key

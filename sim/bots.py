@@ -181,7 +181,7 @@ class Bot:
         return _can_combine(species_id) and self.count_species(species_id) >= 2
 
     def pop(self) -> int:
-        if getattr(self.inventory, 'ruleset', None) == 'arena_v2':
+        if tactics.is_depth(getattr(self.inventory, 'ruleset', None)):
             import arena_session
             return arena_session.population(self)
         return economy.pop_of(self.level)
@@ -234,17 +234,17 @@ class Bot:
         #    石头已用则不烧进化石（组件留作后续特定配方）
         # 竞技场棋子按形态独立购买、不局内进化（docs/49）：进化石通道在
         # arena_v1 下整体关闭，93 鬼斯通入池也不激活通信进化。
-        stone_ok = (self.inventory.ruleset not in ('arena_v1', 'arena_v2') and not self.stone_used
+        stone_ok = (not tactics.is_arena(self.inventory.ruleset) and not self.stone_used
                     and any(o.piece.species_id in items_mod.STONE_TARGETS
                             for o in self.all_pieces()))
         behind = self._is_behind(others)   # 落后方：幸运蛋提前（追赶条款）
         priority = items_mod.craft_priority(self.pers_key, stone_ok, behind)
-        if self.inventory.ruleset in ('arena_v1', 'arena_v2'):
+        if tactics.is_arena(self.inventory.ruleset):
             from arena_equipment import CRAFT_ORDER, carrier_rank
             ready = tuple(key for key in CRAFT_ORDER
                           if any(o.item is None and carrier_rank(o, key) is not None
                                  for o in self.all_pieces()))
-            if self.inventory.ruleset == 'arena_v2':
+            if tactics.is_depth(self.inventory.ruleset):
                 from arena_mech_items import DEPTH_CRAFT_ORDER, carrier_rank as mech_rank
                 ready = tuple(key for key in DEPTH_CRAFT_ORDER
                               if any(o.item is None and mech_rank(o, key) is not None
@@ -257,7 +257,7 @@ class Bot:
                 and opponent is not None and self._healing_threat(opponent.board)):
             priority = ('healing_needle',) + priority
         craft_gate = self._craft_gate(round_no)
-        if self.inventory.ruleset in ('arena_v1', 'arena_v2'):
+        if tactics.is_arena(self.inventory.ruleset):
             ordinary_gate = craft_gate
             craft_gate = lambda key: (ordinary_gate(key) and
                 (key not in CRAFT_ORDER or any(
@@ -274,7 +274,7 @@ class Bot:
         # 2) 进化石：装备到通信族中段形态上即触发通信进化（不消耗、每局一次；
         #    2026-09-14 裁定后的唯一通道——3 合 1 通道已删除）
         if ("evo_stone" in self.inventory.finished and not self.stone_used
-                and self.inventory.ruleset not in ('arena_v1', 'arena_v2')):
+                and not tactics.is_arena(self.inventory.ruleset)):
             for o in sorted(self.all_pieces(),
                             key=lambda x: -dex.bst(x.piece.species_id)):
                 nxt = items_mod.STONE_TARGETS.get(o.piece.species_id)
@@ -298,7 +298,7 @@ class Bot:
                 self.inventory.finished.remove(key)
                 target.item = key
                 self.item_equips += 1
-        if self.inventory.ruleset == 'arena_v2':
+        if tactics.is_depth(self.inventory.ruleset):
             self._awaken_pass(round_no)
         if "lucky_egg" in self.inventory.finished:
             by_bst = sorted(self.all_pieces(),
@@ -381,14 +381,14 @@ class Bot:
         free = [o for o in self.all_pieces() if o.item is None]
         if not free:
             return None
-        if self.inventory.ruleset == 'arena_v2':
+        if tactics.is_depth(self.inventory.ruleset):
             from arena_mech_items import MECH_ITEMS, carrier_rank as mech_rank
             if key in MECH_ITEMS:
                 eligible = [(mech_rank(o, key), o) for o in free]
                 eligible = [(rank, o) for rank, o in eligible if rank is not None]
                 return max(eligible, key=lambda row: (
                     row[0], dex.bst(row[1].piece.species_id)), default=(0, None))[1]
-        if self.inventory.ruleset in ('arena_v1', 'arena_v2'):
+        if tactics.is_arena(self.inventory.ruleset):
             from arena_equipment import CRAFT_ORDER, carrier_rank
             if key in CRAFT_ORDER:
                 eligible = [(carrier_rank(o, key), o) for o in free]
@@ -573,7 +573,7 @@ class Bot:
             owned_counts = main_types(self.all_pieces())
             stack = {t: n for t, n in owned_counts}
             score += 60 * sum(min(stack.get(t, 0), 6) for t in piece.types)
-        if getattr(self.inventory, 'ruleset', None) == 'arena_v2' and hasattr(piece, 'family_id'):
+        if tactics.is_depth(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
             score += self._breakpoint_bonus(piece)
         return score
 
@@ -769,7 +769,7 @@ class Bot:
     # ---- 供 battle 用的 comp ----
     def battle_comp(self) -> list:
         """上场名单：带装备者传 (Piece, item_key) 二元组（S5 协议），空手传裸 Piece。"""
-        if self.inventory.ruleset in ('arena_v1', 'arena_v2'):
+        if tactics.is_arena(self.inventory.ruleset):
             import arena
             return arena.battle_comp(self.board)
         return [o.piece if o.item is None else (o.piece, o.item)

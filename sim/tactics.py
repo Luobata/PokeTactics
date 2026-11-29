@@ -13,7 +13,10 @@ PACING_RULESET = "tactics_v4"
 CURRENT_TACTICS_RULESET = "tactics_v5"
 ARENA_RULESET = "arena_v1"
 ARENA_DEPTH_RULESET = "arena_v2"
-ARENA_RULESETS = (ARENA_RULESET, ARENA_DEPTH_RULESET)
+# arena_v3 = arena_v2 depth rules + the mechanism keyword layer (docs/76, 77).
+ARENA_KEYWORD_RULESET = "arena_v3"
+ARENA_DEPTH_RULESETS = (ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET)
+ARENA_RULESETS = (ARENA_RULESET, ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET)
 
 
 def is_arena(value):
@@ -21,7 +24,11 @@ def is_arena(value):
 
 
 def is_depth(value):
-    return value == ARENA_DEPTH_RULESET
+    return value in ARENA_DEPTH_RULESETS
+
+
+def is_keywords(value):
+    return value == ARENA_KEYWORD_RULESET
 
 
 def validate_ruleset(value):

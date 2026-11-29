@@ -291,6 +291,8 @@ class Battle:
         self._arena_on = tactics_mod.is_arena(self.ruleset)
         # arena_v2 depth edition (sim/arena_depth.py); arena_v1 never takes these paths.
         self.depth = tactics_mod.is_depth(self.ruleset)
+        # arena_v3 keyword layer (sim/arena_v3.py); only on top of the depth edition.
+        self.keywords = tactics_mod.is_keywords(self.ruleset)
         if arena_terrain is not None and not self.depth:
             raise ValueError('arena terrain requires arena_v2')
         from arena_depth import TERRAINS
@@ -474,7 +476,7 @@ class Battle:
             hp_mult = (1., 1.6, 2.5)[star - 1]
             if getattr(self, 'depth', False):
                 from arena_depth import apply_stat_curve
-                hp_mult = apply_stat_curve(unit, star, piece.tier)
+                hp_mult = apply_stat_curve(unit, star, piece.tier, getattr(self, 'ruleset', 'arena_v2'))
             atk_mult = hp_mult * {'attack': 1.12, 'defense': .85, 'support': .8}[role]
             if role == 'defense':
                 hp_mult *= 1.25

@@ -32,6 +32,8 @@ EPS = 1e-9
 # ----------------------------------------------------------------- stat curve
 TIER_SCALE = {1: 1.20, 2: 1.04, 3: .94, 4: .92, 5: .90}
 STAR_MULT = (1., 1.8, 3.2)
+# arena_v3: part of the star budget moves from multipliers into keyword picks (docs/76 §4).
+STAR_MULT_V3 = (1., 1.6, 2.6)
 
 # --------------------------------------------------------------- stage terrain
 # Cells are local to each team: row 0 = front row, row 2 = back row, col 0..5.
@@ -482,9 +484,10 @@ def has_item(unit, key):
     return key in held or key + '_plus' in held
 
 
-def apply_stat_curve(unit, star, tier):
+def apply_stat_curve(unit, star, tier, ruleset=RULESET):
     scale = TIER_SCALE.get(tier, 1.)
-    return STAR_MULT[star - 1] * scale
+    curve = STAR_MULT_V3 if ruleset == 'arena_v3' else STAR_MULT
+    return curve[star - 1] * scale
 
 
 def _apply_component_stats(unit):
@@ -584,6 +587,9 @@ def setup(battle):
                             if terrain != 'plain' else {0: set(), 1: set()})
     instances = []
     battle.item_resonance = {0: {}, 1: {}}
+    if getattr(battle, 'keywords', False):
+        import arena_v3
+        arena_v3.prepare(battle)
     for team in (0, 1):
         augments = set(battle.arena_teams[team])
         members = [u for u in battle.units if u.team == team]
@@ -722,6 +728,9 @@ def damage_multiplier(battle, attacker, target, move, t, base=0):
         factors.append((attacker.team, 'bond', 'venom_mark', 1.20 if count >= 6 else 1.12))
     import arena_climate
     factors.extend(arena_climate.damage_factors(battle, attacker, target, t))
+    if getattr(battle, 'keywords', False):
+        import arena_v3
+        factors.extend(arena_v3.damage_factors(battle, attacker, target, move, t))
     terrain = battle.arena_terrain
     if terrain == 'embers':
         if attacker.pos in battle.terrain_cells[attacker.team]:
@@ -782,6 +791,10 @@ def prefer_target(battle, unit, enemies, t):
 
 def prevent_death(battle, unit, t):
     """Run before a unit is marked dead. Returns True if it stays alive at 1 HP."""
+    if getattr(unit, 'kw_on', False):
+        import arena_v3
+        if arena_v3.prevent_death(battle, unit, t):
+            return True
     if 'phase_out' in unit.depth_rules and 'phase_out' not in unit.threshold_used:
         unit.threshold_used.add('phase_out')
         unit.hp = 1
@@ -1330,4 +1343,8 @@ TEAM_SPECS = (
 
 
 def haste_multiplier(unit, t):
-    return 1. + unit.haste_fraction if getattr(unit, 'haste_until', 0.) > t + EPS else 1.
+    mult = 1. + unit.haste_fraction if getattr(unit, 'haste_until', 0.) > t + EPS else 1.
+    if getattr(unit, 'kw_on', False):
+        import arena_v3
+        mult *= arena_v3.haste(unit, t)
+    return mult

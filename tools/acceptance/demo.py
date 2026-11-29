@@ -680,10 +680,14 @@ def _loadout_highlights(anim, teams):
 _LEDGER_SOURCES = {'augment': '海克斯', 'bond': '羁绊断点', 'item': '装备', 'resonance': '装备共鸣',
                    'weather': '天气',
                    'skill_mod': '技能强化',
-                   'terrain': '地形', 'edition': '规则', 'depth': '规则'}
+                   'terrain': '地形', 'edition': '规则', 'depth': '规则',
+                   'keyword': '升星词条', 'mark': '词条层数', 'reaction': '反应', 'axis': '流派'}
 
 
 def _ledger_name(source, key):
+    if source in ('keyword', 'mark', 'reaction', 'axis'):
+        import arena_v3
+        return arena_v3.ledger_name(source, key)
     if source == 'augment':
         return arena_mod.ALL_AUGMENTS.get(key, {}).get('name', key)
     if source == 'bond':
@@ -1529,7 +1533,7 @@ class Session:
             note = arena_session.finish_draft(self)
             if note:
                 self._say('选秀自动选择：' + note)
-            arena_session.auto_mods(self.player)
+            arena_session.auto_mods(self.player, seed=self.seed)
         self.refresh_tactics()
         r = self.round_no
         self.observe(fielded=[o.piece.species_id for o in self.player.board])
@@ -2322,7 +2326,7 @@ def _piece_view(piece, item=None, ruleset=tactics_mod.BASE_RULESET):
                                if techniques_mod.compatible_species(piece.species_id, t['id'], ruleset=ruleset)],
                     item_effect=_item_effect(item, 'budget_v1') if item else None,
                     stat_scope='deployment_base',
-                    stats=_deployment_stats(piece, tactics_mod.is_depth(ruleset)),
+                    stats=_deployment_stats(piece, tactics_mod.is_depth(ruleset), ruleset),
                     family=families_mod.route_view(piece))
     return view
 
@@ -2337,14 +2341,14 @@ def _owned_view(owned, ruleset=tactics_mod.BASE_RULESET):
 _DEPLOYMENT_STATS = {}
 
 
-def _deployment_stats(piece, depth=False):
+def _deployment_stats(piece, depth=False, ruleset=None):
     """Base deployment values, with star/role but without gear, bonds or augments.
 
     Reuse Unit and the simulator's deterministic arena modifier. No Battle is
     constructed, run, or randomized for a read-only panel.
     """
     key = (piece.species_id, piece.tier, piece.star, getattr(piece, 'family_id', None),
-           getattr(piece, 'arena_trait_key', None), depth)
+           getattr(piece, 'arena_trait_key', None), depth, ruleset if depth else None)
     if key not in _DEPLOYMENT_STATS:
         from combat import Unit
         import stat_budget
@@ -2354,6 +2358,7 @@ def _deployment_stats(piece, depth=False):
         context.arena_growth = [{}, {}]
         context.arena_research = [{}, {}]
         context.depth = depth
+        context.ruleset = ruleset if ruleset is not None else 'arena_v2'
         Battle._apply_arena_stats(context)
         _DEPLOYMENT_STATS[key] = {'max_hp': unit.max_hp, 'atk': unit.attack,
                                  'sp_atk': unit.sp_attack, 'defense': unit.defense,
@@ -3563,7 +3568,7 @@ def act_choose_mod(sess, loc, mod):
         raise DemoError('当前规则没有技能强化')
     owned, _where, _key = sess.locate(loc)
     try:
-        return arena_session.choose_mod(owned, mod)
+        return arena_session.choose_mod(owned, mod, sess.player, sess.ruleset, sess.seed)
     except ValueError as exc:
         raise DemoError(str(exc)) from exc
 
@@ -3837,8 +3842,9 @@ def _new_session(seed: int, params=None) -> Session:
     params = params or {}
     tactical = params.get('mode') == 'tactics'
     arena = params.get('mode') == 'arena'
-    arena_ruleset = (tactics_mod.ARENA_RULESET if params.get('edition') == 'v1'
-                     else tactics_mod.ARENA_DEPTH_RULESET)
+    # New arena runs default to arena_v3; edition=v1 / v2 still opens the frozen editions.
+    arena_ruleset = {'v1': tactics_mod.ARENA_RULESET, 'v2': tactics_mod.ARENA_DEPTH_RULESET}.get(
+        params.get('edition'), tactics_mod.ARENA_KEYWORD_RULESET)
     sess = Session(seed, arena_ruleset if arena else tactics_mod.CURRENT_TACTICS_RULESET if tactical else tactics_mod.BASE_RULESET,
                    arena_pool=families_mod.VERSION if arena else families_mod.LEGACY_VERSION)
     if arena:

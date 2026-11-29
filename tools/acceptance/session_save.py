@@ -124,6 +124,8 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     '21e05a7b845ee045ba2990d1a1a06fa3e45e5731c04bc07be927a353a3b24bc6',  # b3ff56c save perf
     '69b917b1fc838da3fe2a51a3ac5d0ac2e70bc38a2acedcfb827b6d17cf2b49b3',  # b2dd5a4 item synergy (awakened counter)
     '3068888c45bee15b00b8becd51f5d303102fbf17f4111f4a7ff297758321a515',  # 6996e7b..d658f73 stage weather (climate_swap counter)
+    '7406992680e1c01b4cb9f21b3a643ac42b2a9c0f1317a02857d513ef0748b903',  # c720f4b..2697bc4 item tree / design pages
+    'aaf89a85fb9dedfad079cf08f8635d4e57fd3cd014214865f730e372b22065f6',  # c75929a keyword layer (not wired)
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})
@@ -533,9 +535,8 @@ class SessionCodec:
                 import arena_session
                 mods = sequence(extras['mods'], 2, 'skill mods')
                 result.skill_mods = []
-                for mod in mods:
-                    options = [row['id'] for row in arena_session.pending_mod_options(result)]
-                    if mod not in options:
+                for position, mod in enumerate(mods):
+                    if not arena_session.valid_mod(result, mod, ruleset, position):
                         raise ValueError('技能强化与星级或定位不符')
                     result.skill_mods.append(mod)
                 if type(extras['core']) is not bool:
