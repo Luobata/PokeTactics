@@ -74,6 +74,8 @@ async function playRoundsUntilStarUp(limit = 12) {
   assert.equal(state.keywords?.axes?.length, 6, 'six keyword axes in the state');
   assert.equal(state.keywords?.reactions?.length, 10, 'ten reactions in the state');
   assert.ok(state.shop.filter(Boolean).every((p) => (p.keywords || []).length >= 2), 'shop cards carry main/sub keywords');
+  assert.ok(state.shop.filter(Boolean).every((p) => (p.keywords || []).some((k) => k.role === 'sig') && p.build_card?.signature),
+    'shop cards carry their signature and build card');
   await playRoundsUntilStarUp();
   // Field what the population allows so the 流派 panel has real counts.
   for (let col = 0; col < 6; col++) {
@@ -138,6 +140,8 @@ async function playRoundsUntilStarUp(limit = 12) {
     // The unit detail shows its keywords, including the new pick.
     await page.locator(`[data-loc="${loc}"]`).first().tap();
     await page.waitForSelector('#unit-detail .kw-unit .kw-pick', {state: 'attached', timeout: 6000});
+    assert.ok(await page.locator('#unit-detail .kw-unit .kw-sigcard').count() >= 1, 'unit detail shows the signature');
+    assert.ok(await page.locator('#unit-detail .kw-build .kw-partner').count() >= 1, 'build card lists partners');
     if (shots) {
       await page.waitForTimeout(400);
       await page.screenshot({path: `${shots}/detail.png`});

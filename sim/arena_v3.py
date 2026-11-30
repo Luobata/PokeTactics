@@ -79,6 +79,20 @@ def unit_init(unit):
     unit.kw_guard_heals = 0
     unit.kw_terrain = None
     unit.kw_offense_haste = False
+    unit.kw_sig = None
+    unit.kw_sig_key = None
+    unit.kw_sig_uses = 0
+    unit.kw_sig_cd = {}
+    unit.kw_sig_next = 0.
+    unit.kw_sig_low = False
+    unit.kw_sig_seen_low = set()
+    unit.kw_sig_scale_used = False
+    unit.kw_reflect = None
+    unit.kw_beacon = None
+    unit.kw_echo_next = 0.
+    unit.kw_ramp_target = None
+    unit.kw_ramp_stacks = 0
+    unit.kw_kill_stacks = 0
 
 
 def _rare(piece):
@@ -149,6 +163,24 @@ def prepare(battle):
                              ('native_heal', _on_heal), ('native_energy', _on_energy),
                              ('knockback', _on_knockback), ('debuff', _on_debuff),
                              ('death', _on_death)):
+        battle.fx.subscribe(trigger, handler)
+    import arena_signatures
+    battle.kw_hunt = {0: None, 1: None}
+    for unit in battle.units:
+        final = _final_of(unit.piece)
+        spec = arena_signatures.signature(final) if final is not None else None
+        if spec is None or getattr(unit.piece, 'kw_sig_off', False):
+            continue
+        unit.kw_sig, unit.kw_sig_key = spec, f'sig:{final}'
+        unit.kw_impls[unit.kw_sig_key] = spec['name']
+        unit.kw_sig_next = spec['n'] or 0.
+        if spec['on'] in ('passive', 'guardian'):
+            battle.fx.ledger.add(unit.team, 'keyword', unit.kw_sig_key, passive=1)
+    for trigger, handler in (('battle_start', _sig_start), ('native_cast', _sig_cast),
+                             ('native_primary', _sig_primary), ('native_heal', _sig_heal),
+                             ('native_energy', _sig_energy), ('basic_settled', _sig_basic),
+                             ('direct_hit', _sig_direct_hit), ('death', _sig_death),
+                             ('knockback', _sig_knock), ('tick', _sig_tick)):
         battle.fx.subscribe(trigger, handler)
 
 
@@ -551,7 +583,9 @@ def _on_death(battle, unit, killer, t, **_):
 
 
 def prevent_death(battle, unit, t):
-    """不屈: the first lethal hit leaves 1 HP (once per battle)."""
+    """守护挺身 (signature) then 不屈: the first lethal hit leaves the unit alive."""
+    if _sig_guardian(battle, unit, t):
+        return True
     if has(unit, 'last_stand.link') and not unit.kw_survive_used:
         unit.kw_survive_used = True
         unit.hp = max(1, int(unit.max_hp * .15))
@@ -648,6 +682,11 @@ def _attacker_side(battle, source, target, actual_hp, t, move, basic):
         if has(source, impl) and target.alive and _ready(source, (impl, tid), t, source.kw_link_cd.get(key, 2.)):
             if add_marks(battle, source, target, key, 1, t):
                 _book(battle, source, target, impl, t, 'debuff', 1)
+    beacon = target.kw_beacon
+    if beacon and beacon[0] == source.team and beacon[1] > t + EPS and target.alive \
+            and _ready(source, ('beacon', tid), t, 1.):
+        if add_marks(battle, source, target, 'shock', 1, t):
+            battle.fx.ledger.add(source.team, 'keyword', beacon[2], triggers=1)
     if has(source, 'sig_adversity_fire') and source.hp <= source.max_hp * .5 and target.alive:
         if add_marks(battle, source, target, 'burn', 1, t):
             _book(battle, source, target, 'sig_adversity_fire', t, 'debuff', 1)
@@ -725,6 +764,12 @@ def _defender_side(battle, source, target, actual_hp, t, move):
         reflect += .20
     if target.kw_terrain == 'brambles':
         reflect += .10
+    if target.kw_reflect and target.kw_reflect[1] > t + EPS and actual_hp > 0 and source.alive:
+        frac, _, owner_idx = target.kw_reflect
+        owner = battle.units[owner_idx]
+        dealt = _indirect(battle, owner, source, actual_hp * frac, t)
+        if dealt:
+            battle.fx.ledger.add(owner.team, 'keyword', owner.kw_sig_key, damage=dealt)
     if reflect and actual_hp > 0 and source.alive:
         dealt = _indirect(battle, target, source, actual_hp * reflect, t)
         if dealt:
@@ -816,6 +861,13 @@ def _on_primary(battle, unit, target, t, cast_index, lost_hp, move, **_):
         _root(battle, unit, target, 1., t)
         _book(battle, unit, target, 'control.link', t, 'debuff', 1)
     # 回响 / 倍增器
+    if unit.kw_echo_next and target.alive:
+        ratio, unit.kw_echo_next = unit.kw_echo_next, 0.
+        dealt = _echo(battle, unit, target, lost_hp * ratio, t, None)
+        giver = next((u for u in battle.units if u.team == unit.team and getattr(u, 'kw_sig', None)
+                      and u.kw_sig['on'] == 'energy'), None)
+        if dealt and giver is not None:
+            _book(battle, giver, target, giver.kw_sig_key, t, 'damage', dealt)
     if has(unit, 'echo.link') or (unit.kw_resonance and target.alive):
         ratio = (.30 if has(unit, 'echo.link') else 0.) + (.30 if unit.kw_resonance else 0.)
         if unit.kw_resonance:
@@ -1052,8 +1104,10 @@ def damage_factors(battle, attacker, target, move, t):
     marks = target.kw_marks
     if attacker.kw_marks['burn'] >= 3:
         rows.append((target.team, 'mark', 'burn_weaken', 1. - BURN_WEAKEN))
-    if attacker.kw_daunt_until > t + EPS:
+    pierce = _sig_on(attacker, 'passive') and attacker.kw_sig['fx'][0][0] == 'pierce'
+    if attacker.kw_daunt_until > t + EPS and not pierce:
         rows.append((target.team, 'keyword', 'daunt', 1. - attacker.kw_daunt))
+    rows.extend(_sig_factors(battle, attacker, target, move, t))
     if has(attacker, 'burn.payoff') and marks['burn']:
         rows.append((team, 'keyword', 'burn.payoff', 1. + min(.24, .04 * marks['burn'])))
     if has(attacker, 'toxin.payoff') and marks['toxin']:
@@ -1125,6 +1179,10 @@ def haste(unit, t):
         mult *= 1.20
     if getattr(unit, 'kw_offense_haste', False):
         mult *= 1.10
+    if unit.kw_ramp_stacks:
+        mult *= 1. + .05 * unit.kw_ramp_stacks
+    if unit.kw_kill_stacks:
+        mult *= 1. + .10 * unit.kw_kill_stacks
     return mult
 
 
@@ -1137,6 +1195,10 @@ def ledger_name(source, key):
     if source == 'axis':
         axis, _, level = key[len('axis_'):].rpartition('_')
         return f"{kw.AXES.get(axis, {}).get('name', axis)}·{level}"
+    if source == 'keyword' and key.startswith('sig:'):
+        import arena_signatures
+        spec = arena_signatures.signature(int(key[4:]))
+        return f"专属·{spec['name']}" if spec else key
     if source == 'keyword':
         if key in ('daunt',):
             return '威压'
@@ -1149,3 +1211,441 @@ def ledger_name(source, key):
                     if row['impl'] == key:
                         return row['name']
     return key
+
+
+# ===================================================================== signatures (docs/80)
+# One exclusive mechanic per route (sim/arena_signatures.py).  The handlers below
+# resolve the declarative specs: trigger -> conditions -> effects on selectors.
+def _sig_on(unit, trigger):
+    spec = getattr(unit, 'kw_sig', None)
+    return spec is not None and spec['on'] == trigger
+
+
+def _sig_owners(battle, trigger):
+    return [u for u in battle.units if u.alive and getattr(u, 'kw_sig', None) and u.kw_sig['on'] == trigger]
+
+
+def _sig_ready(unit, t, key=None):
+    spec = unit.kw_sig
+    if spec['limit'] is not None and unit.kw_sig_uses >= spec['limit']:
+        return False
+    slot = key if spec['cd_target'] else None
+    return unit.kw_sig_cd.get(slot, -1.) <= t + EPS
+
+
+def _sig_spend(unit, t, key=None):
+    spec = unit.kw_sig
+    unit.kw_sig_uses += 1
+    unit.kw_sig_cd[key if spec['cd_target'] else None] = t + spec['cd']
+
+
+def _sig_cond(battle, owner, ctx, t):
+    target = ctx.get('target') or ctx.get('patient')
+    for cond in owner.kw_sig['cond']:
+        kind = cond[0]
+        if kind == 'basic':
+            if not ctx.get('basic'):
+                return False
+            continue
+        if kind == 'adjacent':
+            attacker = ctx.get('attacker')
+            if attacker is None or _dist(owner, attacker) != 1:
+                return False
+            continue
+        if target is None or not target.alive:
+            return False
+        if kind == 'blocked' and battle._knock_cell(target, owner.pos) is not None:
+            return False
+        if kind == 'blocked_or_controlled' and battle._knock_cell(target, owner.pos) is not None \
+                and not controlled(target, t):
+            return False
+        if kind == 'marks' and target.kw_marks[cond[1]] < cond[2]:
+            return False
+        if kind == 'controlled' and not controlled(target, t):
+            return False
+        if kind == 'exposed' and not vulnerable(target, t):
+            return False
+        if kind == 'para' and getattr(getattr(target, '_st', None), 'debuff', None) != 'para':
+            return False
+        if kind == 'shocked' and target.kw_marks['shock'] <= 0 \
+                and getattr(getattr(target, '_st', None), 'debuff', None) != 'para':
+            return False
+        if kind == 'energy_le' and target.energy > cond[1]:
+            return False
+        if kind == 'hp_le' and target.hp > target.max_hp * cond[1]:
+            return False
+        if kind == 'full' and target.hp < target.max_hp:
+            return False
+    return True
+
+
+def _pick(battle, owner, who, ctx, t):
+    enemies = _enemies(battle, owner)
+    target = ctx.get('target')
+    if who in ('target', 'attacker', 'patient', 'recipient'):
+        unit = ctx.get(who)
+        return [unit] if unit is not None and unit.alive else []
+    if who == 'self':
+        return [owner] if owner.alive else []
+    if who in ('adj', 'adj1'):
+        if target is None:
+            return []
+        rows = [e for e in enemies if e is not target and _dist(e, target) == 1]
+        rows.sort(key=lambda e: e.local_idx)
+        return rows[:1] if who == 'adj1' else rows
+    if who in ('near1', 'near2', 'near3'):
+        radius = int(who[-1])
+        return sorted((e for e in enemies if _dist(e, owner) <= radius), key=lambda e: (_dist(e, owner), e.local_idx))
+    if who == 'all':
+        return enemies
+    if who in ('nearest', 'nearest3'):
+        rows = sorted(enemies, key=lambda e: (_dist(e, owner), e.local_idx))
+        if who == 'nearest3':
+            rows = [e for e in rows if _dist(e, owner) <= 3]
+        return rows[:1]
+    if who == 'other2':
+        anchor = target or owner
+        rows = sorted((e for e in enemies if e is not target and _dist(e, anchor) <= 2),
+                      key=lambda e: (_dist(e, anchor), e.local_idx))
+        return rows[:1]
+    if who in ('enemy_energy', 'enemy_energy_all'):
+        pool = enemies if who.endswith('_all') else [e for e in enemies if _dist(e, owner) <= 3]
+        return [max(pool, key=lambda e: (e.energy, -e.local_idx))] if pool else []
+    if who == 'enemy_weak':
+        pool = [e for e in enemies if _dist(e, owner) <= 3]
+        return [min(pool, key=lambda e: (e.hp / e.max_hp, e.local_idx))] if pool else []
+    if who == 'front':
+        return [e for e in [_enemy_front(battle, owner)] if e is not None]
+    if who == 'taunted':
+        return [e for e in enemies if getattr(e, 'taunt_source_idx', None) == owner.idx
+                and getattr(e, 'taunt_until', 0.) > t + EPS]
+    mates = [m for m in battle.units if m.alive and m.team == owner.team]
+    if who == 'ally_low':
+        pool = [m for m in mates if _dist(m, owner) <= 2]
+        return [min(pool, key=lambda m: (m.hp / m.max_hp, m.local_idx))] if pool else []
+    if who == 'ally_atk':
+        pool = [m for m in mates if m is not owner and _dist(m, owner) <= 2]
+        return [max(pool, key=lambda m: (m.arena_role == 'attack', max(m.attack, m.sp_attack), -m.local_idx))] \
+            if pool else []
+    if who == 'allies2':
+        return [m for m in mates if _dist(m, owner) <= 2]
+    if who == 'team':
+        return mates
+    raise KeyError(who)
+
+
+def _sig_fire(battle, owner, ctx, t, key=None):
+    """Apply the owner's signature once; returns True when anything happened."""
+    spec = owner.kw_sig
+    if not _sig_ready(owner, t, key) or not _sig_cond(battle, owner, ctx, t):
+        return False
+    cache, totals, anchor = {}, {'damage': 0, 'heal': 0, 'shield': 0, 'energy': 0}, None
+    acted = False
+
+    def pick(who):
+        if who not in cache:
+            cache[who] = _pick(battle, owner, who, ctx, t)
+        return cache[who]
+
+    for fx in spec['fx']:
+        kind, who = fx[0], fx[-1]
+        if kind in ('multiscale', 'reap', 'pierce', 'guard_ally'):
+            continue
+        if kind == 'kill_stack':
+            if owner.kw_kill_stacks < fx[1]:
+                owner.kw_kill_stacks += 1
+                acted = True
+            continue
+        if kind == 'hunt':
+            victims = pick(who)
+            if victims:
+                battle.kw_hunt[owner.team] = (victims[0].idx, fx[1])
+                anchor, acted = victims[0], True
+            continue
+        if kind == 'ramp':
+            target = ctx.get('target')
+            if target is not None:
+                same = owner.kw_ramp_target == target.idx
+                owner.kw_ramp_target = target.idx
+                cap = int(round(fx[2] / fx[1]))
+                owner.kw_ramp_stacks = min(cap, owner.kw_ramp_stacks + 1) if same else 1
+                acted = True
+            continue
+        for victim in list(pick(who)):
+            if not victim.alive:
+                continue
+            anchor = anchor or victim
+            acted = _sig_apply(battle, owner, victim, fx, ctx, t, totals) or acted
+    if not acted:
+        return False
+    _sig_spend(owner, t, key)
+    kind = next((k for k in ('damage', 'heal', 'shield', 'energy') if totals[k]), 'buff')
+    _book(battle, owner, anchor or owner, owner.kw_sig_key, t, kind, totals.get(kind, 0))
+    return True
+
+
+def _sig_apply(battle, owner, victim, fx, ctx, t, totals):
+    import status
+    kind = fx[0]
+    if kind == 'marks':
+        return bool(add_marks(battle, owner, victim, fx[1], fx[2], t))
+    if kind == 'expose':
+        _vulnerate(battle, owner, victim, fx[1], fx[2], t)
+        return True
+    if kind == 'daunt':
+        _daunt(battle, owner, victim, fx[1], fx[2], t)
+        return True
+    if kind == 'root':
+        _root(battle, owner, victim, fx[1], t)
+        return True
+    if kind == 'root_extend':
+        if getattr(victim, 'root_until', 0.) > t + EPS:
+            victim.root_until += fx[1]
+            return True
+        return False
+    if kind == 'stun':
+        return _stun(battle, victim, fx[1], t)
+    if kind == 'status':
+        return status.apply_debuff(battle, victim, fx[1], t, source=owner)
+    if kind in ('dmg', 'dmg_if_controlled'):
+        if kind == 'dmg_if_controlled' and not controlled(victim, t):
+            return False
+        base = {'lost': ctx.get('lost', 0), 'atk': max(owner.attack, owner.sp_attack),
+                'tmax': victim.max_hp, 'smax': owner.max_hp}[fx[1]]
+        dealt = _indirect(battle, owner, victim, base * fx[2], t)
+        totals['damage'] += dealt or 0
+        return bool(dealt)
+    if kind == 'detonate':
+        stacks = victim.kw_marks[fx[1]]
+        if stacks <= 0:
+            return False
+        victim.kw_marks[fx[1]] = 0
+        dealt = _indirect(battle, owner, victim, victim.max_hp * fx[2] * stacks, t)
+        totals['damage'] += dealt or 0
+        return True
+    if kind == 'ignite':
+        stacks = victim.kw_marks['burn']
+        if stacks <= 0:
+            return False
+        victim.kw_marks['burn'] = 0
+        dealt = _indirect(battle, owner, victim, victim.max_hp * BURN_DOT * stacks * 3, t)
+        totals['damage'] += dealt or 0
+        return True
+    if kind == 'spread':
+        return bool(add_marks(battle, owner, victim, fx[1], 1, t))
+    if kind == 'shield':
+        amount = int(victim.max_hp * fx[1])
+        if _shield(battle, owner, victim, amount, t, 'kw_sig'):
+            totals['shield'] += amount
+            return True
+        return False
+    if kind == 'heal':
+        healed = _heal(battle, owner, victim, victim.max_hp * fx[1], t)
+        totals['heal'] += healed or 0
+        return bool(healed)
+    if kind == 'energy':
+        gained = _energy(victim, fx[1])
+        if gained:
+            battle._emit_state(victim, t)
+        totals['energy'] += gained
+        return bool(gained)
+    if kind == 'drain':
+        taken = min(victim.energy, fx[1])
+        if taken <= 0:
+            return False
+        victim.energy -= taken
+        totals['energy'] += _energy(owner, taken // 2)
+        battle._emit_state(victim, t)
+        return True
+    if kind == 'push':
+        from arena_fields import move_unit
+        destination = battle._knock_cell(victim, owner.pos)
+        if destination is None:
+            return False
+        origin = victim.pos
+        move_unit(battle, victim, destination, t, source=owner, reason='knockback')
+        battle.fx.emit('knockback', source=owner, target=victim, origin=origin, t=t,
+                       cast_index=None, action_index=len(battle.events) - 1)
+        return True
+    if kind == 'pull':
+        from arena_fields import move_unit
+        if _dist(victim, owner) <= 1:
+            return True
+        cell = _d()._free_cell_adjacent(battle, owner.pos, owner.team)
+        if cell is None:
+            return False
+        move_unit(battle, victim, cell, t, source=owner, reason='pull')
+        return True
+    if kind == 'leap':
+        d = _d()
+        if _dist(victim, owner) <= 1 or d._leap(battle, owner, d._free_cell_adjacent(battle, victim.pos, victim.team),
+                                                t, 'kw_sig'):
+            owner.target_idx = victim.idx
+            return True
+        return False
+    if kind == 'haste':
+        active = getattr(victim, 'haste_until', 0.) > t + EPS
+        victim.haste_fraction = max(victim.haste_fraction, fx[1]) if active else fx[1]
+        victim.haste_until = max(getattr(victim, 'haste_until', 0.), t + fx[2])
+        return True
+    if kind == 'taunt':
+        victim.taunt_source_idx, victim.taunt_until = owner.idx, t + fx[1]
+        victim.target_idx = owner.idx
+        return True
+    if kind == 'spikes':
+        import arena_fields
+        return bool(arena_fields.place_rocks(battle, owner, victim, t))
+    if kind == 'cleanse':
+        return status.cleanse(battle, victim, t)
+    if kind == 'dr':
+        victim.temp_dr = max(victim.temp_dr if victim.temp_dr_until >= t else 0., fx[1])
+        victim.temp_dr_until = max(victim.temp_dr_until, t + fx[2])
+        return True
+    if kind == 'ctrl_immune':
+        st = getattr(victim, '_st', None)
+        if st is not None:
+            st.ctrl_until = max(st.ctrl_until, t + fx[1])
+        return True
+    if kind == 'next_bonus':
+        victim.kw_next_cast_bonus = max(victim.kw_next_cast_bonus, fx[1])
+        return True
+    if kind == 'echo':
+        dealt = _echo(battle, owner, victim, ctx.get('lost', 0) * fx[1], t, None)
+        totals['damage'] += dealt or 0
+        return bool(dealt)
+    if kind == 'echo_next':
+        victim.kw_echo_next = max(victim.kw_echo_next, fx[1])
+        return True
+    if kind == 'beacon':
+        victim.kw_beacon = (owner.team, t + fx[1], owner.kw_sig_key)
+        return True
+    if kind == 'reflect':
+        victim.kw_reflect = (fx[1], t + fx[2], owner.idx)
+        return True
+    if kind == 'multihit':
+        _, ratio, hits, mark = fx[:4]
+        done = False
+        for _ in range(hits):
+            if not victim.alive:
+                break
+            dealt = _indirect(battle, owner, victim, ctx.get('lost', 0) * ratio, t)
+            totals['damage'] += dealt or 0
+            done = add_marks(battle, owner, victim, mark, 1, t) or dealt or done
+        return bool(done)
+    if kind == 'execute':
+        remaining = victim.hp
+        _indirect(battle, owner, victim, victim.hp + max(victim.shield, 0) + 1, t)
+        totals['damage'] += remaining
+        return True
+    raise KeyError(kind)
+
+
+def _sig_start(battle, t, **_):
+    for owner in _sig_owners(battle, 'start'):
+        _sig_fire(battle, owner, {}, t)
+
+
+def _sig_cast(battle, unit, t, cast_index, **_):
+    if _sig_on(unit, 'cast') and unit.alive:
+        _sig_fire(battle, unit, {}, t)
+
+
+def _sig_primary(battle, unit, target, t, cast_index, lost_hp, move, **_):
+    if _sig_on(unit, 'cast_hit') and unit.alive and target is not None and lost_hp > 0:
+        _sig_fire(battle, unit, {'target': target, 'lost': lost_hp}, t)
+
+
+def _sig_heal(battle, unit, patient, actual, t, cast_index, **_):
+    if _sig_on(unit, 'heal') and unit.alive and actual > 0 and patient.alive:
+        _sig_fire(battle, unit, {'patient': patient, 'target': patient}, t, key=patient.idx)
+
+
+def _sig_energy(battle, unit, recipient, gained, t, cast_index, **_):
+    if _sig_on(unit, 'energy') and unit.alive and gained > 0 and recipient is not unit:
+        _sig_fire(battle, unit, {'recipient': recipient}, t)
+
+
+def _sig_basic(battle, unit, target, t, action_index, actual_hp, **_):
+    if not _sig_on(unit, 'basic') or not unit.alive or actual_hp <= 0 or not target.alive:
+        return
+    if _count(unit, 'sig_basic', int(unit.kw_sig['n'])):
+        _sig_fire(battle, unit, {'target': target, 'lost': actual_hp, 'basic': True}, t)
+
+
+def _sig_direct_hit(battle, source, target, actual_hp, t, action_index, move, basic, **_):
+    if source is None or source.team == target.team or actual_hp <= 0:
+        return
+    if _sig_on(source, 'hit') and source.alive:
+        _sig_fire(battle, source, {'target': target, 'lost': actual_hp, 'basic': basic}, t, key=target.idx)
+    if not target.alive or not getattr(target, 'kw_on', False):
+        return
+    if _sig_on(target, 'hurt'):
+        _sig_fire(battle, target, {'attacker': source, 'target': source}, t, key=source.idx)
+    if _sig_on(target, 'low') and not target.kw_sig_low and target.hp <= target.max_hp * target.kw_sig['thr']:
+        target.kw_sig_low = True
+        _sig_fire(battle, target, {'attacker': source}, t)
+    if target.hp <= target.max_hp * .3:
+        for owner in _sig_owners(battle, 'ally_low'):
+            if (owner.team == target.team and _dist(owner, target) <= 2
+                    and target.idx not in owner.kw_sig_seen_low
+                    and target.hp <= target.max_hp * owner.kw_sig['thr']):
+                owner.kw_sig_seen_low.add(target.idx)
+                _sig_fire(battle, owner, {'patient': target, 'target': target}, t)
+
+
+def _sig_death(battle, unit, killer, t, **_):
+    hunt = battle.kw_hunt.get(1 - unit.team) if hasattr(battle, 'kw_hunt') else None
+    if hunt and hunt[0] == unit.idx:
+        battle.kw_hunt[1 - unit.team] = None
+    if killer is not None and killer.team != unit.team and _sig_on(killer, 'kill') and killer.alive:
+        _sig_fire(battle, killer, {'target': unit}, t)
+
+
+def _sig_knock(battle, source, target, origin, t, cast_index, action_index, **_):
+    if source is not None and _sig_on(source, 'knock') and source.alive:
+        _sig_fire(battle, source, {'target': target}, t)
+
+
+def _sig_tick(battle, t, **_):
+    for owner in _sig_owners(battle, 'tick'):
+        if t + EPS >= owner.kw_sig_next and t > 0:
+            owner.kw_sig_next = t + owner.kw_sig['n']
+            _sig_fire(battle, owner, {}, t)
+
+
+def _sig_guardian(battle, unit, t):
+    for owner in _sig_owners(battle, 'guardian'):
+        if owner is unit or owner.team != unit.team or _dist(owner, unit) > 2 or not _sig_ready(owner, t):
+            continue
+        frac = owner.kw_sig['fx'][0][1]
+        unit.hp = 1
+        _shield(battle, owner, unit, unit.max_hp * frac, t, 'kw_sig')
+        owner.hp = max(1, owner.hp - int(owner.max_hp * frac))
+        battle._emit_state(owner, t)
+        battle._emit_state(unit, t)
+        _sig_spend(owner, t)
+        _book(battle, owner, unit, owner.kw_sig_key, t, 'shield', int(unit.max_hp * frac))
+        return True
+    return False
+
+
+def _sig_factors(battle, attacker, target, move, t):
+    rows = []
+    hunt = getattr(battle, 'kw_hunt', {}).get(attacker.team)
+    if hunt and hunt[0] == target.idx:
+        owner = next((u for u in battle.units if u.team == attacker.team and _sig_on(u, 'start')
+                      and u.kw_sig['fx'][0][0] == 'hunt'), None)
+        rows.append((attacker.team, 'keyword', owner.kw_sig_key if owner else 'sig:hunt', 1. + hunt[1]))
+    spec = getattr(attacker, 'kw_sig', None)
+    if spec is not None and spec['on'] == 'passive' and move is not None:
+        fx = spec['fx'][0]
+        if fx[0] == 'reap' and target.hp < target.max_hp * .5:
+            rows.append((attacker.team, 'keyword', attacker.kw_sig_key, 1. + fx[1]))
+        if fx[0] == 'pierce':
+            rows.append((attacker.team, 'keyword', attacker.kw_sig_key, 1. + fx[1]))
+    spec = getattr(target, 'kw_sig', None)
+    if (spec is not None and spec['on'] == 'passive' and spec['fx'][0][0] == 'multiscale'
+            and not target.kw_sig_scale_used and target.hp >= target.max_hp):
+        target.kw_sig_scale_used = True
+        rows.append((target.team, 'keyword', target.kw_sig_key, .5))
+    return rows

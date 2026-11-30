@@ -1,0 +1,2518 @@
+{
+ "106": {
+  "items": [
+   {
+    "gain": 0.06,
+    "item": "toxic_orb",
+    "n": 338
+   },
+   {
+    "gain": 0.057,
+    "item": "taunt_bell",
+    "n": 293
+   },
+   {
+    "gain": 0.057,
+    "item": "tide_shell",
+    "n": 333
+   }
+  ],
+  "partners": [
+   {
+    "final": 212,
+    "n": 1533,
+    "synergy": 0.033
+   },
+   {
+    "final": 373,
+    "n": 1571,
+    "synergy": 0.027
+   },
+   {
+    "final": 248,
+    "n": 1519,
+    "synergy": 0.023
+   }
+  ],
+  "win": 0.366
+ },
+ "108": {
+  "items": [
+   {
+    "gain": 0.064,
+    "item": "revival_seed",
+    "n": 633
+   },
+   {
+    "gain": 0.045,
+    "item": "contagion_orb",
+    "n": 587
+   },
+   {
+    "gain": 0.042,
+    "item": "storm_chime",
+    "n": 631
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 614,
+    "synergy": 0.035
+   },
+   {
+    "final": 128,
+    "n": 2943,
+    "synergy": 0.03
+   },
+   {
+    "final": 248,
+    "n": 3105,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.405
+ },
+ "114": {
+  "items": [
+   {
+    "gain": 0.056,
+    "item": "flame_orb",
+    "n": 660
+   },
+   {
+    "gain": 0.047,
+    "item": "blast_core",
+    "n": 659
+   },
+   {
+    "gain": 0.042,
+    "item": "impact_gauntlet",
+    "n": 596
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 563,
+    "synergy": 0.031
+   },
+   {
+    "final": 65,
+    "n": 2996,
+    "synergy": 0.029
+   },
+   {
+    "final": 125,
+    "n": 3111,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.416
+ },
+ "12": {
+  "items": [
+   {
+    "gain": 0.091,
+    "item": "flame_orb",
+    "n": 648
+   },
+   {
+    "gain": 0.075,
+    "item": "metronome",
+    "n": 632
+   },
+   {
+    "gain": 0.072,
+    "item": "boomerang",
+    "n": 617
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 628,
+    "synergy": 0.039
+   },
+   {
+    "final": 376,
+    "n": 3115,
+    "synergy": 0.023
+   },
+   {
+    "final": 80,
+    "n": 3061,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.4
+ },
+ "121": {
+  "items": [
+   {
+    "gain": 0.137,
+    "item": "metronome",
+    "n": 686
+   },
+   {
+    "gain": 0.067,
+    "item": "flame_orb",
+    "n": 641
+   },
+   {
+    "gain": 0.054,
+    "item": "boomerang",
+    "n": 592
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3079,
+    "synergy": 0.053
+   },
+   {
+    "final": 248,
+    "n": 3076,
+    "synergy": 0.026
+   },
+   {
+    "final": 157,
+    "n": 3152,
+    "synergy": 0.023
+   }
+  ],
+  "win": 0.463
+ },
+ "122": {
+  "items": [
+   {
+    "gain": 0.088,
+    "item": "boomerang",
+    "n": 644
+   },
+   {
+    "gain": 0.06,
+    "item": "blast_core",
+    "n": 606
+   },
+   {
+    "gain": 0.059,
+    "item": "contagion_orb",
+    "n": 557
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3021,
+    "synergy": 0.035
+   },
+   {
+    "final": 157,
+    "n": 3059,
+    "synergy": 0.022
+   },
+   {
+    "final": 227,
+    "n": 3140,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.439
+ },
+ "124": {
+  "items": [
+   {
+    "gain": 0.121,
+    "item": "metronome",
+    "n": 642
+   },
+   {
+    "gain": 0.097,
+    "item": "boomerang",
+    "n": 668
+   },
+   {
+    "gain": 0.069,
+    "item": "sash",
+    "n": 679
+   }
+  ],
+  "partners": [
+   {
+    "final": 376,
+    "n": 3039,
+    "synergy": 0.027
+   },
+   {
+    "final": 160,
+    "n": 3053,
+    "synergy": 0.025
+   },
+   {
+    "final": 195,
+    "n": 3052,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.558
+ },
+ "125": {
+  "items": [
+   {
+    "gain": 0.061,
+    "item": "red_card",
+    "n": 683
+   },
+   {
+    "gain": 0.061,
+    "item": "metronome",
+    "n": 653
+   },
+   {
+    "gain": 0.06,
+    "item": "quick_claw",
+    "n": 636
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 609,
+    "synergy": 0.036
+   },
+   {
+    "final": 26,
+    "n": 3233,
+    "synergy": 0.029
+   },
+   {
+    "final": 134,
+    "n": 594,
+    "synergy": 0.029
+   }
+  ],
+  "win": 0.553
+ },
+ "127": {
+  "items": [
+   {
+    "gain": 0.08,
+    "item": "drain_fang",
+    "n": 654
+   },
+   {
+    "gain": 0.068,
+    "item": "taunt_bell",
+    "n": 653
+   },
+   {
+    "gain": 0.065,
+    "item": "blast_core",
+    "n": 676
+   }
+  ],
+  "partners": [
+   {
+    "final": 160,
+    "n": 3091,
+    "synergy": 0.02
+   },
+   {
+    "final": 12,
+    "n": 3058,
+    "synergy": 0.019
+   },
+   {
+    "final": 248,
+    "n": 3060,
+    "synergy": 0.019
+   }
+  ],
+  "win": 0.454
+ },
+ "128": {
+  "items": [
+   {
+    "gain": 0.096,
+    "item": "taunt_bell",
+    "n": 642
+   },
+   {
+    "gain": 0.067,
+    "item": "metronome",
+    "n": 615
+   },
+   {
+    "gain": 0.062,
+    "item": "escape_pack",
+    "n": 623
+   }
+  ],
+  "partners": [
+   {
+    "final": 108,
+    "n": 2943,
+    "synergy": 0.03
+   },
+   {
+    "final": 94,
+    "n": 3059,
+    "synergy": 0.026
+   },
+   {
+    "final": 40,
+    "n": 3084,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.625
+ },
+ "130": {
+  "items": [
+   {
+    "gain": 0.103,
+    "item": "metronome",
+    "n": 642
+   },
+   {
+    "gain": 0.087,
+    "item": "escape_pack",
+    "n": 625
+   },
+   {
+    "gain": 0.07,
+    "item": "red_card",
+    "n": 660
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 636,
+    "synergy": 0.026
+   },
+   {
+    "final": 94,
+    "n": 3128,
+    "synergy": 0.024
+   },
+   {
+    "final": 65,
+    "n": 2996,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.467
+ },
+ "131": {
+  "items": [
+   {
+    "gain": 0.113,
+    "item": "metronome",
+    "n": 642
+   },
+   {
+    "gain": 0.062,
+    "item": "sash",
+    "n": 596
+   },
+   {
+    "gain": 0.059,
+    "item": "trap_lens",
+    "n": 634
+   }
+  ],
+  "partners": [
+   {
+    "final": 6,
+    "n": 3009,
+    "synergy": 0.027
+   },
+   {
+    "final": 80,
+    "n": 3005,
+    "synergy": 0.026
+   },
+   {
+    "final": 376,
+    "n": 2960,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.488
+ },
+ "134": {
+  "items": [
+   {
+    "gain": 0.095,
+    "item": "taunt_bell",
+    "n": 120
+   },
+   {
+    "gain": 0.089,
+    "item": "toxic_orb",
+    "n": 136
+   },
+   {
+    "gain": 0.084,
+    "item": "leftovers",
+    "n": 137
+   }
+  ],
+  "partners": [
+   {
+    "final": 200,
+    "n": 578,
+    "synergy": 0.054
+   },
+   {
+    "final": 215,
+    "n": 625,
+    "synergy": 0.042
+   },
+   {
+    "final": 12,
+    "n": 628,
+    "synergy": 0.039
+   }
+  ],
+  "win": 0.58
+ },
+ "135": {
+  "items": [
+   {
+    "gain": 0.139,
+    "item": "boomerang",
+    "n": 125
+   },
+   {
+    "gain": 0.133,
+    "item": "red_card",
+    "n": 116
+   },
+   {
+    "gain": 0.096,
+    "item": "flame_orb",
+    "n": 112
+   }
+  ],
+  "partners": [
+   {
+    "final": 59,
+    "n": 605,
+    "synergy": 0.055
+   },
+   {
+    "final": 9,
+    "n": 627,
+    "synergy": 0.054
+   },
+   {
+    "final": 208,
+    "n": 615,
+    "synergy": 0.045
+   }
+  ],
+  "win": 0.565
+ },
+ "136": {
+  "items": [
+   {
+    "gain": 0.111,
+    "item": "taunt_bell",
+    "n": 112
+   },
+   {
+    "gain": 0.11,
+    "item": "relay_coil",
+    "n": 131
+   },
+   {
+    "gain": 0.092,
+    "item": "sash",
+    "n": 129
+   }
+  ],
+  "partners": [
+   {
+    "final": 227,
+    "n": 627,
+    "synergy": 0.052
+   },
+   {
+    "final": 248,
+    "n": 614,
+    "synergy": 0.037
+   },
+   {
+    "final": 73,
+    "n": 597,
+    "synergy": 0.031
+   }
+  ],
+  "win": 0.451
+ },
+ "142": {
+  "items": [
+   {
+    "gain": 0.08,
+    "item": "red_card",
+    "n": 607
+   },
+   {
+    "gain": 0.078,
+    "item": "sash",
+    "n": 674
+   },
+   {
+    "gain": 0.076,
+    "item": "metronome",
+    "n": 647
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 591,
+    "synergy": 0.028
+   },
+   {
+    "final": 257,
+    "n": 2970,
+    "synergy": 0.025
+   },
+   {
+    "final": 128,
+    "n": 3063,
+    "synergy": 0.021
+   }
+  ],
+  "win": 0.53
+ },
+ "149": {
+  "items": [
+   {
+    "gain": 0.067,
+    "item": "taunt_bell",
+    "n": 627
+   },
+   {
+    "gain": 0.063,
+    "item": "dew_charm",
+    "n": 651
+   },
+   {
+    "gain": 0.05,
+    "item": "heart_bell",
+    "n": 658
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 625,
+    "synergy": 0.034
+   },
+   {
+    "final": 197,
+    "n": 602,
+    "synergy": 0.027
+   },
+   {
+    "final": 162,
+    "n": 3145,
+    "synergy": 0.017
+   }
+  ],
+  "win": 0.544
+ },
+ "154": {
+  "items": [
+   {
+    "gain": 0.119,
+    "item": "metronome",
+    "n": 601
+   },
+   {
+    "gain": 0.099,
+    "item": "flame_orb",
+    "n": 669
+   },
+   {
+    "gain": 0.081,
+    "item": "boomerang",
+    "n": 626
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 566,
+    "synergy": 0.038
+   },
+   {
+    "final": 376,
+    "n": 3043,
+    "synergy": 0.037
+   },
+   {
+    "final": 242,
+    "n": 3024,
+    "synergy": 0.024
+   }
+  ],
+  "win": 0.476
+ },
+ "157": {
+  "items": [
+   {
+    "gain": 0.12,
+    "item": "metronome",
+    "n": 613
+   },
+   {
+    "gain": 0.079,
+    "item": "quick_claw",
+    "n": 657
+   },
+   {
+    "gain": 0.078,
+    "item": "red_card",
+    "n": 629
+   }
+  ],
+  "partners": [
+   {
+    "final": 59,
+    "n": 3091,
+    "synergy": 0.033
+   },
+   {
+    "final": 197,
+    "n": 620,
+    "synergy": 0.03
+   },
+   {
+    "final": 121,
+    "n": 3152,
+    "synergy": 0.023
+   }
+  ],
+  "win": 0.626
+ },
+ "160": {
+  "items": [
+   {
+    "gain": 0.09,
+    "item": "taunt_bell",
+    "n": 676
+   },
+   {
+    "gain": 0.071,
+    "item": "leftovers",
+    "n": 614
+   },
+   {
+    "gain": 0.062,
+    "item": "blast_core",
+    "n": 635
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 547,
+    "synergy": 0.042
+   },
+   {
+    "final": 65,
+    "n": 3061,
+    "synergy": 0.034
+   },
+   {
+    "final": 136,
+    "n": 649,
+    "synergy": 0.028
+   }
+  ],
+  "win": 0.59
+ },
+ "162": {
+  "items": [
+   {
+    "gain": 0.082,
+    "item": "taunt_bell",
+    "n": 633
+   },
+   {
+    "gain": 0.049,
+    "item": "mirror_coat",
+    "n": 648
+   },
+   {
+    "gain": 0.049,
+    "item": "flame_orb",
+    "n": 633
+   }
+  ],
+  "partners": [
+   {
+    "final": 254,
+    "n": 3129,
+    "synergy": 0.035
+   },
+   {
+    "final": 6,
+    "n": 3089,
+    "synergy": 0.028
+   },
+   {
+    "final": 212,
+    "n": 3093,
+    "synergy": 0.026
+   }
+  ],
+  "win": 0.405
+ },
+ "164": {
+  "items": [
+   {
+    "gain": 0.047,
+    "item": "ward_bracer",
+    "n": 660
+   },
+   {
+    "gain": 0.043,
+    "item": "metronome",
+    "n": 674
+   },
+   {
+    "gain": 0.041,
+    "item": "contagion_orb",
+    "n": 593
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3068,
+    "synergy": 0.033
+   },
+   {
+    "final": 135,
+    "n": 637,
+    "synergy": 0.021
+   },
+   {
+    "final": 157,
+    "n": 3155,
+    "synergy": 0.02
+   }
+  ],
+  "win": 0.386
+ },
+ "171": {
+  "items": [
+   {
+    "gain": 0.066,
+    "item": "flame_orb",
+    "n": 639
+   },
+   {
+    "gain": 0.043,
+    "item": "leftovers",
+    "n": 657
+   },
+   {
+    "gain": 0.036,
+    "item": "lightning_rod",
+    "n": 618
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3077,
+    "synergy": 0.026
+   },
+   {
+    "final": 359,
+    "n": 3010,
+    "synergy": 0.018
+   },
+   {
+    "final": 128,
+    "n": 3154,
+    "synergy": 0.016
+   }
+  ],
+  "win": 0.383
+ },
+ "181": {
+  "items": [
+   {
+    "gain": 0.114,
+    "item": "metronome",
+    "n": 641
+   },
+   {
+    "gain": 0.089,
+    "item": "taunt_bell",
+    "n": 627
+   },
+   {
+    "gain": 0.07,
+    "item": "quick_claw",
+    "n": 606
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 622,
+    "synergy": 0.03
+   },
+   {
+    "final": 208,
+    "n": 3126,
+    "synergy": 0.026
+   },
+   {
+    "final": 227,
+    "n": 3004,
+    "synergy": 0.019
+   }
+  ],
+  "win": 0.541
+ },
+ "195": {
+  "items": [
+   {
+    "gain": 0.113,
+    "item": "taunt_bell",
+    "n": 682
+   },
+   {
+    "gain": 0.068,
+    "item": "blast_core",
+    "n": 645
+   },
+   {
+    "gain": 0.052,
+    "item": "leftovers",
+    "n": 623
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 611,
+    "synergy": 0.045
+   },
+   {
+    "final": 65,
+    "n": 3098,
+    "synergy": 0.038
+   },
+   {
+    "final": 230,
+    "n": 3111,
+    "synergy": 0.03
+   }
+  ],
+  "win": 0.437
+ },
+ "196": {
+  "items": [
+   {
+    "gain": 0.209,
+    "item": "metronome",
+    "n": 155
+   },
+   {
+    "gain": 0.1,
+    "item": "pulse_band",
+    "n": 128
+   },
+   {
+    "gain": 0.075,
+    "item": "red_card",
+    "n": 111
+   }
+  ],
+  "partners": [
+   {
+    "final": 376,
+    "n": 582,
+    "synergy": 0.043
+   },
+   {
+    "final": 248,
+    "n": 604,
+    "synergy": 0.038
+   },
+   {
+    "final": 59,
+    "n": 587,
+    "synergy": 0.035
+   }
+  ],
+  "win": 0.556
+ },
+ "197": {
+  "items": [
+   {
+    "gain": 0.138,
+    "item": "taunt_bell",
+    "n": 120
+   },
+   {
+    "gain": 0.088,
+    "item": "lightning_rod",
+    "n": 97
+   },
+   {
+    "gain": 0.084,
+    "item": "boomerang",
+    "n": 124
+   }
+  ],
+  "partners": [
+   {
+    "final": 254,
+    "n": 587,
+    "synergy": 0.087
+   },
+   {
+    "final": 65,
+    "n": 610,
+    "synergy": 0.057
+   },
+   {
+    "final": 257,
+    "n": 656,
+    "synergy": 0.045
+   }
+  ],
+  "win": 0.562
+ },
+ "198": {
+  "items": [
+   {
+    "gain": 0.072,
+    "item": "escape_pack",
+    "n": 638
+   },
+   {
+    "gain": 0.062,
+    "item": "metronome",
+    "n": 623
+   },
+   {
+    "gain": 0.057,
+    "item": "drain_fang",
+    "n": 688
+   }
+  ],
+  "partners": [
+   {
+    "final": 359,
+    "n": 3058,
+    "synergy": 0.054
+   },
+   {
+    "final": 197,
+    "n": 652,
+    "synergy": 0.031
+   },
+   {
+    "final": 80,
+    "n": 3184,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.418
+ },
+ "200": {
+  "items": [
+   {
+    "gain": 0.09,
+    "item": "metronome",
+    "n": 604
+   },
+   {
+    "gain": 0.086,
+    "item": "boomerang",
+    "n": 629
+   },
+   {
+    "gain": 0.077,
+    "item": "escape_pack",
+    "n": 648
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 578,
+    "synergy": 0.054
+   },
+   {
+    "final": 197,
+    "n": 598,
+    "synergy": 0.033
+   },
+   {
+    "final": 76,
+    "n": 2944,
+    "synergy": 0.027
+   }
+  ],
+  "win": 0.497
+ },
+ "208": {
+  "items": [
+   {
+    "gain": 0.105,
+    "item": "taunt_bell",
+    "n": 642
+   },
+   {
+    "gain": 0.059,
+    "item": "blast_core",
+    "n": 668
+   },
+   {
+    "gain": 0.056,
+    "item": "healing_needle",
+    "n": 662
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 615,
+    "synergy": 0.045
+   },
+   {
+    "final": 65,
+    "n": 3029,
+    "synergy": 0.03
+   },
+   {
+    "final": 181,
+    "n": 3126,
+    "synergy": 0.026
+   }
+  ],
+  "win": 0.558
+ },
+ "211": {
+  "items": [
+   {
+    "gain": 0.101,
+    "item": "taunt_bell",
+    "n": 663
+   },
+   {
+    "gain": 0.055,
+    "item": "lightning_rod",
+    "n": 601
+   },
+   {
+    "gain": 0.051,
+    "item": "echo_bell",
+    "n": 639
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3060,
+    "synergy": 0.027
+   },
+   {
+    "final": 31,
+    "n": 3007,
+    "synergy": 0.022
+   },
+   {
+    "final": 212,
+    "n": 3108,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.381
+ },
+ "212": {
+  "items": [
+   {
+    "gain": 0.091,
+    "item": "red_card",
+    "n": 619
+   },
+   {
+    "gain": 0.077,
+    "item": "escape_pack",
+    "n": 622
+   },
+   {
+    "gain": 0.069,
+    "item": "metronome",
+    "n": 611
+   }
+  ],
+  "partners": [
+   {
+    "final": 286,
+    "n": 3092,
+    "synergy": 0.033
+   },
+   {
+    "final": 106,
+    "n": 1533,
+    "synergy": 0.033
+   },
+   {
+    "final": 306,
+    "n": 3091,
+    "synergy": 0.029
+   }
+  ],
+  "win": 0.659
+ },
+ "214": {
+  "items": [
+   {
+    "gain": 0.076,
+    "item": "tide_shell",
+    "n": 635
+   },
+   {
+    "gain": 0.076,
+    "item": "escape_pack",
+    "n": 618
+   },
+   {
+    "gain": 0.068,
+    "item": "leftovers",
+    "n": 618
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 620,
+    "synergy": 0.034
+   },
+   {
+    "final": 135,
+    "n": 635,
+    "synergy": 0.028
+   },
+   {
+    "final": 212,
+    "n": 3075,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.532
+ },
+ "215": {
+  "items": [
+   {
+    "gain": 0.127,
+    "item": "taunt_bell",
+    "n": 658
+   },
+   {
+    "gain": 0.064,
+    "item": "leftovers",
+    "n": 635
+   },
+   {
+    "gain": 0.059,
+    "item": "flame_orb",
+    "n": 636
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 625,
+    "synergy": 0.042
+   },
+   {
+    "final": 359,
+    "n": 3051,
+    "synergy": 0.028
+   },
+   {
+    "final": 248,
+    "n": 3083,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.438
+ },
+ "227": {
+  "items": [
+   {
+    "gain": 0.103,
+    "item": "taunt_bell",
+    "n": 578
+   },
+   {
+    "gain": 0.076,
+    "item": "metronome",
+    "n": 653
+   },
+   {
+    "gain": 0.074,
+    "item": "quick_claw",
+    "n": 635
+   }
+  ],
+  "partners": [
+   {
+    "final": 136,
+    "n": 627,
+    "synergy": 0.052
+   },
+   {
+    "final": 94,
+    "n": 3021,
+    "synergy": 0.027
+   },
+   {
+    "final": 108,
+    "n": 3089,
+    "synergy": 0.023
+   }
+  ],
+  "win": 0.649
+ },
+ "230": {
+  "items": [
+   {
+    "gain": 0.081,
+    "item": "metronome",
+    "n": 592
+   },
+   {
+    "gain": 0.08,
+    "item": "lightning_rod",
+    "n": 659
+   },
+   {
+    "gain": 0.071,
+    "item": "flame_orb",
+    "n": 634
+   }
+  ],
+  "partners": [
+   {
+    "final": 59,
+    "n": 3178,
+    "synergy": 0.036
+   },
+   {
+    "final": 195,
+    "n": 3111,
+    "synergy": 0.03
+   },
+   {
+    "final": 31,
+    "n": 3110,
+    "synergy": 0.021
+   }
+  ],
+  "win": 0.616
+ },
+ "237": {
+  "items": [
+   {
+    "gain": 0.054,
+    "item": "toxic_orb",
+    "n": 323
+   },
+   {
+    "gain": 0.042,
+    "item": "leftovers",
+    "n": 317
+   },
+   {
+    "gain": 0.037,
+    "item": "storm_chime",
+    "n": 307
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 299,
+    "synergy": 0.034
+   },
+   {
+    "final": 65,
+    "n": 1483,
+    "synergy": 0.032
+   },
+   {
+    "final": 94,
+    "n": 1504,
+    "synergy": 0.028
+   }
+  ],
+  "win": 0.409
+ },
+ "242": {
+  "items": [
+   {
+    "gain": 0.088,
+    "item": "metronome",
+    "n": 620
+   },
+   {
+    "gain": 0.084,
+    "item": "impact_gauntlet",
+    "n": 574
+   },
+   {
+    "gain": 0.083,
+    "item": "flame_orb",
+    "n": 631
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 595,
+    "synergy": 0.039
+   },
+   {
+    "final": 80,
+    "n": 2931,
+    "synergy": 0.025
+   },
+   {
+    "final": 154,
+    "n": 3024,
+    "synergy": 0.024
+   }
+  ],
+  "win": 0.459
+ },
+ "248": {
+  "items": [
+   {
+    "gain": 0.112,
+    "item": "taunt_bell",
+    "n": 653
+   },
+   {
+    "gain": 0.083,
+    "item": "flame_orb",
+    "n": 657
+   },
+   {
+    "gain": 0.065,
+    "item": "escape_pack",
+    "n": 667
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 604,
+    "synergy": 0.038
+   },
+   {
+    "final": 136,
+    "n": 614,
+    "synergy": 0.037
+   },
+   {
+    "final": 359,
+    "n": 3022,
+    "synergy": 0.027
+   }
+  ],
+  "win": 0.607
+ },
+ "254": {
+  "items": [
+   {
+    "gain": 0.079,
+    "item": "flame_orb",
+    "n": 628
+   },
+   {
+    "gain": 0.069,
+    "item": "metronome",
+    "n": 661
+   },
+   {
+    "gain": 0.06,
+    "item": "tide_shell",
+    "n": 657
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 587,
+    "synergy": 0.087
+   },
+   {
+    "final": 76,
+    "n": 3071,
+    "synergy": 0.038
+   },
+   {
+    "final": 162,
+    "n": 3129,
+    "synergy": 0.035
+   }
+  ],
+  "win": 0.595
+ },
+ "257": {
+  "items": [
+   {
+    "gain": 0.061,
+    "item": "flame_orb",
+    "n": 630
+   },
+   {
+    "gain": 0.056,
+    "item": "red_card",
+    "n": 634
+   },
+   {
+    "gain": 0.055,
+    "item": "taunt_bell",
+    "n": 642
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 656,
+    "synergy": 0.045
+   },
+   {
+    "final": 34,
+    "n": 2985,
+    "synergy": 0.032
+   },
+   {
+    "final": 135,
+    "n": 633,
+    "synergy": 0.028
+   }
+  ],
+  "win": 0.469
+ },
+ "26": {
+  "items": [
+   {
+    "gain": 0.076,
+    "item": "flame_orb",
+    "n": 621
+   },
+   {
+    "gain": 0.07,
+    "item": "taunt_bell",
+    "n": 643
+   },
+   {
+    "gain": 0.057,
+    "item": "escape_pack",
+    "n": 616
+   }
+  ],
+  "partners": [
+   {
+    "final": 73,
+    "n": 3104,
+    "synergy": 0.03
+   },
+   {
+    "final": 125,
+    "n": 3233,
+    "synergy": 0.029
+   },
+   {
+    "final": 257,
+    "n": 3057,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.418
+ },
+ "260": {
+  "items": [
+   {
+    "gain": 0.154,
+    "item": "taunt_bell",
+    "n": 647
+   },
+   {
+    "gain": 0.05,
+    "item": "metronome",
+    "n": 622
+   },
+   {
+    "gain": 0.045,
+    "item": "kings_rock",
+    "n": 625
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 595,
+    "synergy": 0.034
+   },
+   {
+    "final": 157,
+    "n": 3171,
+    "synergy": 0.021
+   },
+   {
+    "final": 65,
+    "n": 3140,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.526
+ },
+ "272": {
+  "items": [
+   {
+    "gain": 0.06,
+    "item": "flame_orb",
+    "n": 628
+   },
+   {
+    "gain": 0.059,
+    "item": "toxic_orb",
+    "n": 645
+   },
+   {
+    "gain": 0.052,
+    "item": "boomerang",
+    "n": 630
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3088,
+    "synergy": 0.028
+   },
+   {
+    "final": 134,
+    "n": 633,
+    "synergy": 0.024
+   },
+   {
+    "final": 227,
+    "n": 3007,
+    "synergy": 0.015
+   }
+  ],
+  "win": 0.378
+ },
+ "282": {
+  "items": [
+   {
+    "gain": 0.127,
+    "item": "flame_orb",
+    "n": 622
+   },
+   {
+    "gain": 0.121,
+    "item": "metronome",
+    "n": 620
+   },
+   {
+    "gain": 0.112,
+    "item": "boomerang",
+    "n": 646
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 3152,
+    "synergy": 0.021
+   },
+   {
+    "final": 160,
+    "n": 3024,
+    "synergy": 0.02
+   },
+   {
+    "final": 227,
+    "n": 3119,
+    "synergy": 0.019
+   }
+  ],
+  "win": 0.537
+ },
+ "286": {
+  "items": [
+   {
+    "gain": 0.07,
+    "item": "flame_orb",
+    "n": 617
+   },
+   {
+    "gain": 0.065,
+    "item": "ward_bracer",
+    "n": 648
+   },
+   {
+    "gain": 0.056,
+    "item": "taunt_bell",
+    "n": 649
+   }
+  ],
+  "partners": [
+   {
+    "final": 212,
+    "n": 3092,
+    "synergy": 0.033
+   },
+   {
+    "final": 80,
+    "n": 3148,
+    "synergy": 0.025
+   },
+   {
+    "final": 248,
+    "n": 3082,
+    "synergy": 0.024
+   }
+  ],
+  "win": 0.4
+ },
+ "3": {
+  "items": [
+   {
+    "gain": 0.11,
+    "item": "metronome",
+    "n": 650
+   },
+   {
+    "gain": 0.083,
+    "item": "flame_orb",
+    "n": 623
+   },
+   {
+    "gain": 0.077,
+    "item": "blast_core",
+    "n": 628
+   }
+  ],
+  "partners": [
+   {
+    "final": 154,
+    "n": 3030,
+    "synergy": 0.024
+   },
+   {
+    "final": 134,
+    "n": 619,
+    "synergy": 0.023
+   },
+   {
+    "final": 208,
+    "n": 3076,
+    "synergy": 0.019
+   }
+  ],
+  "win": 0.501
+ },
+ "306": {
+  "items": [
+   {
+    "gain": 0.081,
+    "item": "taunt_bell",
+    "n": 668
+   },
+   {
+    "gain": 0.072,
+    "item": "flame_orb",
+    "n": 692
+   },
+   {
+    "gain": 0.072,
+    "item": "sash",
+    "n": 638
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 599,
+    "synergy": 0.033
+   },
+   {
+    "final": 212,
+    "n": 3091,
+    "synergy": 0.029
+   },
+   {
+    "final": 65,
+    "n": 3014,
+    "synergy": 0.028
+   }
+  ],
+  "win": 0.429
+ },
+ "31": {
+  "items": [
+   {
+    "gain": 0.113,
+    "item": "taunt_bell",
+    "n": 593
+   },
+   {
+    "gain": 0.067,
+    "item": "red_card",
+    "n": 642
+   },
+   {
+    "gain": 0.059,
+    "item": "boomerang",
+    "n": 643
+   }
+  ],
+  "partners": [
+   {
+    "final": 136,
+    "n": 650,
+    "synergy": 0.029
+   },
+   {
+    "final": 94,
+    "n": 3111,
+    "synergy": 0.023
+   },
+   {
+    "final": 211,
+    "n": 3007,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.437
+ },
+ "334": {
+  "items": [
+   {
+    "gain": 0.078,
+    "item": "lightning_rod",
+    "n": 634
+   },
+   {
+    "gain": 0.075,
+    "item": "flame_orb",
+    "n": 627
+   },
+   {
+    "gain": 0.065,
+    "item": "static_glove",
+    "n": 627
+   }
+  ],
+  "partners": [
+   {
+    "final": 80,
+    "n": 2926,
+    "synergy": 0.034
+   },
+   {
+    "final": 237,
+    "n": 1495,
+    "synergy": 0.024
+   },
+   {
+    "final": 134,
+    "n": 552,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.468
+ },
+ "34": {
+  "items": [
+   {
+    "gain": 0.063,
+    "item": "taunt_bell",
+    "n": 628
+   },
+   {
+    "gain": 0.061,
+    "item": "light_clay",
+    "n": 583
+   },
+   {
+    "gain": 0.05,
+    "item": "boomerang",
+    "n": 640
+   }
+  ],
+  "partners": [
+   {
+    "final": 257,
+    "n": 2985,
+    "synergy": 0.032
+   },
+   {
+    "final": 59,
+    "n": 3093,
+    "synergy": 0.02
+   },
+   {
+    "final": 197,
+    "n": 626,
+    "synergy": 0.02
+   }
+  ],
+  "win": 0.455
+ },
+ "350": {
+  "items": [
+   {
+    "gain": 0.088,
+    "item": "metronome",
+    "n": 619
+   },
+   {
+    "gain": 0.069,
+    "item": "flame_orb",
+    "n": 594
+   },
+   {
+    "gain": 0.038,
+    "item": "impact_gauntlet",
+    "n": 631
+   }
+  ],
+  "partners": [
+   {
+    "final": 376,
+    "n": 3026,
+    "synergy": 0.029
+   },
+   {
+    "final": 36,
+    "n": 3056,
+    "synergy": 0.018
+   },
+   {
+    "final": 125,
+    "n": 3115,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.512
+ },
+ "359": {
+  "items": [
+   {
+    "gain": 0.085,
+    "item": "boomerang",
+    "n": 633
+   },
+   {
+    "gain": 0.055,
+    "item": "red_card",
+    "n": 658
+   },
+   {
+    "gain": 0.055,
+    "item": "metronome",
+    "n": 654
+   }
+  ],
+  "partners": [
+   {
+    "final": 198,
+    "n": 3058,
+    "synergy": 0.054
+   },
+   {
+    "final": 197,
+    "n": 595,
+    "synergy": 0.034
+   },
+   {
+    "final": 215,
+    "n": 3051,
+    "synergy": 0.028
+   }
+  ],
+  "win": 0.525
+ },
+ "36": {
+  "items": [
+   {
+    "gain": 0.073,
+    "item": "metronome",
+    "n": 664
+   },
+   {
+    "gain": 0.066,
+    "item": "ward_bracer",
+    "n": 606
+   },
+   {
+    "gain": 0.06,
+    "item": "lightning_rod",
+    "n": 649
+   }
+  ],
+  "partners": [
+   {
+    "final": 157,
+    "n": 3165,
+    "synergy": 0.02
+   },
+   {
+    "final": 154,
+    "n": 3013,
+    "synergy": 0.02
+   },
+   {
+    "final": 350,
+    "n": 3056,
+    "synergy": 0.018
+   }
+  ],
+  "win": 0.474
+ },
+ "373": {
+  "items": [
+   {
+    "gain": 0.082,
+    "item": "red_card",
+    "n": 650
+   },
+   {
+    "gain": 0.076,
+    "item": "tide_shell",
+    "n": 615
+   },
+   {
+    "gain": 0.073,
+    "item": "escape_pack",
+    "n": 683
+   }
+  ],
+  "partners": [
+   {
+    "final": 106,
+    "n": 1571,
+    "synergy": 0.027
+   },
+   {
+    "final": 114,
+    "n": 3058,
+    "synergy": 0.018
+   },
+   {
+    "final": 94,
+    "n": 3052,
+    "synergy": 0.016
+   }
+  ],
+  "win": 0.565
+ },
+ "376": {
+  "items": [
+   {
+    "gain": 0.066,
+    "item": "taunt_bell",
+    "n": 621
+   },
+   {
+    "gain": 0.053,
+    "item": "metronome",
+    "n": 608
+   },
+   {
+    "gain": 0.046,
+    "item": "boomerang",
+    "n": 607
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 582,
+    "synergy": 0.043
+   },
+   {
+    "final": 154,
+    "n": 3043,
+    "synergy": 0.037
+   },
+   {
+    "final": 135,
+    "n": 593,
+    "synergy": 0.031
+   }
+  ],
+  "win": 0.638
+ },
+ "40": {
+  "items": [
+   {
+    "gain": 0.086,
+    "item": "flame_orb",
+    "n": 622
+   },
+   {
+    "gain": 0.04,
+    "item": "boomerang",
+    "n": 674
+   },
+   {
+    "gain": 0.038,
+    "item": "revival_seed",
+    "n": 588
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 582,
+    "synergy": 0.034
+   },
+   {
+    "final": 80,
+    "n": 3100,
+    "synergy": 0.025
+   },
+   {
+    "final": 128,
+    "n": 3084,
+    "synergy": 0.025
+   }
+  ],
+  "win": 0.413
+ },
+ "45": {
+  "items": [
+   {
+    "gain": 0.077,
+    "item": "flame_orb",
+    "n": 648
+   },
+   {
+    "gain": 0.075,
+    "item": "contagion_orb",
+    "n": 610
+   },
+   {
+    "gain": 0.073,
+    "item": "revival_seed",
+    "n": 659
+   }
+  ],
+  "partners": [
+   {
+    "final": 136,
+    "n": 635,
+    "synergy": 0.028
+   },
+   {
+    "final": 80,
+    "n": 3163,
+    "synergy": 0.022
+   },
+   {
+    "final": 157,
+    "n": 3129,
+    "synergy": 0.021
+   }
+  ],
+  "win": 0.44
+ },
+ "59": {
+  "items": [
+   {
+    "gain": 0.073,
+    "item": "blast_core",
+    "n": 627
+   },
+   {
+    "gain": 0.063,
+    "item": "taunt_bell",
+    "n": 628
+   },
+   {
+    "gain": 0.055,
+    "item": "contagion_orb",
+    "n": 635
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 605,
+    "synergy": 0.055
+   },
+   {
+    "final": 6,
+    "n": 3015,
+    "synergy": 0.045
+   },
+   {
+    "final": 230,
+    "n": 3178,
+    "synergy": 0.036
+   }
+  ],
+  "win": 0.487
+ },
+ "6": {
+  "items": [
+   {
+    "gain": 0.075,
+    "item": "impact_gauntlet",
+    "n": 595
+   },
+   {
+    "gain": 0.074,
+    "item": "flame_orb",
+    "n": 643
+   },
+   {
+    "gain": 0.074,
+    "item": "escape_pack",
+    "n": 652
+   }
+  ],
+  "partners": [
+   {
+    "final": 59,
+    "n": 3015,
+    "synergy": 0.045
+   },
+   {
+    "final": 162,
+    "n": 3089,
+    "synergy": 0.028
+   },
+   {
+    "final": 131,
+    "n": 3009,
+    "synergy": 0.027
+   }
+  ],
+  "win": 0.584
+ },
+ "65": {
+  "items": [
+   {
+    "gain": 0.112,
+    "item": "metronome",
+    "n": 637
+   },
+   {
+    "gain": 0.091,
+    "item": "contagion_orb",
+    "n": 629
+   },
+   {
+    "gain": 0.085,
+    "item": "flame_orb",
+    "n": 631
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 610,
+    "synergy": 0.057
+   },
+   {
+    "final": 195,
+    "n": 3098,
+    "synergy": 0.038
+   },
+   {
+    "final": 134,
+    "n": 584,
+    "synergy": 0.036
+   }
+  ],
+  "win": 0.639
+ },
+ "68": {
+  "items": [
+   {
+    "gain": 0.102,
+    "item": "taunt_bell",
+    "n": 658
+   },
+   {
+    "gain": 0.058,
+    "item": "quick_claw",
+    "n": 624
+   },
+   {
+    "gain": 0.054,
+    "item": "tide_shell",
+    "n": 613
+   }
+  ],
+  "partners": [
+   {
+    "final": 197,
+    "n": 604,
+    "synergy": 0.031
+   },
+   {
+    "final": 91,
+    "n": 3010,
+    "synergy": 0.022
+   },
+   {
+    "final": 80,
+    "n": 3021,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.413
+ },
+ "73": {
+  "items": [
+   {
+    "gain": 0.133,
+    "item": "taunt_bell",
+    "n": 660
+   },
+   {
+    "gain": 0.085,
+    "item": "flame_orb",
+    "n": 636
+   },
+   {
+    "gain": 0.079,
+    "item": "escape_pack",
+    "n": 630
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 571,
+    "synergy": 0.041
+   },
+   {
+    "final": 136,
+    "n": 597,
+    "synergy": 0.031
+   },
+   {
+    "final": 26,
+    "n": 3104,
+    "synergy": 0.03
+   }
+  ],
+  "win": 0.53
+ },
+ "76": {
+  "items": [
+   {
+    "gain": 0.081,
+    "item": "taunt_bell",
+    "n": 608
+   },
+   {
+    "gain": 0.062,
+    "item": "leftovers",
+    "n": 589
+   },
+   {
+    "gain": 0.05,
+    "item": "escape_pack",
+    "n": 668
+   }
+  ],
+  "partners": [
+   {
+    "final": 254,
+    "n": 3071,
+    "synergy": 0.038
+   },
+   {
+    "final": 196,
+    "n": 617,
+    "synergy": 0.032
+   },
+   {
+    "final": 200,
+    "n": 2944,
+    "synergy": 0.027
+   }
+  ],
+  "win": 0.435
+ },
+ "80": {
+  "items": [
+   {
+    "gain": 0.082,
+    "item": "boomerang",
+    "n": 651
+   },
+   {
+    "gain": 0.081,
+    "item": "taunt_bell",
+    "n": 640
+   },
+   {
+    "gain": 0.057,
+    "item": "pulse_band",
+    "n": 637
+   }
+  ],
+  "partners": [
+   {
+    "final": 121,
+    "n": 3079,
+    "synergy": 0.053
+   },
+   {
+    "final": 122,
+    "n": 3021,
+    "synergy": 0.035
+   },
+   {
+    "final": 334,
+    "n": 2926,
+    "synergy": 0.034
+   }
+  ],
+  "win": 0.713
+ },
+ "9": {
+  "items": [
+   {
+    "gain": 0.135,
+    "item": "taunt_bell",
+    "n": 639
+   },
+   {
+    "gain": 0.06,
+    "item": "healing_needle",
+    "n": 586
+   },
+   {
+    "gain": 0.053,
+    "item": "escape_pack",
+    "n": 670
+   }
+  ],
+  "partners": [
+   {
+    "final": 135,
+    "n": 627,
+    "synergy": 0.054
+   },
+   {
+    "final": 136,
+    "n": 569,
+    "synergy": 0.023
+   },
+   {
+    "final": 106,
+    "n": 1504,
+    "synergy": 0.019
+   }
+  ],
+  "win": 0.553
+ },
+ "91": {
+  "items": [
+   {
+    "gain": 0.111,
+    "item": "taunt_bell",
+    "n": 623
+   },
+   {
+    "gain": 0.071,
+    "item": "clarity_charm",
+    "n": 624
+   },
+   {
+    "gain": 0.057,
+    "item": "flame_orb",
+    "n": 633
+   }
+  ],
+  "partners": [
+   {
+    "final": 196,
+    "n": 614,
+    "synergy": 0.033
+   },
+   {
+    "final": 73,
+    "n": 2986,
+    "synergy": 0.022
+   },
+   {
+    "final": 68,
+    "n": 3010,
+    "synergy": 0.022
+   }
+  ],
+  "win": 0.509
+ },
+ "94": {
+  "items": [
+   {
+    "gain": 0.107,
+    "item": "metronome",
+    "n": 683
+   },
+   {
+    "gain": 0.088,
+    "item": "boomerang",
+    "n": 630
+   },
+   {
+    "gain": 0.086,
+    "item": "flame_orb",
+    "n": 675
+   }
+  ],
+  "partners": [
+   {
+    "final": 134,
+    "n": 646,
+    "synergy": 0.033
+   },
+   {
+    "final": 197,
+    "n": 625,
+    "synergy": 0.031
+   },
+   {
+    "final": 73,
+    "n": 2966,
+    "synergy": 0.029
+   }
+  ],
+  "win": 0.528
+ }
+}

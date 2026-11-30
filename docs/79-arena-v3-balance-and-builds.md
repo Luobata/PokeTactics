@@ -163,6 +163,8 @@ python3 sim/keyword_lab.py --carry 4 --battles 20000 --workers 32 --seed 400000 
 
 ## 8. 遗留
 
+> 每只宝可梦的差异化与专属机制见 [80 号](80-signature-mechanics.md)。
+
 - 守护的冠军占比仍高约 10 个百分点（只按宝可梦自身的词条统计）。
 - 「压制 + 节奏」原型的兑现手段偏少。
 - 机器人：选秀和装备分配还不看流派。

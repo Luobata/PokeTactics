@@ -283,33 +283,49 @@ FAMILY_AXES = {
     # 1 费
     12: ('heal', 'control'), 31: ('retaliate', 'toxin'), 68: ('combo', 'impact'),
     76: ('control', 'last_stand'), 108: ('heal', 'impact'), 114: ('control', 'retaliate'),
-    162: ('exposed', 'combo'), 164: ('charge', 'control'), 171: ('charge', 'shock'),
-    26: ('shock', 'spread'), 40: ('heal', 'control'), 195: ('control', 'field'),
+    162: ('exposed', 'combo'), 164: ('charge', 'control'), 171: ('charge', 'exposed'),
+    26: ('shock', 'spread'), 40: ('heal', 'daunt'), 195: ('control', 'field'),
     211: ('toxin', 'retaliate'), 106: ('impact', 'combo'), 237: ('retaliate', 'impact'),
     272: ('heal', 'charge'), 286: ('combo', 'control'), 306: ('impact', 'retaliate'),
     # 2 费
     3: ('heal', 'toxin'), 6: ('burn', 'last_stand'), 9: ('impact', 'spread'),
-    34: ('toxin', 'impact'), 45: ('heal', 'control'), 59: ('retaliate', 'burn'),
-    73: ('toxin', 'spread'), 94: ('drain', 'control'), 208: ('impact', 'last_stand'),
+    34: ('toxin', 'impact'), 45: ('toxin', 'heal'), 59: ('retaliate', 'burn'),
+    73: ('toxin', 'spread'), 94: ('drain', 'control'), 208: ('impact', 'control'),
     242: ('heal', 'shield'), 122: ('shield', 'charge'), 127: ('exposed', 'control'),
     130: ('daunt', 'impact'), 134: ('heal', 'retaliate'), 135: ('charge', 'shock'),
     136: ('burn', 'spread'), 196: ('exposed', 'echo'), 197: ('drain', 'shield'),
     36: ('shield', 'heal'), 181: ('shock', 'charge'), 198: ('drain', 'exposed'),
-    200: ('drain', 'control'), 214: ('exposed', 'last_stand'), 215: ('combo', 'frost'),
-    124: ('frost', 'control'), 125: ('shock', 'charge'), 254: ('combo', 'last_stand'),
-    257: ('combo', 'burn'), 260: ('impact', 'field'), 334: ('heal', 'charge'),
-    350: ('heal', 'shield'),
+    200: ('control', 'drain'), 214: ('exposed', 'last_stand'), 215: ('combo', 'frost'),
+    124: ('frost', 'control'), 125: ('shock', 'combo'), 254: ('combo', 'last_stand'),
+    257: ('combo', 'burn'), 260: ('impact', 'field'), 334: ('heal', 'spread'),
+    350: ('heal', 'last_stand'),
     # 3 费
-    65: ('exposed', 'echo'), 80: ('drain', 'heal'), 91: ('frost', 'combo'),
+    65: ('echo', 'exposed'), 80: ('drain', 'heal'), 91: ('frost', 'combo'),
     230: ('spread', 'exposed'), 121: ('charge', 'echo'), 212: ('combo', 'exposed'),
     128: ('impact', 'last_stand'), 131: ('shield', 'frost'), 142: ('impact', 'drain'),
     149: ('last_stand', 'impact'), 154: ('heal', 'field'), 157: ('burn', 'charge'),
     160: ('control', 'impact'), 227: ('retaliate', 'field'), 248: ('field', 'daunt'),
-    282: ('shield', 'retaliate'), 359: ('exposed', 'drain'), 373: ('daunt', 'impact'),
+    282: ('shield', 'retaliate'), 359: ('exposed', 'drain'), 373: ('daunt', 'spread'),
     376: ('impact', 'shield'),
     # 4–5 费
-    144: ('frost', 'spread'), 145: ('shock', 'drain'), 146: ('burn', 'last_stand'),
+    144: ('frost', 'spread'), 145: ('shock', 'drain'), 146: ('burn', 'echo'),
     150: ('echo', 'last_stand'), 151: ('echo', 'drain'),
+}
+
+# docs/80: these routes shared a (main, sub) pair with another route; their old pairs stay
+# valid for star-up picks already made in saves.
+LEGACY_FAMILY_AXES = {
+    40: ('heal', 'control'),
+    45: ('heal', 'control'),
+    171: ('charge', 'shock'),
+    334: ('heal', 'charge'),
+    146: ('burn', 'last_stand'),
+    200: ('drain', 'control'),
+    208: ('impact', 'last_stand'),
+    350: ('heal', 'shield'),
+    373: ('daunt', 'impact'),
+    65: ('exposed', 'echo'),
+    125: ('shock', 'charge'),
 }
 
 # Type -> keyword used by the 2★ 「协同」 option (links origin bonds to a build).
@@ -529,6 +545,10 @@ def _role(final_species):
 def synergy_keyword(final_species):
     """Origin-bond keyword for the 2★ 协同 slot: first type not already main/sub."""
     main, sub = FAMILY_AXES[final_species]
+    return _synergy_for(final_species, main, sub)
+
+
+def _synergy_for(final_species, main, sub):
     for element in _types(final_species):
         key = TYPE_SYNERGY.get(element)
         if key and key not in (main, sub):
@@ -667,6 +687,7 @@ def option_view(option):
 def possible_options(final_species, star):
     """Every option id that can legally appear for ``final_species`` at ``star``."""
     ids = {o['id'] for o in fixed_options(final_species, star)}
+    ids |= set(_legacy_ids(final_species, star))
     if star == 3:
         boards = [{}] + [{axis: 1} for axis in AXIS_ORDER]
         for board in boards:
@@ -678,6 +699,20 @@ def possible_options(final_species, star):
     return ids
 
 
+_SLOT_TEMPLATE = {'deepen': 'deepen', 'link': 'link', 'synergy': 'link', 'keystone': 'keystone', 'payoff': 'payoff'}
+
+
+def _legacy_ids(final_species, star):
+    old = LEGACY_FAMILY_AXES.get(final_species)
+    if old is None:
+        return []
+    main, sub = old
+    if star == 2:
+        return [f'{final_species}:2:deepen:{main}', f'{final_species}:2:link:{sub}',
+                f'{final_species}:2:synergy:{_synergy_for(final_species, main, sub)}']
+    return [f'{final_species}:3:keystone:{main}', f'{final_species}:3:payoff:{sub}']
+
+
 def option_by_id(option_id, board_axes=None, seed=0):
     """Rebuild an option from its id (saves keep ids only)."""
     sid, star, slot, tail = option_id.split(':', 3)
@@ -687,6 +722,8 @@ def option_by_id(option_id, board_axes=None, seed=0):
     for option in fixed_options(sid, star):
         if option['id'] == option_id:
             return option
+    if slot in _SLOT_TEMPLATE and tail in KEYWORDS:
+        return _option(sid, star, slot, tail, _SLOT_TEMPLATE[slot])
     if tail in REACTIONS:
         spec = REACTIONS[tail]
         main = FAMILY_AXES[sid][0]

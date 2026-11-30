@@ -2804,6 +2804,7 @@ def state_json(sess, lite=False) -> dict:
                                                      + ' 将回到仓库' if returning else ''))
                 if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
                     v['keywords'] = arena_session.piece_keyword_view(template)
+                    v['build_card'] = arena_session.build_card_view(template)
                 v['buyable'] = 'blocked' not in v and p.gold >= v['price']
                 v['reason'] = v.get('blocked') or (None if p.gold >= v['price'] else f"金币不足（需要 {v['price']} 金）")
                 v['pool_remaining'] = sess.pool.remaining[sid]

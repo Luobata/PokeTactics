@@ -58,7 +58,7 @@ def _unit(rng, fid, star, item_pool, item=None, picks=None):
     return (piece, item) if item else piece, final
 
 
-def _team(rng, fids, item_pool, carry=None):
+def _team(rng, fids, item_pool, carry=None, ablate=False):
     stars = [3, 3, 2, 2, 2, 2]
     rng.shuffle(stars)
     chosen = rng.sample([f for f in fids if f != carry], 6)
@@ -67,7 +67,11 @@ def _team(rng, fids, item_pool, carry=None):
         stars[0] = 3
         chosen[0] = carry
     for fid, star in zip(chosen, stars):
-        units.append(_unit(rng, fid, star, item_pool))
+        entry, final = _unit(rng, fid, star, item_pool)
+        if ablate:
+            piece = entry[0] if isinstance(entry, tuple) else entry
+            piece.kw_sig_off = rng.random() < .5
+        units.append((entry, final))
     return units
 
 
@@ -99,14 +103,15 @@ def _positions(comp, team, terrain):
 
 
 def play(args):
-    seed, carry = args
+    seed, carry = args[:2]
+    ablate = len(args) > 2 and args[2]
     import combat
     import arena_keywords as kw
     rng = random.Random(seed)
     fids, item_pool = _pools()
     terrain = TERRAINS[seed % len(TERRAINS)]
-    a = _team(rng, fids, item_pool, carry)
-    b = _team(rng, fids, item_pool)
+    a = _team(rng, fids, item_pool, carry, ablate)
+    b = _team(rng, fids, item_pool, None, ablate)
     comp_a, comp_b = [x[0] for x in a], [x[0] for x in b]
     battle = combat.Battle(comp_a, comp_b, random.Random(seed), layout='back', ruleset='arena_v3',
                            stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
@@ -116,6 +121,9 @@ def play(args):
     winner = result['winner']
     reactions = [{row['id'] for row in battle.fx.ledger.view(t) if row['source'] == 'reaction' and row['triggers']}
                  for t in (0, 1)]
+    fired = [{row['id'] for row in battle.fx.ledger.view(t) if row['id'].startswith('sig:')
+              and any(row[k] for k in ('triggers', 'damage', 'heal', 'shield', 'energy', 'estimated', 'prevented'))}
+             for t in (0, 1)]
     out = {'seed': seed, 'winner': winner, 'terrain': terrain, 'sides': []}
     for side, (feats, units) in enumerate(sides):
         feats = set(feats) | {'reaction:' + r for r in reactions[side]}
@@ -124,6 +132,8 @@ def play(args):
         for (entry, final) in team:
             piece, item = entry if isinstance(entry, tuple) else (entry, None)
             unit_rows.append({'final': final, 'star': piece.star,
+                              'sig': not getattr(piece, 'kw_sig_off', False),
+                              'fired': f'sig:{final}' in fired[side],
                               'picks': [kw.option_by_id(k)['impl'] for k in piece.skill_mods],
                               'slots': [kw.option_by_id(k)['slot'] for k in piece.skill_mods], 'item': item})
             feats.add(f'fam:{final}')
@@ -142,8 +152,8 @@ def play(args):
     return out
 
 
-def run(battles, workers, seed0=1, carry=None):
-    jobs = [(seed0 + i, carry) for i in range(battles)]
+def run(battles, workers, seed0=1, carry=None, ablate=False):
+    jobs = [(seed0 + i, carry, ablate) for i in range(battles)]
     if workers <= 1:
         return [play(j) for j in jobs]
     with Pool(workers) as pool:
@@ -205,6 +215,69 @@ def pick_table(rows, min_n=60):
     return {'impl': fold(gaps), 'slot': fold(slot_gaps)}
 
 
+def signature_table(rows):
+    """Per route: win with its signature on vs off (ablation run) and how often it fires."""
+    on, off, fired = defaultdict(list), defaultdict(list), defaultdict(list)
+    for row in rows:
+        for side in row['sides']:
+            for u in side['units']:
+                if u['sig']:
+                    on[u['final']].append(side['win'])
+                    fired[u['final']].append(1. if u['fired'] else 0.)
+                else:
+                    off[u['final']].append(side['win'])
+    out = []
+    for final in sorted(set(on) | set(off)):
+        a, b = on.get(final, []), off.get(final, [])
+        if len(a) < 30 or len(b) < 30:
+            continue
+        se = math.sqrt(.25 / len(a) + .25 / len(b))
+        out.append({'final': final, 'n': len(a) + len(b), 'win_on': round(statistics.mean(a), 3),
+                    'win_off': round(statistics.mean(b), 3), 'gap': round(statistics.mean(a) - statistics.mean(b), 3),
+                    'ci95': round(1.96 * se, 3), 'fire_rate': round(statistics.mean(fired[final]), 3)})
+    return sorted(out, key=lambda r: -r['gap'])
+
+
+def partner_table(rows, min_pair=250, top=3):
+    """Best partners and items per route from co-occurrence on the same side.
+
+    synergy(F, G) = win(F with G) - win(F) - win(G) + overall: positive means the
+    pair wins more together than their separate strengths predict."""
+    single, pair, item = defaultdict(list), defaultdict(list), defaultdict(list)
+    total = []
+    for row in rows:
+        for side in row['sides']:
+            finals = sorted({u['final'] for u in side['units']})
+            total.append(side['win'])
+            for f in finals:
+                single[f].append(side['win'])
+            for i, f in enumerate(finals):
+                for g in finals[i + 1:]:
+                    pair[(f, g)].append(side['win'])
+            for u in side['units']:
+                if u['item']:
+                    item[(u['final'], u['item'])].append(side['win'])
+    base = statistics.mean(total)
+    win = {f: statistics.mean(v) for f, v in single.items()}
+    out = defaultdict(lambda: {'partners': [], 'items': []})
+    for (f, g), ws in pair.items():
+        if len(ws) < min_pair:
+            continue
+        syn = statistics.mean(ws) - win[f] - win[g] + base
+        for a, b in ((f, g), (g, f)):
+            out[a]['partners'].append({'final': b, 'n': len(ws), 'synergy': round(syn, 3)})
+    for (f, key), ws in item.items():
+        if len(ws) < min_pair // 3:
+            continue
+        out[f]['items'].append({'item': key, 'n': len(ws), 'gain': round(statistics.mean(ws) - win[f], 3)})
+    result = {}
+    for f, row in out.items():
+        result[f] = {'win': round(win[f], 3),
+                     'partners': sorted(row['partners'], key=lambda r: -r['synergy'])[:top],
+                     'items': sorted(row['items'], key=lambda r: -r['gain'])[:top]}
+    return result
+
+
 def carry_table(rows, min_n=40):
     groups = {'picks': defaultdict(list), 'pick2': defaultdict(list), 'pick3': defaultdict(list),
               'item_axis': defaultdict(list), 'archetype': defaultdict(list), 'build': defaultdict(list)}
@@ -236,8 +309,24 @@ def main(argv=None):
     ap.add_argument('--carry', type=int, help='family id fixed at 3★ on side A')
     ap.add_argument('--min-n', type=int, default=150)
     ap.add_argument('--json')
+    ap.add_argument('--ablate', action='store_true', help='randomly switch signatures off; report on/off gaps')
+    ap.add_argument('--builds', help='write per-route partner / item recommendations (JSON) to this path')
     args = ap.parse_args(argv)
-    rows = run(args.battles, args.workers, args.seed, args.carry)
+    rows = run(args.battles, args.workers, args.seed, args.carry, args.ablate)
+    if args.builds:
+        report = partner_table(rows)
+        Path(args.builds).write_text(json.dumps({str(k): v for k, v in sorted(report.items())},
+                                                ensure_ascii=False, indent=1, sort_keys=True))
+        print(f'wrote {len(report)} routes to {args.builds}')
+        return
+    if args.ablate:
+        report = signature_table(rows)
+        for r in report:
+            print(f"sig {r['final']:<4} n={r['n']:<6} on={r['win_on']} off={r['win_off']} gap={r['gap']:+.3f} "
+                  f"±{r['ci95']} fire={r['fire_rate']}")
+        if args.json:
+            Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=1))
+        return
     if args.carry is not None:
         report = carry_table(rows, max(40, args.min_n // 2))
         print(json.dumps({k: v for k, v in report.items() if k in ('n', 'win')}, ensure_ascii=False))

@@ -404,11 +404,29 @@ def piece_keyword_view(piece, picks=()):
         final = paths[0][-1]
     main, sub = arena_keywords.FAMILY_AXES[final]
     rows = [_chip(main, 'main'), _chip(sub, 'sub')]
+    import arena_signatures
+    sig = arena_signatures.signature(final)
+    if sig is not None:
+        rows.append({**_chip(sig['keyword'], 'sig'), 'option': sig['name'], 'slot_name': '专属',
+                     'text': sig['text'], 'idea': sig['idea']})
     for key in picks:
         if is_keyword_pick(key):
             option = arena_keywords.option_by_id(key)
             rows.append(_chip(option['keyword'], 'pick', option))
     return rows
+
+
+def build_card_view(piece):
+    import arena_keywords
+    import arena_signatures
+    try:
+        final = arena_keywords.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        paths = [path for _, _, path in arena_keywords.routes() if piece.species_id in path]
+        if not paths:
+            return None
+        final = paths[0][-1]
+    return arena_signatures.build_card(final)
 
 
 def keywords_view(session, seen=()):
@@ -821,6 +839,7 @@ def owned_view_extras(owned, seat):
     extras = {}
     if _seat_ruleset(seat) == 'arena_v3':
         extras['keywords'] = piece_keyword_view(owned.piece, getattr(owned, 'skill_mods', None) or ())
+        extras['build_card'] = build_card_view(owned.piece)
     return {**extras, 'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
             'mod_options': pending_mod_options(owned, seat),
             'is_core': bool(getattr(owned, 'is_core', False)),

@@ -35,7 +35,7 @@
     }
     return node;
   }
-  const ROLE = {main: "主", sub: "副", pick: "★"};
+  const ROLE = {main: "主", sub: "副", pick: "★", sig: "专"};
   const chip = (k, extra = "") => `<span class="kw-chip kw-${esc(k.role || "main")}" style="--kw:${esc(k.color)}" title="${esc((k.option ? k.option + "：" + k.text : k.define) || "")}">${k.role ? `<i>${ROLE[k.role] || ""}</i>` : ""}${esc(k.option || k.name)}${extra}</span>`;
 
   function seenStore() {
@@ -56,8 +56,9 @@
     document.querySelectorAll("#shop [data-shop]").forEach((card) => {
       const p = state.shop[Number(card.dataset.shop)];
       const info = card.querySelector(".shop-info");
-      const rows = p?.keywords || [];
-      decoration(info, "kw-chips", rows.length ? `<div class="kw-chips">${rows.map((k) => chip(k)).join("")}</div>` : "");
+      const rows = (p?.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
+      const sig = (p?.keywords || []).find((k) => k.role === "sig");
+      decoration(info, "kw-chips", rows.length ? `<div class="kw-chips">${rows.map((k) => chip(k)).join("")}${sig ? chip(sig) : ""}</div>` : "");
       // Phones: the chip row would lengthen the shop sheet over the bench; show axis dots on the art.
       decoration(card.querySelector(".shop-art"), "kw-dots", rows.length
         ? `<span class="kw-dots" title="${esc(rows.map((k) => `${k.axis_name}·${k.name}`).join(" / "))}">${rows.map((k) => `<i style="--kw:${esc(k.color)}"></i>`).join("")}</span>` : "");
@@ -68,10 +69,45 @@
     const tiles = [...($("ally-board")?.querySelectorAll("[data-loc]") || []), ...($("bench")?.querySelectorAll("[data-loc]") || [])];
     for (const tile of tiles) {
       const p = ctx.pieceAt(tile.getAttribute("data-loc"));
-      const rows = (p?.keywords || []).filter((k) => k.role !== "pick");
+      const rows = (p?.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
       decoration(tile, "kw-dots", rows.length
         ? `<span class="kw-dots" title="${esc(rows.map((k) => `${k.axis_name}·${k.name}`).join(" / "))}">${rows.map((k) => `<i style="--kw:${esc(k.color)}"></i>`).join("")}</span>` : "");
     }
+  }
+
+  // ------------------------------------------------------------ build card (构筑卡, docs/80)
+  function buildCard(p) {
+    const card = p.build_card;
+    if (!card) return "";
+    const sig = card.signature;
+    const partners = (card.partners || []).map((x) => `<span class="kw-partner">${esc(x.name)}${x.synergy != null ? `<small>+${Math.round(x.synergy * 100)}%</small>` : ""}</span>`).join("");
+    const items = (card.items || []).map((x) => `<span class="kw-partner">${esc(x.name)}<small>+${Math.round(x.gain * 100)}%</small></span>`).join("");
+    const reactions = (card.reactions || []).map((r) => `<span class="kw-word on">${esc(r.name)}<small>${esc(r.keys.join("+"))}</small></span>`).join("");
+    const note = card.source === "lab" ? "搭档与装备来自 20 万场随机对战的胜率统计" : "搭档按词条能组成的反应推荐";
+    return `<div class="kw-sigcard" style="--kw:var(--kw-sig, #c77dff)"><b>专属 · ${esc(sig.name)}</b><span>${esc(sig.text)}</span></div>
+      <details class="kw-build" open><summary>构筑思路 · ${esc(card.idea)}</summary>
+      ${partners ? `<p><i>最佳搭档</i>${partners}</p>` : ""}${items ? `<p><i>推荐装备</i>${items}</p>` : ""}
+      ${reactions ? `<p><i>可参与反应</i>${reactions}</p>` : ""}<p><i>克制它</i><span>${esc(card.counter)}</span></p>
+      <p class="kw-note">${note}</p></details>`;
+  }
+
+  function renderShopDetail() {
+    const card = document.querySelector("#unit-detail .unit-detail-card.shop-detail");
+    const index = ctx.shopSelected?.();
+    const p = index != null ? ctx.state.shop?.[index] : null;
+    if (!card) return;
+    const existing = card.querySelector(".kw-unit");
+    if (!p || !p.build_card) { existing?.remove(); return; }
+    const base = (p.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${buildCard(p)}`;
+    if (existing && existing.__sig === html) return;
+    existing?.remove();
+    const section = document.createElement("section");
+    section.className = "kw-unit";
+    section.innerHTML = html;
+    section.__sig = html;
+    const anchor = card.querySelector(".detail-actions");
+    anchor ? anchor.before(section) : card.append(section);
   }
 
   // ------------------------------------------------------------ unit detail
@@ -81,10 +117,10 @@
     if (!card) return;
     const existing = card.querySelector(".kw-unit");
     if (!p || !(p.keywords || []).length) { existing?.remove(); return; }
-    const base = p.keywords.filter((k) => k.role !== "pick");
+    const base = p.keywords.filter((k) => k.role === "main" || k.role === "sub");
     const picks = p.keywords.filter((k) => k.role === "pick");
     const defs = base.map((k) => `<li><b style="color:${esc(k.color)}">${esc(k.axis_name)}·${esc(k.name)}</b> ${esc(k.define)}</li>`).join("");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -159,6 +195,7 @@
     }
     decorateTiles();
     renderDetail();
+    renderShopDetail();
     relabel(state);
   }
 

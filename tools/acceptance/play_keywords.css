@@ -53,3 +53,14 @@
 .shop-art>.kw-dots{display:none}
 body.layout-phone #shop .kw-chips{display:none}
 body.layout-phone .shop-art>.kw-dots{display:flex;flex-direction:column;top:28px;right:8px}
+.kw-sigcard{margin-top:6px;padding:6px 8px;border-radius:9px;background:linear-gradient(90deg,#f6ecff,#fff);border:1px solid #d9b8f5;display:grid;gap:2px}
+.kw-sigcard b{color:#7b3fb0}
+.kw-sigcard span{color:#3f3550}
+.kw-chip.kw-sig{background:#f1e3ff;border-color:#c99ae9}
+.kw-chip.kw-sig i{color:#7b3fb0}
+.kw-build{margin-top:5px}
+.kw-build summary{cursor:pointer;font-weight:700;color:#4b5a2c;font-size:12px}
+.kw-build p{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.kw-build p>i{font-style:normal;color:#6a7258;margin-right:2px;font-size:11.5px}
+.kw-partner{padding:0 6px;border-radius:6px;background:#eef3e2;font-size:11.5px}
+.kw-partner small,.kw-build .kw-word small{margin-left:3px;color:#6b8a3a}
