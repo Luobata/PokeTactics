@@ -70,7 +70,10 @@ class Gen123Coverage(unittest.TestCase):
         self.assertEqual(new['distribution'], {1: 17, 2: 27, 3: 19, 4: 3, 5: 2})
         self.assertEqual(set(families.build_templates()) - set(families.build_templates(families.FIRST_VERSION)),
                          {sid for sid in families.SPECIES_FAMILY if sid >= 252})
-        self.assertEqual(new['families'][:56], old['families'])
+        # The current pool adds the arena_v3 keyword layer per route (docs/82); everything else matches.
+        strip = lambda rows: [{**f, 'branches': [{k: v for k, v in b.items() if k != 'keywords'} for b in f['branches']]}
+                              for f in rows]
+        self.assertEqual(strip(new['families'][:56]), strip(old['families']))
         self.assertTrue(all(cap == 0 for sid, cap in families.pool_caps().items() if sid not in families.FAMILIES))
 
     def test_reference_playability_matches_selected_pool(self):

@@ -178,7 +178,9 @@ class FamilyPoolTests(unittest.TestCase):
                     b=Battle([p],[families.make_piece(131)],random.Random(5),ruleset='arena_v1',stat_mode='budget_v1')
                     # Deployment panels intentionally exclude bonds and opening passives.
                     unit=Unit(p,0,(0,0),stat_mode='budget_v1')
+                    # The dex shows the rules new runs play: arena_v3 (docs/82).
                     ctx=object.__new__(Battle);ctx.units=[unit];ctx.arena_teams=[[],[]];ctx.arena_growth=[{},{}];ctx.arena_research=[{},{}]
+                    ctx.depth=True;ctx.ruleset='arena_v3'
                     ctx._apply_arena_stats()
                     self.assertEqual(stage['stats']['max_hp'],unit.max_hp)
                     self.assertEqual(stage['stats']['atk'],unit.attack)

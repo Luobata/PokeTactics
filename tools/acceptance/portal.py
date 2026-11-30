@@ -2,6 +2,7 @@
 
 import re
 from html import escape
+from functools import lru_cache
 from urllib.parse import quote
 
 
@@ -115,21 +116,30 @@ def catalog_view(demo, version='species_v1'):
         bonds = catalog_for_templates(templates)
     else:
         raise ValueError('未知竞技目录版本')
+    # The current family pool documents the rules new runs play (arena_v3, docs/78);
+    # the frozen species_v1 / families_v1 catalogs keep their arena_v1 contract.
+    current = version == families.VERSION
+    ruleset = 'arena_v3' if current else arena.RULESET
 
     items = demo.items_mod
+    keyword_of = _item_keywords if current else (lambda key: [])
     item_views = [{
         'id': key, 'name': spec['name'],
         'description': demo._item_effect(key, 'budget_v1'),
         'recipes': [[{'id': part, 'name': items.COMPONENT_NAMES[part]} for part in pair]
                     for pair in spec['pairs'] or ()],
-        'source': ('组件合成；不在回合战利品池中' if key == 'lucky_egg'
+        'source': ('宝物：第 9 轮起的选秀、第 10 轮后击败野怪获得；不能合成' if spec.get('treasure')
+                   else '组件合成；不在回合战利品池中' if key == 'lucky_egg'
                    else '组件合成 / 小回合随机战利品'),
-        'slot': '每只精灵一个装备位，可卸下转移',
+        'slot': ('每只精灵一个装备位（核心与「双持专精」两个）；卸下 1 金，可拆回组件' if current
+                 else '每只精灵一个装备位，可卸下转移'),
+        'keywords': keyword_of(key),
         'global_cap': items.LUCKY_EGG_GLOBAL_CAP if key == 'lucky_egg' else None,
         'copy_rule': (f'全场同时最多 {items.LUCKY_EGG_GLOBAL_CAP} 件，包含所有训练家已装备与仓库中的幸运蛋'
                       if key == 'lucky_egg' else '可重复合成或获得；多名精灵可各装备一件同名道具'),
-        **copy.deepcopy(advice.ITEMS.get(key, {})),
-    } for key, spec in items.catalog(arena.RULESET).items()]
+        **copy.deepcopy(advice.ITEMS.get(key) or (_v3_item_advice(key) if current else {})),
+    } for key, spec in items.catalog(ruleset).items()
+        if not current or (key in items.obtainable(ruleset) or key == 'lucky_egg')]
 
     pokemon_views = []
     dex = pokedex()
@@ -144,7 +154,7 @@ def catalog_view(demo, version='species_v1'):
             family_id = families.SPECIES_FAMILY[sid]
             pool_group = ('稀有 · 限一' if family_id in families.RARE else
                           '入口家族' if sid in selected_families else '进化形态')
-        pokemon_views.append({**demo._piece_view(piece, ruleset=arena.RULESET),
+        pokemon_views.append({**demo._piece_view(piece, ruleset=ruleset),
                               'cost': piece.tier,
                               'pool_total': caps[sid] if caps is not None else arena.pool_cap(sid),
                               'generation': generation,
@@ -152,7 +162,9 @@ def catalog_view(demo, version='species_v1'):
                               'pool_group': pool_group,
                               'bonds': arena_bonds.memberships(sid)})
 
-    build_views = copy.deepcopy(advice.BUILDS)
+    # Hand-written routes predate arena_v2 (several cores use retired items); the current
+    # pool shows the arena_v3 build plans instead (sim/arena_builds.py, docs/81).
+    build_views = [] if current else copy.deepcopy(advice.BUILDS)
     available = list(templates.values())
     for build in build_views:
         for stage_key in ('base_stage', 'transition'):
@@ -165,7 +177,7 @@ def catalog_view(demo, version='species_v1'):
     covered = sum(bool(row.get('trait')) for row in pokemon_views)
     return {'ok': True,
             'version': version,
-            'ruleset': arena.RULESET,
+            'ruleset': ruleset,
             'pokemon': pokemon_views,
             'bonds': bonds,
             'traits': traits,
@@ -190,7 +202,10 @@ def catalog_view(demo, version='species_v1'):
                 'lucky_egg_count_includes_inventory': True,
                 'lucky_egg_in_round_loot': False,
                 'unlisted_pairs_craftable': False,
-                'description': '普通装备可重复获得和合成，多只精灵可以分别携带同名装备；每只精灵只有一个装备位。',
+                'description': ('普通装备可重复获得和合成，多只精灵可以分别携带同名装备。每只精灵一个装备位，核心与「双持专精」两个；'
+                                '卸下 1 金，成品可拆回组件或出售 2 金；第 12 轮起机制装备可觉醒（每局 2 件）。'
+                                '专爱头巾、聚光镜、疾风羽、三色围巾、天气石、亮粉已停用。' if current else
+                                '普通装备可重复获得和合成，多只精灵可以分别携带同名装备；每只精灵只有一个装备位。'),
                 'exception': (f'幸运蛋为经济装备，全场同时最多 {items.LUCKY_EGG_GLOBAL_CAP} 件'
                               '（所有训练家已装备与仓库合计），只能合成，不在回合战利品池中。'),
             },
@@ -199,15 +214,128 @@ def catalog_view(demo, version='species_v1'):
                             'recipes': [row['id'] for row in item_views
                                         if any(key == part['id'] for pair in row['recipes'] for part in pair)]}
                            for key in items.COMPONENT_ORDER],
-            'augments': [{**arena.augment_view(key), **copy.deepcopy(advice.AUGMENTS.get(key, {})),
+            'augments': [{**arena.augment_view(key),
+                          **copy.deepcopy(advice.AUGMENTS.get(key) or (_v3_augment_advice(key) if current else {})),
                           'source': ('完成竞技挑战后进入候选池；机器人永远从基础池抽取'
                                      if key in arena.AUGMENT_LOCKS else
                                      '第 1、7、13 轮，从三个选项中选择一个；同一强化不能重复选择'),
                           **({'unlock_challenge': arena.AUGMENT_LOCKS[key]} if key in arena.AUGMENT_LOCKS else {}),
-                          'scope': '本局全队生效'} for key in arena.AUGMENTS],
+                          'scope': '本局全队生效'} for key in _augment_pool(arena, current)],
+            'plans': _plan_views() if current else None,
             'technique_advice': _technique_advice(),
             'builds': build_views,
             'depth': _depth_catalog()}
+
+
+def _item_keywords(key):
+    import arena_keywords as kw
+    base = key[:-5] if key.endswith('_plus') else key
+    rows = []
+    for keyword, role in kw.ITEM_KEYWORDS.get(base, ()):
+        spec = kw.KEYWORDS[keyword]
+        axis = kw.AXES[spec['axis']]
+        rows.append({'id': keyword, 'name': spec['name'], 'role': kw.ROLE_NAMES[role],
+                     'axis_name': axis['name'], 'color': axis['color']})
+    return rows
+
+
+# ------------------------------------------------------------------ arena_v3 advice
+# Gear and augments added after catalog_advice was written.  Mechanic items reuse
+# arena_mech_items.GUIDE; recommended carriers come from the lab data that also
+# drives the build cards (data/arena_v3_builds.json).
+_GUIDE_CATEGORY = {'输出': 'damage', '坦克': 'survival', '控制': 'control', '联动': 'startup',
+                   '辅助': 'recovery', '经济': 'economy'}
+_DEPTH_ITEM_ADVICE = {
+    'mind_crystal': ('startup', '施法后立即返还 20 能量，每战最多 4 次：让主C的本命更频繁。',
+                     '配回响、充能队；占装备位，没有高价值本命的单位收益低。'),
+    'quick_claw': ('startup', '开战 40 能量，首发本命提前；施法后 3 秒攻速 +25%。',
+                   '只加速前段；长期续航不如心灵水晶。'),
+    'escape_pack': ('survival', '首次低于 40% 生命时撤到后排并获得 20% 护盾，保住脆皮主C。',
+                    '撤退后离开前线，近战主C的输出会中断；每战一次。'),
+    'blast_core': ('counter', '携带者阵亡时对邻格敌人造成其最大生命 25% 的伤害，适合注定要先倒的前排。',
+                   '携带者必须阵亡才生效，等于用装备位换一次爆炸。'),
+}
+_AUGMENT_ADVICE = {
+    'dual_wield': ('economy', '主C能同时带两件成品装备，立即拿到 2 个组件。', '战斗中技能机失效，依赖技能机的阵容慎选。'),
+    'elite_squad': ('survival', '少一个人口换全队生命、攻击 +22%，适合已经成型的高质量阵容。', '人口 -1，羁绊与流派计数会少一只。'),
+    'bond_resonance': ('control', '已激活羁绊计数 +1，凑档更容易，深度断点更早出现。', '人口 -1；羁绊分散时收益很低。'),
+    'fast_track': ('economy', '每轮自动补齐 1–2 费家族的同星对子（每局 3 次），帮低费三星路线提速。', '只对 1–2 费有效，单核与高费广度收益低。'),
+    'free_roll': ('economy', '每轮前两次刷新免费，定向刷新 1 金起：配追星和低费三星。', '不直接增加战斗力，前期血量吃紧时慢热。'),
+    'salvage': ('economy', '卖 2★ 以上棋子额外得组件，拆解免费：适合频繁转型。', '只有出售与拆解时才有收益。'),
+    'treasure_hunter': ('economy', '立即 2 个组件，野怪轮获胜再得 1 个：装备成型更快。', '收益分散在整局，前期强度提升有限。'),
+    'interest_master': ('economy', '利息上限 5→8，存款越多收入越高。', '需要长期存钱，与低费三星的刷新打法冲突。'),
+    'charge_horn': ('startup', '开战时近战冲到最近敌人身边，获得 20% 护盾与 15 能量。', '远程阵容几乎无收益；冲进敌阵可能被集火。'),
+    'vanguard': ('survival', '前排开局获得 20% 护盾，扛住对方第一轮爆发。', '只保护前排，护盾 3 秒后消失。'),
+    'sniper_nest': ('damage', '后排远程射程 +1、攻击 +10%，配远程主C。', '近战阵容无收益；需要站在后排。'),
+    'undying': ('survival', '每场第一个致命伤保留 1 生命并 2 秒减伤 60%。', '只救一次，且是先倒下的那一只。'),
+    'chain_reaction': ('damage', '敌人阵亡时对其邻格敌人造成 12% 最大生命伤害，越打越顺。', '对方分散站位时很难连锁。'),
+    'giant_slayer': ('counter', '对最大生命更高的目标伤害 +22%，克制坦克阵。', '对脆皮阵容无收益。'),
+    'executioner': ('damage', '直接命中把敌人打到 12% 以下时直接击倒，配多段攻击。', '每名攻击者 3 秒冷却；对高护盾目标不稳定。'),
+    'mana_siphon': ('startup', '施放本命后邻格队友 +12 能量，配紧凑站位的施法队。', '需要队友挨在一起，容易吃范围伤害。'),
+    'hold_the_line': ('survival', '本场从未主动移动的单位受伤 -18%，配远程与站桩坦克。', '近战单位一移动就失效。'),
+}
+
+
+@lru_cache(maxsize=1)
+def _builds_index():
+    import json
+    from pathlib import Path
+    path = Path(__file__).resolve().parent.parent.parent / 'data' / 'arena_v3_builds.json'
+    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    carriers = {}
+    for final, row in data.items():
+        for item in row.get('items', []):
+            carriers.setdefault(item['item'], []).append((item['gain'], int(final)))
+    return {key: [f for _, f in sorted(rows, reverse=True)[:6]] for key, rows in carriers.items()}
+
+
+def _v3_item_advice(key):
+    import arena_mech_items
+    import arena_keywords as kw
+    base = key[:-5] if key.endswith('_plus') else key
+    keywords = [kw.KEYWORDS[k]['name'] for k, _ in kw.ITEM_KEYWORDS.get(base, ())]
+    recommended = _builds_index().get(base, [])
+    if base in arena_mech_items.GUIDE:
+        kind, line, links = arena_mech_items.GUIDE[base][:3]
+        link_text = '；'.join(text for _, text, _ in links)
+        counter = '；'.join(kw.KEYWORDS[k]['counter'] for k, _ in kw.ITEM_KEYWORDS.get(base, ())[:1])
+        return {'category': _GUIDE_CATEGORY.get(kind, 'startup'), 'tags': [kind] + keywords,
+                'recommended': recommended, 'advice': line + ('。联动：' + link_text if link_text else '。'),
+                'tradeoff': '占用一个装备位。' + (f'对手的应对：{counter}' if counter else '')}
+    if base in _DEPTH_ITEM_ADVICE:
+        category, line, tradeoff = _DEPTH_ITEM_ADVICE[base]
+        return {'category': category, 'tags': keywords, 'recommended': recommended, 'advice': line, 'tradeoff': tradeoff}
+    return {'tags': keywords, 'recommended': recommended}
+
+
+def _v3_augment_advice(key):
+    import arena_keywords as kw
+    import arena_depth
+    if key not in _AUGMENT_ADVICE:
+        return {}
+    category, line, tradeoff = _AUGMENT_ADVICE[key]
+    keys = [k for k, _ in kw.AUGMENT_KEYWORDS.get(key, ())]
+    recommended = [f for f, (m, _) in sorted(kw.FAMILY_AXES.items(), key=lambda r: (kw.route_cost(r[0]), r[0]))
+                   if m in keys][:6]
+    tags = [kw.KEYWORDS[k]['name'] for k in keys] or list(arena_depth.augment_tags(key))
+    return {'category': category, 'tags': tags, 'recommended': recommended, 'advice': line, 'tradeoff': tradeoff}
+
+
+def _augment_pool(arena, current):
+    if not current:
+        return list(arena.AUGMENTS)
+    import arena_depth
+    pool = (set(arena.AUGMENTS) - arena_depth.V2_EXCLUDED) | set(arena_depth.AUGMENTS)
+    return [key for key in arena.ALL_AUGMENTS if key in pool]
+
+
+def _plan_views():
+    from family_catalog import glossary
+    rows = []
+    for plan in glossary()['plans']:
+        rows.append({**plan, 'category': plan['shape'],
+                     'description': plan['idea']})
+    return rows
 
 
 def _depth_catalog():

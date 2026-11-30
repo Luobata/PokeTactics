@@ -92,7 +92,20 @@ def _candidates(keys, exclude=(), include_sub=True):
     return [final for _, _, final in sorted(rows)]
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=None)
+def _slot_candidates(plan_id):
+    plan = PLANS[plan_id]
+    return tuple((label, keys, count, tuple(_candidates(keys, plan['cores']))) for label, keys, count in plan['slots'])
+
+
 def slot_candidates(plan_id):
+    return [(label, keys, count, list(c)) for label, keys, count, c in _slot_candidates(plan_id)]
+
+
+def _slot_candidates_uncached(plan_id):
     plan = PLANS[plan_id]
     return [(label, keys, count, _candidates(keys, plan['cores'])) for label, keys, count in plan['slots']]
 

@@ -69,7 +69,7 @@
 
   const sections = { pokemon: '精灵', traits: '特性', bonds: '羁绊', items: '道具', techniques: '技能机', augments: '海克斯', builds: '搭配参考' };
   const catalogKind = Object.hasOwn(sections, queryParams.get('tab')) ? queryParams.get('tab') : 'pokemon';
-  const categoryNames = { attack: '攻击特性', defense: '防守特性', support: '辅助特性', damage: '输出', survival: '生存', startup: '启动', recovery: '回复', control: '状态 / 控制', economy: '经济', counter: '反制', element: '属性羁绊', tactic: '战术羁绊' };
+  const categoryNames = { attack: '攻击特性', defense: '防守特性', support: '辅助特性', damage: '输出', survival: '生存', startup: '启动', recovery: '回复', control: '状态 / 控制', economy: '经济', counter: '反制', element: '属性羁绊', tactic: '战术羁绊', reroll: '低费三星', carry: '单核', wide: '高费广度' };
   const categorySymbols = { damage: '↗', survival: '◇', startup: 'ϟ', recovery: '+', control: '◎', economy: '₊', counter: '⊘', element: '◇', tactic: '↔' };
   const catalogLink = (kind, query = '') => `/pokedex${kind === 'pokemon' && !query && !Object.keys(poolParams).length ? '' : '?' + new URLSearchParams({ ...poolParams, ...(kind !== 'pokemon' ? {tab: kind} : {}), ...(query ? {q: query} : {}) })}`;
   const buildLink = (core, id = '') => '/pokedex?' + new URLSearchParams({ ...poolParams, tab: 'builds', core: String(core), ...(id ? { build: id } : {}) }) + (id ? '#build-' + encodeURIComponent(id) : '');
@@ -309,6 +309,10 @@
     });
     loadResourceCatalog();
   }
+  function planCard(plan) {
+    const pill = (c) => `<a class="plan-pill" href="${escape(catalogLink('pokemon', c.name))}">${escape(c.name)}<small>${Number(c.cost)} 费</small></a>`;
+    return `<article class="resource-card plan-card" id="build-${escape(plan.id)}"><div class="resource-card-heading"><span class="resource-icon" aria-hidden="true">✦</span><div><span class="catalog-kind">${escape(plan.shape_name)} · 反应：${escape(plan.reaction)}</span><h2>${escape(plan.name)}</h2></div></div><p class="resource-effect">${escape(plan.idea)}</p><p class="resource-source">${escape(plan.shape_brief)}</p><div class="plan-row"><h3>核心（任选，升星目标）</h3><div class="plan-pills">${arr(plan.cores).map(pill).join('')}</div></div>${arr(plan.slots).map(slot => `<div class="plan-row"><h3>${escape(slot.label)} × ${Number(slot.count)} <small>${arr(slot.candidates).length} 个候选</small></h3><div class="plan-pills">${arr(slot.candidates).map(pill).join('')}</div></div>`).join('')}</article>`;
+  }
   function pokemonReferences(ids, data) {
     return arr(ids).map(sid => data.pokemon.find(p => p.sid === sid)).filter(Boolean).map(p => `<a class="pokemon-reference" href="${escape(catalogLink('pokemon', p.name))}">${sprite(p.sid, '')}<span>${escape(p.name)}</span></a>`).join('');
   }
@@ -398,7 +402,7 @@
     const relatedField = catalogKind === 'items' ? 'item' : catalogKind === 'techniques' ? 'technique' : 'augment';
     const related = data.builds.filter(build => build[relatedField] === row.id || arr(build.teammate_loadouts).some(loadout => loadout[relatedField] === row.id));
     const compatible = catalogKind === 'techniques' ? data.pokemon.filter(p => arr(p.learnable).includes(row.id)).map(p => p.sid) : [];
-    return `<article class="resource-card ${escape(advice.category)}" id="entry-${escape(row.id)}" tabindex="-1"><div class="resource-card-heading"><span class="resource-icon" aria-hidden="true">${escape(categorySymbols[advice.category] || '✧')}</span><div><span class="catalog-kind">${escape(sections[catalogKind])} / ${String(index + 1).padStart(2, '0')} · ${escape(categoryNames[advice.category])}</span><h2>${escape(row.name)}</h2></div></div><div class="resource-tags">${arr(advice.tags).map(tag => `<span>${escape(tag)}</span>`).join('')}</div><p class="resource-effect">${escape(row.description)}</p>${catalogKind === 'items' ? `<div class="resource-recipes"><h3>合成配方</h3>${arr(row.recipes).map(pair => `<p>${pair.map(part => `<a href="${escape(catalogLink('items', part.name))}">${escape(part.name)}</a>`).join('<span class="recipe-plus">+</span>')}</p>`).join('')}</div><p class="resource-source">${escape(row.source)}</p><p class="resource-copy-rule">${escape(row.copy_rule)}</p>` : catalogKind === 'augments' ? `<p class="resource-source">${escape(row.scope)}</p>` : `<p class="resource-source">${escape(row.compatibility)} · 每场一次</p>`}<div class="resource-advice"><h3>怎么搭配</h3><p>${escape(advice.advice)}</p>${catalogKind !== 'techniques' ? `<div class="pokemon-references">${pokemonReferences(advice.recommended, data)}</div>` : `<details class="compatible-pokemon"><summary>可学习精灵 · ${compatible.length} 位</summary><div class="pokemon-references">${pokemonReferences(compatible, data)}</div></details>`}</div><div class="resource-tradeoff"><h3>取舍与边界</h3><p>${escape(advice.tradeoff)}</p></div>${related.map(build => `<a class="build-reference" href="${escape(buildLink(build.core, build.id))}">组合 · ${escape(build.name)} ${arrow}</a>`).join('')}</article>`;
+    return `<article class="resource-card ${escape(advice.category)}" id="entry-${escape(row.id)}" tabindex="-1"><div class="resource-card-heading"><span class="resource-icon" aria-hidden="true">${escape(categorySymbols[advice.category] || '✧')}</span><div><span class="catalog-kind">${escape(sections[catalogKind])} / ${String(index + 1).padStart(2, '0')} · ${escape(categoryNames[advice.category])}</span><h2>${escape(row.name)}</h2></div></div><div class="resource-tags">${arr(advice.tags).map(tag => `<span>${escape(tag)}</span>`).join('')}</div>${arr(row.keywords).length ? `<div class="resource-keywords">${arr(row.keywords).map(k => `<span style="--kw:${escape(k.color)}" title="${escape(k.axis_name)}流派：计入流派共鸣">${escape(k.role)} · ${escape(k.name)}</span>`).join('')}</div>` : ''}<p class="resource-effect">${escape(row.description)}</p>${catalogKind === 'items' ? `<div class="resource-recipes"><h3>合成配方</h3>${arr(row.recipes).map(pair => `<p>${pair.map(part => `<a href="${escape(catalogLink('items', part.name))}">${escape(part.name)}</a>`).join('<span class="recipe-plus">+</span>')}</p>`).join('')}</div><p class="resource-source">${escape(row.source)}</p><p class="resource-copy-rule">${escape(row.copy_rule)}</p>` : catalogKind === 'augments' ? `<p class="resource-source">${escape(row.scope)}</p>` : `<p class="resource-source">${escape(row.compatibility)} · 每场一次</p>`}<div class="resource-advice"><h3>怎么搭配</h3><p>${escape(advice.advice)}</p>${catalogKind !== 'techniques' ? `<div class="pokemon-references">${pokemonReferences(advice.recommended, data)}</div>` : `<details class="compatible-pokemon"><summary>可学习精灵 · ${compatible.length} 位</summary><div class="pokemon-references">${pokemonReferences(compatible, data)}</div></details>`}</div><div class="resource-tradeoff"><h3>取舍与边界</h3><p>${escape(advice.tradeoff)}</p></div>${related.map(build => `<a class="build-reference" href="${escape(buildLink(build.core, build.id))}">组合 · ${escape(build.name)} ${arrow}</a>`).join('')}</article>`;
   }
   async function loadResourceCatalog(force = false) {
     const target = document.getElementById('library-results');
@@ -407,11 +411,23 @@
     try {
       const data = await catalog(force);
       libraryState.catalog = data;
-      libraryState.data = arr(data[catalogKind]);
+      // arena_v3 (families_v2): the 搭配参考 tab shows the build plans (sim/arena_builds.py, docs/81).
+      const plans = catalogKind === 'builds' && Array.isArray(data.plans);
+      libraryState.data = plans ? data.plans : arr(data[catalogKind]);
+      if (plans) {
+        const lead = document.querySelector('.page-head p:not(.eyebrow)') || document.querySelector('.lead');
+        if (lead) lead.textContent = '每个方案是一种阵容形态：核心卡升星，槽位按词条描述，主词条或副词条符合的宝可梦都能填。商店刷不到首选时，用同一槽位的其他候选顶上。';
+        const title = document.querySelector('.page-head h1');
+        if (title) title.textContent = '一个核心，多种凑法。';
+      }
       if (catalogKind !== 'builds') document.querySelector('.head-mark').textContent = String(libraryState.data.length).padStart(2, '0');
       const categories = [...new Set(libraryState.data.map(row => catalogKind === 'techniques' ? data.technique_advice?.[row.id]?.category : row.category))].filter(Boolean);
       document.getElementById('library-filters').innerHTML = filterButton('all', '全部', libraryState.category === 'all') + categories.map(category => filterButton(category, categoryNames[category], libraryState.category === category)).join('');
-      if (catalogKind === 'builds') {
+      if (catalogKind === 'builds' && Array.isArray(data.plans)) {
+        const selector = document.getElementById('build-core');
+        const box = (selector.closest && selector.closest('label')) || selector;
+        if (box.style) box.style.display = 'none';
+      } else if (catalogKind === 'builds') {
         const counts = new Map();
         data.builds.forEach(build => counts.set(build.core, (counts.get(build.core) || 0) + 1));
         const selector = document.getElementById('build-core');
@@ -425,6 +441,8 @@
       }
       if (catalogKind === 'items') {
         const rules = data.equipment_rules || {};
+        const lead = document.querySelector('.page-head p:not(.eyebrow)') || document.querySelector('.lead');
+        if (lead && data.ruleset === 'arena_v3') lead.textContent = '输出、启动、生存或反制。普通装备可重复获得；每只精灵一个装备位（核心两个），带词条的装备计入流派共鸣。';
         document.getElementById('equipment-rules').innerHTML = `<div><strong>装备可以重复。</strong><p>${escape(rules.description)}</p></div><div class="equipment-exception"><strong>幸运蛋数量有上限。</strong><p>${escape(rules.exception)}</p></div>`;
         document.getElementById('component-directory').innerHTML = `<details class="component-directory"><summary>组件与配方 <span>${data.components.length} 种组件 · 点组件打开合成图</span></summary><div class="component-list">${data.components.map(part => `<a href="${escape(recipeLink({ component: part.id }))}" data-recipe-component="${escape(part.id)}"><strong>${escape(part.name)}</strong><span>${part.recipes.length} 种成品可合成 ↗</span></a>`).join('')}</div></details>`;
         document.getElementById('component-directory').hidden = recipeState.view === 'recipes';
@@ -442,7 +460,7 @@
     const filtered = libraryState.data.filter(row => {
       const advice = catalogKind === 'techniques' ? data.technique_advice?.[row.id] || {} : row;
       const ids = catalogKind === 'traits' ? [row.sid ?? row.species] : catalogKind === 'bonds' ? arr(row.members) : catalogKind === 'builds' ? [...buildSpecies(row), ...arr(row.base_stage?.members), ...arr(row.transition?.members)] : catalogKind === 'techniques' ? data.pokemon.filter(p => arr(p.learnable).includes(row.id)).map(p => p.sid) : arr(advice.recommended);
-      const search = [row.id, row.name, row.description, ...arr(row.thresholds).map(tier => tier.effect), row.base_stage?.summary, row.base_stage?.substitutes, row.transition?.summary, ...Object.values(row.upgrades || {}), row.compatibility, row.copy_rule, row.source, advice.advice, advice.tradeoff, categoryNames[advice.category], ...arr(advice.tags), ...arr(row.steps), row.positioning, row.counter, row.alternative, row.trigger, row.playstyle, ...arr(row.synergy), row.counterplay, row.gen2_advice, ...arr(row.recipes).flat().map(part => part.name), ...ids.map(sid => data.pokemon.find(p => p.sid === sid)?.name), ...(catalogKind === 'builds' ? [resourceName('items', row.item), resourceName('techniques', row.technique), resourceName('augments', row.augment), buildTrait(data.pokemon.find(p => p.sid === row.core), row)?.name, ...arr(row.teammate_loadouts).flatMap(loadout => [resourceName('items', loadout.item), resourceName('techniques', loadout.technique), arr(data.pokemon.find(p => p.sid === loadout.sid)?.trait_options).find(option => option.id === loadout.trait)?.name])] : [])].map(value => text(value)).join(' ').toLocaleLowerCase();
+      const search = [row.id, row.name, row.description, row.shape_name, row.reaction, ...arr(row.cores).map(c => c.name), ...arr(row.slots).flatMap(slot => [slot.label, ...arr(slot.candidates).map(c => c.name)]), ...arr(row.thresholds).map(tier => tier.effect), row.base_stage?.summary, row.base_stage?.substitutes, row.transition?.summary, ...Object.values(row.upgrades || {}), row.compatibility, row.copy_rule, row.source, advice.advice, advice.tradeoff, categoryNames[advice.category], ...arr(advice.tags), ...arr(row.steps), row.positioning, row.counter, row.alternative, row.trigger, row.playstyle, ...arr(row.synergy), row.counterplay, row.gen2_advice, ...arr(row.recipes).flat().map(part => part.name), ...ids.map(sid => data.pokemon.find(p => p.sid === sid)?.name), ...(catalogKind === 'builds' ? [resourceName('items', row.item), resourceName('techniques', row.technique), resourceName('augments', row.augment), buildTrait(data.pokemon.find(p => p.sid === row.core), row)?.name, ...arr(row.teammate_loadouts).flatMap(loadout => [resourceName('items', loadout.item), resourceName('techniques', loadout.technique), arr(data.pokemon.find(p => p.sid === loadout.sid)?.trait_options).find(option => option.id === loadout.trait)?.name])] : [])].map(value => text(value)).join(' ').toLocaleLowerCase();
       return (catalogKind !== 'builds' || !libraryState.core || String(row.core) === libraryState.core) && (libraryState.category === 'all' || advice.category === libraryState.category) && (!query || search.includes(query));
     });
     statusCount(document.getElementById('library-count'), filtered.length, libraryState.data.length, `${sections[catalogKind]}条目`);
@@ -456,7 +474,7 @@
       return;
     }
     recipeState.mounted = false;
-    document.getElementById('library-results').innerHTML = filtered.length ? catalogKind === 'builds' ? groupedBuilds(filtered) : `<div class="resource-grid${filtered.length === 1 ? ' single' : ''}">${filtered.map(catalogKind === 'traits' ? traitCard : catalogKind === 'bonds' ? bondCard : resourceCard).join('')}</div>` : empty(catalogKind === 'builds' && libraryState.core ? '这位宝可梦在当前筛选下没有核心路线。核心筛选只显示由它担当核心的方案；队友联动请在精灵图鉴中查看。' : '换个名称、用途、效果或组件试试。');
+    document.getElementById('library-results').innerHTML = filtered.length ? catalogKind === 'builds' && Array.isArray(data.plans) ? `<div class="resource-grid plan-grid">${filtered.map(planCard).join('')}</div>` : catalogKind === 'builds' ? groupedBuilds(filtered) : `<div class="resource-grid${filtered.length === 1 ? ' single' : ''}">${filtered.map(catalogKind === 'traits' ? traitCard : catalogKind === 'bonds' ? bondCard : resourceCard).join('')}</div>` : empty(catalogKind === 'builds' && libraryState.core ? '这位宝可梦在当前筛选下没有核心路线。核心筛选只显示由它担当核心的方案；队友联动请在精灵图鉴中查看。' : '换个名称、用途、效果或组件试试。');
   }
 
   function renderGuide() {
