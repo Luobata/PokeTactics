@@ -51,13 +51,41 @@
     return all;
   }
 
+  // ------------------------------------------------------------ 构筑指引 + 追星 (docs/81)
+  const chaseButton = (p) => p?.family_id != null && !p.rare
+    ? `<button type="button" class="kw-chase${p.chased ? " on" : ""}" data-kw-chase="${Number(p.family_id)}" ${!ctx.canPrep() ? "disabled" : ""}>${p.chased ? "★ 取消追星" : "☆ 追星"}</button>` : "";
+
+  function renderPlans(state) {
+    const data = state.build_plans;
+    const box = ensure("kw-plans", "section", $("synergy-list"), "beforebegin", "kw-plans");
+    if (!box || !data) return;
+    const chase = data.chase.length
+      ? `正在追星：${data.chase.map((c) => `<b>${esc(c.name)}</b> <button type="button" class="kw-chase on" data-kw-chase="${Number(c.family)}">取消</button>`).join("　")}`
+      : `还没有追星：在棋子或商店卡上点「☆ 追星」，最多 ${Number(data.chase_limit)} 个家族，下次刷新起它们在同费用档出现概率 ×${Number(data.chase_weight)}。`;
+    const plan = (p, i) => {
+      const cores = p.cores.map((c) => `<span class="kw-core${c.star >= c.need ? " done" : ""}${c.in_shop ? " shop" : ""}">${esc(c.name)} ${"★".repeat(Math.max(0, c.star))}${"☆".repeat(Math.max(0, c.need - c.star))}</span>`).join("");
+      const slots = p.slots.map((s) => {
+        const cands = s.candidates.map((c) => `<span class="kw-cand${c.owned ? " owned" : ""}${c.in_shop ? " shop" : ""}">${esc(c.name)}<small>${Number(c.cost)}</small></span>`).join("");
+        return `<li><b>${esc(s.label)}</b> ${s.filled.length ? esc(s.filled.join("、")) : ""}${s.missing ? `<em>缺 ${Number(s.missing)}</em>` : " ✓"}<div class="kw-cands">${cands}${s.more ? `<small>…另 ${Number(s.more)} 只</small>` : ""}</div></li>`;
+      }).join("");
+      return `<details class="kw-plan" ${i === 0 ? "open" : ""}><summary><b>${esc(p.name)}</b><span class="kw-shape">${esc(p.shape_name)}</span><span class="kw-bar"><i style="width:${Math.round(p.score * 100)}%"></i></span></summary>
+        <p class="kw-note">${esc(p.idea)}（反应：${esc(p.reaction)}）</p><p class="kw-note">${esc(p.shape_brief)}</p>
+        <p class="kw-cores"><i>核心</i>${cores}<small>可换：${esc(p.core_alternatives.join("、"))}</small></p><ul class="kw-slots">${slots}</ul></details>`;
+    };
+    setHTML(box, `<p class="bond-group-title">构筑指引 <small>最接近你手上棋子的 3 个方案；商店里能用的卡带金框</small></p><p class="kw-note">${chase}</p>${data.plans.map(plan).join("")}<p class="kw-note">其他方案：${data.others.map((o) => `${esc(o.name)}（${esc(o.shape_name)}）`).join("、")}</p>`);
+  }
+
   // ------------------------------------------------------------ shop + tiles
   function renderShop(state) {
     document.querySelectorAll("#shop [data-shop]").forEach((card) => {
       const p = state.shop[Number(card.dataset.shop)];
       const info = card.querySelector(".shop-info");
+      const fit = (p?.plan_fit || [])[0];
+      decoration(info, "kw-fit", fit ? `<div class="kw-fit">✦ ${esc(fit.plan)} · ${esc(fit.slot)}</div>` : "");
+      decoration(card.querySelector(".shop-art"), "kw-chased", p?.chased ? '<span class="kw-chased" title="追星中">★</span>' : "");
       const rows = (p?.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
       const sig = (p?.keywords || []).find((k) => k.role === "sig");
+      if (!info) return;
       decoration(info, "kw-chips", rows.length ? `<div class="kw-chips">${rows.map((k) => chip(k)).join("")}${sig ? chip(sig) : ""}</div>` : "");
       // Phones: the chip row would lengthen the shop sheet over the bench; show axis dots on the art.
       decoration(card.querySelector(".shop-art"), "kw-dots", rows.length
@@ -99,7 +127,7 @@
     const existing = card.querySelector(".kw-unit");
     if (!p || !p.build_card) { existing?.remove(); return; }
     const base = (p.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${buildCard(p)}`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -120,7 +148,7 @@
     const base = p.keywords.filter((k) => k.role === "main" || k.role === "sub");
     const picks = p.keywords.filter((k) => k.role === "pick");
     const defs = base.map((k) => `<li><b style="color:${esc(k.color)}">${esc(k.axis_name)}·${esc(k.name)}</b> ${esc(k.define)}</li>`).join("");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -186,11 +214,13 @@
     document.body.classList.toggle("keyword-edition", Boolean(keywords));
     if (!keywords) {
       $("kw-axes")?.remove();
+      $("kw-plans")?.remove();
       document.querySelectorAll(".kw-chips,.kw-dots,.kw-unit").forEach((node) => node.remove());
       return;
     }
     if (context.reason !== "selection") {
       renderShop(state);
+      renderPlans(state);
       renderAxes(keywords);
     }
     decorateTiles();
@@ -198,6 +228,14 @@
     renderShopDetail();
     relabel(state);
   }
+
+  document.addEventListener("click", async (event) => {
+    const target = event.target.closest("[data-kw-chase]");
+    if (!target || !ctx || !ctx.canPrep()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    await ctx.api("chase", {family: target.dataset.kwChase});
+  }, true);
 
   window.PlayKeywords = {render, seen: () => [...seenStore()]};
 })();

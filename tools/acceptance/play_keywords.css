@@ -64,3 +64,27 @@ body.layout-phone .shop-art>.kw-dots{display:flex;flex-direction:column;top:28px
 .kw-build p>i{font-style:normal;color:#6a7258;margin-right:2px;font-size:11.5px}
 .kw-partner{padding:0 6px;border-radius:6px;background:#eef3e2;font-size:11.5px}
 .kw-partner small,.kw-build .kw-word small{margin-left:3px;color:#6b8a3a}
+/* 构筑指引 + 追星 (docs/81) */
+.kw-plans{margin:6px 0 8px;font-size:12px}
+.kw-plan{margin-top:5px;padding:5px 8px;border-radius:9px;background:#fff;border:1px solid #e1e7cf}
+.kw-plan summary{display:flex;align-items:center;gap:6px;cursor:pointer}
+.kw-shape{font-size:10.5px;padding:0 5px;border-radius:5px;background:#eef1e4;color:#59633f}
+.kw-bar{flex:1;height:5px;border-radius:3px;background:#eef1e4;overflow:hidden;min-width:40px}
+.kw-bar i{display:block;height:100%;background:#7fae4a}
+.kw-cores{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 0}
+.kw-cores>i{font-style:normal;color:#6a7258}
+.kw-cores small{color:#8a9078}
+.kw-core{padding:0 6px;border-radius:6px;background:#f4ecd8;color:#6a4f12}
+.kw-core.done{background:#e3f2d4;color:#2f6a19}
+.kw-core.shop,.kw-cand.shop{box-shadow:0 0 0 2px #e0b23a}
+.kw-slots{margin:4px 0 0;padding-left:14px;display:grid;gap:3px}
+.kw-slots em{font-style:normal;margin-left:4px;color:#b2552f}
+.kw-cands{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}
+.kw-cand{font-size:10.5px;padding:0 4px;border-radius:5px;background:#f0f2e8;color:#59633f}
+.kw-cand small{margin-left:2px;color:#9aa086}
+.kw-cand.owned{background:#e3f2d4;color:#2f6a19;font-weight:700}
+.kw-chase{margin-left:auto;font:inherit;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid #d9b25a;background:#fffaf0;color:#8a6110;cursor:pointer}
+.kw-chase.on{background:#f7d77c;color:#5a3f00}
+.kw-fit{font-size:10.5px;color:#8a6110;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kw-chased{position:absolute;left:6px;bottom:28px;color:#e0a31a;font-size:15px;text-shadow:0 1px 0 #fff;z-index:3}
+body.layout-phone #shop .kw-fit{display:none}

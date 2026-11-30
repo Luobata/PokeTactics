@@ -131,8 +131,12 @@ def sell_value(owned: OwnedPiece) -> int:
     return max(owned.invested - 1, 1)
 
 
+# arena_v3 追星 (docs/81): chased families weigh this much within their cost tier.
+CHASE_WEIGHT = 4
+
+
 def draw_slot(rng: random.Random, level: int, pool: SharedPool,
-              templates: Dict[int, Piece]) -> Optional[int]:
+              templates: Dict[int, Piece], chase=None) -> Optional[int]:
     """抽一格商店：先按等级定档，再在该档有存量的物种中均匀抽。
 
     抽中即从共享池**预留**一张（同一批 4 格可能抽到同种——各自占一张），
@@ -148,7 +152,11 @@ def draw_slot(rng: random.Random, level: int, pool: SharedPool,
         avail = [sid for sid, piece in templates.items()
                  if piece.tier == t and pool.remaining.get(sid, 0) > 0]
         if avail:
-            sid = rng.choice(sorted(avail))
+            ordered = sorted(avail)
+            if chase and set(chase) & set(ordered):
+                sid = rng.choices(ordered, weights=[CHASE_WEIGHT if s in chase else 1 for s in ordered])[0]
+            else:
+                sid = rng.choice(ordered)
             pool.take(sid)
             return sid
     return None  # 全池枯竭（8 人局理论不可达，保底返回 None）
@@ -167,7 +175,8 @@ class Shop:
         for sid in self.slots:
             if sid is not None:
                 self.pool.put(sid)
-        self.slots = [draw_slot(rng, level, self.pool, self.templates)
+        chase = getattr(self, 'chase', None)
+        self.slots = [draw_slot(rng, level, self.pool, self.templates, chase)
                       for _ in range(getattr(self, 'slot_count', SHOP_SLOTS))]
 
     def buy(self, slot: int) -> OwnedPiece:

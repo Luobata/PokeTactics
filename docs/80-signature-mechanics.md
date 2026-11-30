@@ -89,6 +89,8 @@ python3 tools/acceptance/depth_balance_probe.py --edition v3 --seeds 1-320 --wor
 
 改动数值后需要重新生成 `data/arena_v3_builds.json`，否则构筑卡里的搭档与装备推荐会过时。
 
+> 组合构筑（方案、追星、回合节奏）见 [81 号](81-build-plans-and-chase.md)。
+
 ## 4. 73 条路线的专属与构筑
 
 「专属收益」是 8 万场对照中开启专属时的胜率差，以及专属的触发率。

@@ -42,11 +42,13 @@ def _pools():
     return fids, pool
 
 
-def _unit(rng, fid, star, item_pool, item=None, picks=None):
+def _unit(rng, fid, star, item_pool, item=None, picks=None, final=None):
     import arena_families as fam
     import arena_keywords as kw
-    final = rng.choice(fam.FAMILIES[fid][1])[-1]
+    final = final or rng.choice(fam.FAMILIES[fid][1])[-1]
     piece = fam.make_piece(fid, star, final)
+    if star == 1:
+        picks = picks or []
     if picks is None:
         picks = [rng.choice(kw.star_options(final, 2))['id']]
         if star == 3:
@@ -150,6 +152,112 @@ def play(args):
         out['carry'] = {'picks': picks, 'item': item, 'item_axis': item_axis,
                         'archetype': out['sides'][0]['archetype'], 'win': out['sides'][0]['win']}
     return out
+
+
+# (units, core stars, slot stars cycle, max slot cost) per shape and stage.
+# mid ≈ round 10 (levels 5–6), late ≈ round 20 (levels 7–9).
+STAGES = {
+    'mid': {'reroll': (5, (3, 3), (2,), 3), 'carry': (6, (2,), (2, 1), 3), 'wide': (6, (2, 2, 1), (1,), 3)},
+    'late': {'reroll': (7, (3, 3, 3), (2,), 5), 'carry': (8, (3,), (2,), 5), 'wide': (9, (2, 2, 2), (2,), 5)},
+}
+
+
+def _plan_team(rng, plan_id, item_pool, stage='late'):
+    """Instantiate a build plan at a stage: cores, slot units, random candidates per slot."""
+    import arena_builds as ab
+    import arena_keywords as kw
+    plan = ab.PLANS[plan_id]
+    units, core_stars, slot_stars, max_cost = STAGES[stage][plan['shape']]
+    fid_of = {path[-1]: fid for fid, _, path in kw.routes()}
+    cores = rng.sample(plan['cores'], len(core_stars))
+    chosen, used = [], set(cores)
+    for final, star in zip(cores, core_stars):
+        chosen.append(('core', final, 1 if _rare(fid_of[final]) else star))
+    slots = [(label, keys, count, [f for f in cands if kw.route_cost(f) <= max_cost])
+             for label, keys, count, cands in ab.slot_candidates(plan_id)]
+    order = [label for label, keys, count, cands in slots for _ in range(count)]
+    k = 0
+    while len(chosen) < units:
+        label = order[k] if k < len(order) else rng.choice(slots)[0]
+        cands = next(c for l, _, _, c in slots if l == label)
+        pool = [f for f in cands if f not in used]
+        k += 1
+        if not pool:
+            if k > 40:
+                break
+            continue
+        final = rng.choice(pool)
+        used.add(final)
+        star = slot_stars[(len(chosen) - len(cores)) % len(slot_stars)]
+        chosen.append((label, final, 1 if _rare(fid_of[final]) else star))
+    team = []
+    for label, final, star in chosen:
+        entry, _ = _unit(rng, fid_of[final], star, item_pool, final=final)
+        team.append(entry)
+    return team, chosen
+
+
+def _rare(fid):
+    import arena_families as fam
+    return fid in fam.RARE
+
+
+def play_plans(args):
+    seed, pa, pb = args[:3]
+    stage = args[3] if len(args) > 3 else 'late'
+    import combat
+    rng = random.Random(seed)
+    _, item_pool = _pools()
+    terrain = TERRAINS[seed % len(TERRAINS)]
+    a, chosen_a = _plan_team(rng, pa, item_pool, stage)
+    b, chosen_b = _plan_team(rng, pb, item_pool, stage)
+    battle = combat.Battle(a, b, random.Random(seed), layout='back', ruleset='arena_v3',
+                           stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
+                           positions_a=_positions(a, 0, terrain), positions_b=_positions(b, 1, terrain))
+    winner = battle.run()['winner']
+    win = 1. if winner == 0 else .5 if winner is None else 0.
+    return {'a': pa, 'b': pb, 'win': win, 'chosen_a': chosen_a, 'chosen_b': chosen_b, 'stage': stage}
+
+
+def plan_matrix(per_pair, workers, seed0=1, stage='late'):
+    import arena_builds as ab
+    jobs, k = [], 0
+    for pa in ab.PLAN_ORDER:
+        for pb in ab.PLAN_ORDER:
+            if pa == pb:
+                continue
+            for _ in range(per_pair):
+                jobs.append((seed0 + k, pa, pb, stage))
+                k += 1
+    with Pool(workers) as pool:
+        return pool.map(play_plans, jobs, chunksize=max(1, len(jobs) // (workers * 8)))
+
+
+def plan_report(rows):
+    import arena_builds as ab
+    wins, vs = defaultdict(list), defaultdict(list)
+    slot = defaultdict(lambda: defaultdict(list))
+    import arena_keywords as kw
+    for r in rows:
+        wins[r['a']].append(r['win'])
+        wins[r['b']].append(1 - r['win'])
+        vs[(r['a'], r['b'])].append(r['win'])
+        for side, chosen, w in ((r['a'], r['chosen_a'], r['win']), (r['b'], r['chosen_b'], 1 - r['win'])):
+            for label, final, _ in chosen:
+                slot[(side, label, kw.route_cost(final))][final].append(w)
+    overall = {p: round(statistics.mean(v), 3) for p, v in wins.items()}
+    matrix = {f'{a}>{b}': round(statistics.mean(v), 3) for (a, b), v in vs.items()}
+    flex = []
+    for (plan_id, label, cost), table in slot.items():
+        rates = sorted(((statistics.mean(v), len(v), f) for f, v in table.items() if len(v) >= 60), reverse=True)
+        if len(rates) < 2:
+            continue
+        best = rates[0][0]
+        flex.append({'plan': plan_id, 'slot': label, 'cost': cost, 'options': len(rates),
+                     'best': round(best, 3), 'median': round(statistics.median(r[0] for r in rates), 3),
+                     'within5': sum(1 for r in rates if best - r[0] <= .05),
+                     'top': [(ab.name(f), round(m, 3), n) for m, n, f in rates[:3]]})
+    return {'overall': overall, 'matrix': matrix, 'flex': flex}
 
 
 def run(battles, workers, seed0=1, carry=None, ablate=False):
@@ -310,8 +418,20 @@ def main(argv=None):
     ap.add_argument('--min-n', type=int, default=150)
     ap.add_argument('--json')
     ap.add_argument('--ablate', action='store_true', help='randomly switch signatures off; report on/off gaps')
+    ap.add_argument('--plans', type=int, help='battles per ordered pair of build plans (arena_builds)')
+    ap.add_argument('--stage', default='late', choices=('mid', 'late'))
     ap.add_argument('--builds', help='write per-route partner / item recommendations (JSON) to this path')
     args = ap.parse_args(argv)
+    if args.plans:
+        report = plan_report(plan_matrix(args.plans, args.workers, args.seed, args.stage))
+        for p, w in sorted(report['overall'].items(), key=lambda kv: -kv[1]):
+            print(f'plan {p:<10} win={w}')
+        for row in report['flex']:
+            print(f"flex {row['plan']:<10} {row['slot']:<10} cost={row['cost']} options={row['options']} best={row['best']} "
+                  f"median={row['median']} within5={row['within5']} top={row['top']}")
+        if args.json:
+            Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=1))
+        return
     rows = run(args.battles, args.workers, args.seed, args.carry, args.ablate)
     if args.builds:
         report = partner_table(rows)

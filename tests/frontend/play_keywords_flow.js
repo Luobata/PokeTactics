@@ -139,9 +139,21 @@ async function playRoundsUntilStarUp(limit = 12) {
     assert.equal(count(after), count(before) + 1, 'the tapped keyword was recorded');
     // The unit detail shows its keywords, including the new pick.
     await page.locator(`[data-loc="${loc}"]`).first().tap();
-    await page.waitForSelector('#unit-detail .kw-unit .kw-pick', {state: 'attached', timeout: 6000});
+    await page.waitForSelector('#unit-detail .kw-unit .kw-pick', {state: 'attached', timeout: 6000}).catch((e) => { console.error('PAGEERRORS', JSON.stringify(errors)); throw e; });
     assert.ok(await page.locator('#unit-detail .kw-unit .kw-sigcard').count() >= 1, 'unit detail shows the signature');
     assert.ok(await page.locator('#unit-detail .kw-build .kw-partner').count() >= 1, 'build card lists partners');
+    // 追星 from the unit detail, then the 构筑指引 panel shows it.
+    const details = page.locator('button', {hasText: /^详情$/}).first();
+    if (await details.isVisible().catch(() => false)) await details.tap();
+    await page.locator('[data-kw-chase]:visible').first().waitFor({timeout: 6000});
+    if (shots) await page.screenshot({path: `${shots}/detail-sheet.png`});
+    await page.locator('[data-kw-chase]:visible').first().tap();
+    for (let k = 0; k < 30 && !(await stateNow()).build_plans.chase.length; k++) await page.waitForTimeout(200);
+    const chased = (await stateNow()).build_plans;
+    assert.equal(chased.chase.length, 1, 'tapping 追星 chases the family');
+    assert.equal(chased.plans.length, 3, 'three build plans suggested');
+    assert.ok(chased.plans.every((pl) => pl.slots.every((sl) => sl.candidates.length >= 2)), 'every slot offers substitutes');
+    assert.ok(await page.locator('#kw-plans .kw-plan').count() === 3, '构筑指引 lists three plans');
     if (shots) {
       await page.waitForTimeout(400);
       await page.screenshot({path: `${shots}/detail.png`});
@@ -151,6 +163,8 @@ async function playRoundsUntilStarUp(limit = 12) {
         await page.waitForTimeout(600);
         await page.locator('#kw-axes').scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({path: `${shots}/bonds.png`});
+        await page.locator('#kw-plans').scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({path: `${shots}/plans.png`});
         await page.locator('#kw-axes .kw-reactions').first().scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({path: `${shots}/reactions.png`});
       }

@@ -101,7 +101,7 @@ def _can_combine(species_id: int) -> bool:
             and pokedex().next_evolution(species_id) is not None)
 
 
-def power(owned: OwnedPiece, target_types=()) -> int:
+def power(owned: OwnedPiece, target_types=(), ruleset=None) -> int:
     """棋子战力估值：BST × 档案倍率（买入/上场/卖出/对位共用底价）。
 
     目标羁绊不直接加价：首版读数 L2 给目标棋 +150~+250 上场偏置，
@@ -115,7 +115,12 @@ def power(owned: OwnedPiece, target_types=()) -> int:
         value = BUDGET_BY_TIER[owned.piece.tier]
     else:
         value = _species_power(owned.piece.species_id)
-    return int(value * (1, 1.6, 2.5)[getattr(owned.piece, 'star', 1) - 1])
+    star = getattr(owned.piece, 'star', 1)
+    if ruleset == 'arena_v3' and hasattr(owned.piece, 'family_id'):
+        # docs/81: value units by the real v3 curve (cheap 3★ are strong) or bots bench them.
+        from arena_depth import apply_stat_curve, TIER_SCALE
+        return int(value * apply_stat_curve(None, star, owned.piece.tier, ruleset) / TIER_SCALE.get(owned.piece.tier, 1.))
+    return int(value * (1, 1.6, 2.5)[star - 1])
 
 
 class Bot:
@@ -203,7 +208,125 @@ class Bot:
         return r
 
     # ---- 一轮决策主入口（match 每轮准备阶段调用）----
+    def _pw(self, owned, target_types=()):
+        return power(owned, target_types, getattr(self.inventory, 'ruleset', None))
+
+    # ---- arena_v3 build plans (sim/arena_builds.py, docs/81) ----
+    def _plan_on(self):
+        return tactics.is_keywords(getattr(self.inventory, 'ruleset', None)) and self.ability >= 1
+
+    def _owned_finals(self):
+        import arena_keywords as kw
+        best = {}
+        for o in self.all_pieces():
+            try:
+                final = kw.route_final(o.piece.species_id, getattr(o.piece, 'branch_id', None))
+            except KeyError:
+                continue
+            best[final] = max(best.get(final, 0), getattr(o.piece, 'star', 1))
+        return best
+
+    def _plan_cores(self):
+        import arena_builds as ab
+        plan = ab.PLANS[self.kw_plan]
+        return ab.progress(self.kw_plan, self._owned_finals())['cores'], ab.SHAPES[plan['shape']]
+
+    def _plan_done(self):
+        cores, shape = self._plan_cores()
+        return all(star >= need for _, star, need in cores)
+
+    def _core_starved(self):
+        """A core cannot reach its star any more: copies held + left in the pool < copies needed."""
+        import arena_keywords as kw
+        cores, shape = self._plan_cores()
+        fid_of = {path[-1]: fid for fid, _, path in kw.routes()}
+        need_copies = 3 ** (shape['stars'] - 1)
+        for final, star, need in cores:
+            if star >= need:
+                continue
+            fid = fid_of[final]
+            if self.count_species(fid) + self.pool.remaining.get(fid, 0) < need_copies:
+                return True
+        return False
+
+    def _plan_update(self, round_no: int, rng=None, others=()) -> None:
+        import arena_builds as ab
+        if not self._plan_on() or round_no < 3:
+            return
+        owned = self._owned_finals()
+        if getattr(self, 'kw_plan', None) is None:
+            # Each lobby deals the bots different plans (one per seat, rotated by the
+            # game's stream); a bot keeps its dealt plan unless another is clearly ahead.
+            offset = rng.randrange(len(ab.PLAN_ORDER)) if rng is not None else 0
+            prefer = ab.PLAN_ORDER[(self.seat * 5 + offset) % len(ab.PLAN_ORDER)]
+            best = ab.best_plans(owned, top=1)[0]
+            self.kw_plan = (best if ab.progress(best, owned)['score'] >= ab.progress(prefer, owned)['score'] + .3
+                            else prefer)
+            self.kw_plan_history = [(round_no, self.kw_plan)]
+            return
+        if round_no in (8, 12, 16) and not self._plan_done():
+            current = ab.progress(self.kw_plan, owned)['score']
+            taken = {getattr(b, 'kw_plan', None) for b in others if b is not self and b.alive}
+            ranked = [pid for pid in ab.best_plans(owned, top=len(ab.PLAN_ORDER)) if pid not in taken]
+            alt = ranked[0] if ranked else self.kw_plan
+            starved = self._core_starved()
+            if alt != self.kw_plan and (starved or ab.progress(alt, owned)['score'] >= current + .25):
+                self.kw_plan = alt
+                self.kw_plan_history.append((round_no, alt))
+
+    def _plan_chase(self) -> None:
+        """Bots chase their plan's unfinished core families (追星, docs/81)."""
+        import arena_keywords as kw
+        if getattr(self, 'kw_plan', None) is None:
+            return
+        fid_of = {path[-1]: fid for fid, _, path in kw.routes()}
+        cores, shape = self._plan_cores()
+        chase = [fid_of[f] for f, star, need in cores if star < need][:2]
+        self.shop.chase = frozenset(chase) if shape['stars'] == 3 else frozenset()
+
+    def _plan_level_cap(self, round_no: int, target: int) -> int:
+        import arena_builds as ab
+        if not self._plan_on() or getattr(self, 'kw_plan', None) is None:
+            return target
+        shape = ab.SHAPES[ab.PLANS[self.kw_plan]['shape']]
+        if ab.PLANS[self.kw_plan]['shape'] == 'wide':
+            return max(target, min(economy.MAX_LEVEL, 3 + round_no // 3))
+        if round_no < shape['until'] and not self._plan_done() and round_no >= 4:
+            return min(target, shape['level_cap'])
+        return target
+
+    def _plan_rolls(self, round_no: int) -> int:
+        import arena_builds as ab
+        if not self._plan_on() or getattr(self, 'kw_plan', None) is None or self._plan_done():
+            return 0
+        shape = ab.PLANS[self.kw_plan]['shape']
+        if shape == 'reroll' and round_no >= 6 and self.level >= ab.SHAPES['reroll']['level_cap']:
+            return 5
+        if shape == 'carry' and round_no >= 11 and self.level >= ab.SHAPES['carry']['level_cap'] - 1:
+            return 4
+        return 0
+
+    def _plan_bonus(self, piece) -> int:
+        import arena_builds as ab
+        import arena_keywords as kw
+        finals = {path[-1] for _, _, path in kw.routes() if piece.species_id in path}
+        if not finals:
+            return 0
+        bonus = 0
+        cores = {f for f, _, _ in ab.progress(self.kw_plan, self._owned_finals())['cores']}
+        for final in finals:
+            role = ab.fits(self.kw_plan, final)
+            if role == 'core':
+                held = self.count_species(piece.species_id)
+                bonus = max(bonus, (900 if final in cores else 300) + 120 * min(held, 8))
+            elif role is not None:
+                bonus = max(bonus, 260)
+        return bonus
+
     def decide(self, round_no: int, others: list, rng: random.Random) -> None:
+        self._plan_update(round_no, rng, others)
+        if self._plan_on():
+            self._plan_chase()
         if self.ability >= 1:
             self._maybe_buy_xp(round_no, others)
         if self.ability >= 2:
@@ -450,7 +573,7 @@ class Bot:
             # 先有人再升人口：现有棋子连当前人口都填不满时不买经验
             if len(self.all_pieces()) < self.pop() - 1:
                 break
-            if self.level >= self._level_target(round_no, mode, strongest_lv):
+            if self.level >= self._plan_level_cap(round_no, self._level_target(round_no, mode, strongest_lv)):
                 break
             if self.gold - economy.XP_BUY_COST < floor:
                 break
@@ -532,24 +655,26 @@ class Bot:
             off_target = 1 if self.ability >= 2 and not (
                 set(owned.piece.types) & set(self.target_types)) else 0
             unprotected = not self._has_combine_progress(owned.piece.species_id)
-            return (off_target, unprotected, -power(owned, self.target_types))
+            return (off_target, unprotected, -self._pw(owned, self.target_types))
 
         limit = getattr(self, 'bench_capacity', BENCH_SIZE)   # L1/L2 都守 6 格硬上限（设备裁定）；差别在卖谁：
         while len(self.bench) > limit:   # L2 按偏离羁绊优先卖，L1 只看战力
             do_sell(max(self.bench, key=sell_rank))
         while len(self.bench) > getattr(self, 'bench_capacity', BENCH_SIZE):  # 硬上限兜底
-            do_sell(max(self.bench, key=lambda o: -power(o, self.target_types)))
+            do_sell(max(self.bench, key=lambda o: -self._pw(o, self.target_types)))
 
     # ---- 买棋 + 刷新 ----
     def _slot_score(self, sid: int) -> int:
         """L2 买入评分；L1 返回 ±哨兵（只看 fits 布尔）。"""
         piece = self.templates[sid]
         if self.ability <= 1:
+            if getattr(self, 'kw_plan', None) and self._plan_bonus(piece) > 0:
+                return 10 ** 9
             return 10 ** 9 if self._fits(piece) else -1
         # 铺场期（还没凑出主羁绊方向、阵容未满编）：什么都能买
         if not self.target_types and len(self.all_pieces()) < self.pop() + 4:
             return 10 ** 9
-        score = (power(OwnedPiece(piece, piece.tier))
+        score = (self._pw(OwnedPiece(piece, piece.tier))
                  if hasattr(piece, 'family_id') else _species_power(sid))
         copies = self.count_species(sid)
         if hasattr(piece, 'family_id'):
@@ -576,7 +701,7 @@ class Bot:
         if tactics.is_depth(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
             score += self._breakpoint_bonus(piece)
         if tactics.is_keywords(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
-            score += self._axis_bonus(piece)
+            score += (self._plan_bonus(piece) if getattr(self, 'kw_plan', None) else self._axis_bonus(piece))
         return score
 
     def _axis_bonus(self, piece) -> int:
@@ -647,13 +772,17 @@ class Bot:
 
     def _shopping(self, round_no: int, rng: random.Random) -> None:
         reserve = self.reserve(round_no)
+        if self._plan_rolls(round_no):
+            reserve = min(reserve, 10)   # docs/81: rolling plans spend down to 10 gold
         refresh_budget = self.pers["refresh_max"]
         if round_no >= LATE_GAME_ROUND:
             refresh_budget += 2
+        plan_rolls = self._plan_rolls(round_no)
+        refresh_budget += plan_rolls
         if self.ability == 0:
             refresh_budget = 2     # L0 偶尔瞎刷
         refreshes = 0
-        aggressive = self.pers_key == "roller" or (
+        aggressive = self.pers_key == "roller" or bool(plan_rolls) or (
             self.ability >= 2 and self.hp <= 30)
         while True:
             bought = self._buy_pass(round_no, rng, reserve)
@@ -695,11 +824,11 @@ class Bot:
                 # 换仓保护有 3 合 1 进度的复制件
                 def victim_rank(o: OwnedPiece) -> tuple:
                     protected = self._has_combine_progress(o.piece.species_id)
-                    return (protected, power(o, self.target_types))
+                    return (protected, self._pw(o, self.target_types))
                 victim = min(self.bench, key=victim_rank)
                 new_val = self._slot_score(sid) if self.ability >= 2 \
                     else _species_power(sid)
-                if self.ability == 0 or power(victim, self.target_types) < new_val:
+                if self.ability == 0 or self._pw(victim, self.target_types) < new_val:
                     self._unequip(victim)   # S5：卖棋自动卸下回仓库
                     self.gold += shop_mod.sell_owned(victim, self.pool)
                     self.bench.remove(victim)
@@ -724,7 +853,7 @@ class Bot:
         读的是场上实际堆叠数（阈值语义对齐 synergy.THRESHOLDS[0]），
         羁绊关时它只是「跟自然成堆走」的弱偏置，羁绊开时它就是羁绊意识。
         """
-        s = power(owned)
+        s = self._pw(owned)
         if self.ability >= 2:
             s += 80 * sum(1 for t in owned.piece.types if stack.get(t, 0) >= 2)
         return s

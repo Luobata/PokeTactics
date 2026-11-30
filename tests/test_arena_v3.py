@@ -46,7 +46,7 @@ class EditionTest(unittest.TestCase):
             self.assertEqual(getattr(b.units[0], 'kw_on', False), expected, ruleset)
 
     def test_v3_star_curve(self):
-        self.assertEqual(arena_depth.apply_stat_curve(None, 3, 1, 'arena_v3') / arena_depth.TIER_SCALE[1], 2.6)
+        self.assertAlmostEqual(arena_depth.apply_stat_curve(None, 3, 3, 'arena_v3') / arena_depth.TIER_SCALE[3], 2.6)
         self.assertEqual(arena_depth.apply_stat_curve(None, 3, 1, 'arena_v2') / arena_depth.TIER_SCALE[1], 3.2)
 
     def test_v3_battle_is_deterministic(self):
@@ -160,7 +160,7 @@ class PickTest(unittest.TestCase):
         """Smoke: random 2★/3★ teams with every pick type; nearly every impl must show up in a ledger."""
         fids = sorted(families.FAMILIES)
         seen, impls = set(), set()
-        for seed in range(160):
+        for seed in range(320):
             rng = random.Random(seed)
             teams = []
             for _ in range(2):

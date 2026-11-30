@@ -34,6 +34,8 @@ TIER_SCALE = {1: 1.20, 2: 1.04, 3: .94, 4: .92, 5: .90}
 STAR_MULT = (1., 1.8, 3.2)
 # arena_v3: part of the star budget moves from multipliers into keyword picks (docs/76 §4).
 STAR_MULT_V3 = (1., 1.6, 2.6)
+# docs/81: nine copies of a cheap card cost rolls and levels, so cheap 3★ pay more.
+STAR3_BY_TIER_V3 = {1: 3.3, 2: 3.0}
 
 # --------------------------------------------------------------- stage terrain
 # Cells are local to each team: row 0 = front row, row 2 = back row, col 0..5.
@@ -487,6 +489,8 @@ def has_item(unit, key):
 def apply_stat_curve(unit, star, tier, ruleset=RULESET):
     scale = TIER_SCALE.get(tier, 1.)
     curve = STAR_MULT_V3 if ruleset == 'arena_v3' else STAR_MULT
+    if ruleset == 'arena_v3' and star == 3:
+        return STAR3_BY_TIER_V3.get(tier, curve[2]) * scale
     return curve[star - 1] * scale
 
 

@@ -1460,6 +1460,8 @@ class Session:
     def _roll_player_shop(self, rng) -> None:
         # 2026-09-14 平衡 pass：sim SHOP_SLOTS 已对齐 4 格（docs/10 裁定），
         # bot 与玩家同规则，适配层不再裁第 5 格
+        if self.is_depth:
+            arena_session.sync_chase(self.player)   # arena_v3 追星 (docs/81)
         self.player.shop.roll(rng, self.player.level)
 
     def _enemy_rows(self, board: list):
@@ -2769,6 +2771,7 @@ def state_json(sess, lite=False) -> dict:
             v.update(arena_session.owned_view_extras(o, p))
         bench.append(v)
     shop = []
+    plan_top = None
     for i in range(sess.shop_slots):
         sid = p.shop.slots[i]
         if sid is None:
@@ -2805,6 +2808,11 @@ def state_json(sess, lite=False) -> dict:
                 if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
                     v['keywords'] = arena_session.piece_keyword_view(template)
                     v['build_card'] = arena_session.build_card_view(template)
+                    v['family_id'] = getattr(template, 'family_id', None)
+                    v['chased'] = v['family_id'] in arena_session.chase_of(p)
+                    if plan_top is None:
+                        plan_top = [row['id'] for row in arena_session.plans_view(sess)['plans']]
+                    v['plan_fit'] = arena_session.shop_plan_fit(sess, template, plan_top)
                 v['buyable'] = 'blocked' not in v and p.gold >= v['price']
                 v['reason'] = v.get('blocked') or (None if p.gold >= v['price'] else f"金币不足（需要 {v['price']} 金）")
                 v['pool_remaining'] = sess.pool.remaining[sid]
@@ -2977,6 +2985,7 @@ def state_json(sess, lite=False) -> dict:
             st['depth'] = _depth_view(sess)
         if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
             st['keywords'] = arena_session.keywords_view(sess, getattr(sess, 'kw_seen', ()))
+            st['build_plans'] = arena_session.plans_view(sess)
         # Read-only explanations for the prep moments (docs/62): augment fit,
         # machine learners, skill cards, recipe matrix, equip carriers.
         try:
@@ -3963,6 +3972,11 @@ def _apply_action(params: dict):
                                  params.get("component", ""))
             elif cmd == "sell_item":
                 msg = act_sell_item(sess, params.get("item", ""))
+            elif cmd == "chase":
+                try:
+                    msg = arena_session.toggle_chase(sess, sess.player, int(params.get("family", -1)))
+                except ValueError as exc:
+                    raise DemoError(str(exc)) from exc
             elif cmd == "choose_mod":
                 msg = act_choose_mod(sess, params.get("loc", ""), params.get("mod", ""))
             elif cmd == "core":

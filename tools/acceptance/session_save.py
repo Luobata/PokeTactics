@@ -130,6 +130,7 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     'b36e14e3529473551037c79569fabfcad1d4ea620326b4de5aff47837917616e',  # ea7ef77 arena_v3 balance pass
     'cc7d9fad03de87b94f89078c7bab3999dfd654c13f0cd388e7eb4c0a8a9049ce',  # 630f8c0..f6fca9b arena_v3 keyword UI
     'd5311c687d5d11514e320a78243aad9eac4faacc6e205b6ffcd4e3f436b72041',  # 065e791 arena_v3 balance pass 2
+    'd58ae32183fde8f01eb1cbd298583365a6f423f3ef670d2b43d11f03cea0b689',  # 3d04fd8 arena_v3 signatures
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})
@@ -1602,7 +1603,7 @@ class SessionCodec:
         """Per-seat arena_v2 state. Keys added later default when absent."""
         import arena_depth
         numeric = ('free_refreshes', 'relief', 'sims', 'targeted', 'fast_track', 'awakened', 'climate_swap')
-        known = set(numeric) | {'draft_uid', 'order', 'quests', 'quests_done'}
+        known = set(numeric) | {'draft_uid', 'order', 'quests', 'quests_done', 'chase'}
         if not isinstance(counters, dict) or not {'free_refreshes', 'relief', 'sims'} <= set(counters) \
                 or set(counters) - known:
             raise ValueError('深度竞技席位计数无效')
@@ -1625,6 +1626,14 @@ class SessionCodec:
             raise ValueError('羁绊任务记录无效')
         state['quests'] = {k: integer(v, 0, 100, 'quest') for k, v in quests.items()}
         state['quests_done'] = list(done)
+        if 'chase' in counters:
+            import arena_families
+            chase = counters['chase']
+            if (not isinstance(chase, list) or len(chase) > 2 or len(set(chase)) != len(chase)
+                    or any(type(f) is not int or f not in arena_families.FAMILIES or f in arena_families.RARE
+                           for f in chase)):
+                raise ValueError('追星记录无效')
+            state['chase'] = list(chase)
         return state
 
     @staticmethod

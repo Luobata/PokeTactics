@@ -429,6 +429,87 @@ def build_card_view(piece):
     return arena_signatures.build_card(final)
 
 
+# ------------------------------------------------------------------ 追星 (docs/81)
+CHASE_LIMIT = 2
+
+
+def chase_of(seat):
+    return list((getattr(seat, 'depth', None) or {}).get('chase', ()))
+
+
+def sync_chase(seat):
+    shop = getattr(seat, 'shop', None)
+    if shop is not None:
+        shop.chase = frozenset(chase_of(seat))
+
+
+def toggle_chase(session, seat, family_id):
+    """Add / remove a chased family (arena_v3 only, at most CHASE_LIMIT)."""
+    import arena_families
+    if not is_keywords(session):
+        raise ValueError('当前规则没有追星')
+    if family_id not in arena_families.FAMILIES or family_id in arena_families.RARE:
+        raise ValueError('这个家族不能追星')
+    chase = chase_of(seat)
+    name = session.templates[family_id].name if family_id in getattr(session, 'templates', {}) else str(family_id)
+    if family_id in chase:
+        chase.remove(family_id)
+        message = f'取消追星：{name}'
+    else:
+        if len(chase) >= CHASE_LIMIT:
+            raise ValueError(f'最多同时追星 {CHASE_LIMIT} 个家族')
+        chase.append(family_id)
+        message = f'开始追星：{name}（下次刷新起，同费用档里出现概率 ×{__import__("shop").CHASE_WEIGHT}）'
+    seat_state(seat)['chase'] = chase
+    sync_chase(seat)
+    return message
+
+
+def _finals_of(piece):
+    import arena_keywords
+    return {path[-1] for _, _, path in arena_keywords.routes() if piece.species_id in path}
+
+
+def plans_view(session):
+    """构筑指引 (docs/81): the three plans closest to the player's units, with shop matches."""
+    import arena_builds
+    import arena_keywords
+    seat = session.player
+    owned = {}
+    for o in seat.all_pieces():
+        try:
+            final = arena_keywords.route_final(o.piece.species_id, getattr(o.piece, 'branch_id', None))
+        except KeyError:
+            continue
+        owned[final] = max(owned.get(final, 0), getattr(o.piece, 'star', 1))
+    shop = set()
+    for sid in seat.shop.slots:
+        if sid is not None:
+            shop |= _finals_of(seat.templates[sid])
+    top = arena_builds.best_plans(owned, top=3)
+    chase = chase_of(seat)
+    return {'plans': [arena_builds.plan_view(pid, owned, shop) for pid in top],
+            'others': [{'id': pid, 'name': arena_builds.PLANS[pid]['name'],
+                        'shape_name': arena_builds.SHAPES[arena_builds.PLANS[pid]['shape']]['name']}
+                       for pid in arena_builds.PLAN_ORDER if pid not in top],
+            'chase': [{'family': fid, 'name': seat.templates[fid].name if fid in seat.templates else str(fid)}
+                      for fid in chase],
+            'chase_limit': CHASE_LIMIT, 'chase_weight': __import__('shop').CHASE_WEIGHT}
+
+
+def shop_plan_fit(session, template, top):
+    """Which of the player's top plans a shop card fits (core or slot)."""
+    import arena_builds
+    rows = []
+    for pid in top:
+        for final in _finals_of(template):
+            role = arena_builds.fits(pid, final)
+            if role:
+                rows.append({'plan': arena_builds.PLANS[pid]['name'], 'slot': '核心' if role == 'core' else role})
+                break
+    return rows
+
+
 def keywords_view(session, seen=()):
     """Axis resonance and reaction catalogue for the player's board (arena_v3)."""
     import arena_keywords as kw
@@ -840,6 +921,8 @@ def owned_view_extras(owned, seat):
     if _seat_ruleset(seat) == 'arena_v3':
         extras['keywords'] = piece_keyword_view(owned.piece, getattr(owned, 'skill_mods', None) or ())
         extras['build_card'] = build_card_view(owned.piece)
+        extras['family_id'] = getattr(owned.piece, 'family_id', None)
+        extras['chased'] = extras['family_id'] in chase_of(seat)
     return {**extras, 'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],
             'mod_options': pending_mod_options(owned, seat),
             'is_core': bool(getattr(owned, 'is_core', False)),

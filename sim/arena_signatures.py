@@ -162,12 +162,12 @@ _sig(200, '梦魇吞噬', '【施法命中】受控的目标再失去 10 能量�
 _sig(214, '超级角击', '【低血时】首次降到 50% 以下：下一次本命 +40%，5 秒攻速 +25%',
      '残血爆发：把一次大招打到最痛', 'last_stand', 'low',
      [('next_bonus', .40, 'self'), ('haste', .25, 5., 'self')], ('low', 'next cast'), thr=.5, limit=1)
-_sig(215, '冰爪', '【普攻第 3 次】目标叠 1 层〔寒霜〕',
+_sig(215, '冰爪', '【普攻第 3 次】目标叠 1 层〔寒霜〕并受到 30% 追加伤害',
      '连击冻人：普攻把敌人一点点冻住', 'frost', 'basic',
-     [('marks', 'frost', 1, 'target')], ('basic', 'frost'), n=3)
-_sig(124, '恶魔之吻', '【施法命中】目标叠 2 层〔寒霜〕；受控的目标再受到 6% 最大生命伤害',
+     [('marks', 'frost', 1, 'target'), ('dmg', 'lost', .3, 'target')], ('basic', 'frost'), n=3)
+_sig(124, '恶魔之吻', '【施法命中】目标叠 2 层〔寒霜〕；受控的目标再受到 9% 最大生命伤害',
      '冰控法师：减速、冰冻、打控', 'frost', 'cast_hit',
-     [('marks', 'frost', 2, 'target'), ('dmg_if_controlled', 'tmax', .06, 'target')], ('cast_hit', 'frost'))
+     [('marks', 'frost', 2, 'target'), ('dmg_if_controlled', 'tmax', .09, 'target')], ('cast_hit', 'frost'))
 _sig(125, '雷电拳', '【普攻命中】带〔感电〕或麻痹的目标追加 50% 伤害并再叠 1 层〔感电〕（每秒一次）',
      '麻痹收割：配感电铺场', 'shock', 'hit',
      [('dmg', 'lost', .5, 'target'), ('marks', 'shock', 1, 'target')], ('hit', 'para bonus'),
@@ -189,15 +189,15 @@ _sig(350, '神秘之泉', '【队友危急】2 格内队友首次降到 30% 以�
      [('heal', .15, 'patient')], ('ally_low', 'rescue heal'), thr=.3)
 
 # ------------------------------------------------------------------ 3 费
-_sig(65, '念力重放', '【施法命中】对带〔破绽〕的目标追加 40% 回响',
+_sig(65, '念力重放', '【施法命中】对带〔破绽〕的目标追加 30% 回响',
      '回响刺客：先破绽再瞬移斩首', 'echo', 'cast_hit',
-     [('echo', .40, 'target')], ('cast_hit', 'echo@exposed'), cond=(('exposed',),))
+     [('echo', .30, 'target')], ('cast_hit', 'echo@exposed'), cond=(('exposed',),))
 _sig(80, '慢吞吞', '【受击时】掠走攻击者 6 能量，自己回复 3%（2 秒一次）',
      '掠能坦：越挨打越拖慢对面', 'drain', 'hurt',
      [('drain', 6, 'attacker'), ('heal', .03, 'self')], ('hurt', 'drain attacker'), cd=2.)
-_sig(91, '贝壳连射', '【施法命中】再连发 3 枚冰锥，各 15% 伤害并各叠 1 层〔寒霜〕',
+_sig(91, '贝壳连射', '【施法命中】再连发 3 枚冰锥，各 22% 伤害并各叠 1 层〔寒霜〕',
      '冰冻炮台：一次大招直接把目标冻住', 'frost', 'cast_hit',
-     [('multihit', .15, 3, 'frost', 'target')], ('cast_hit', 'multihit frost'))
+     [('multihit', .22, 3, 'frost', 'target')], ('cast_hit', 'multihit frost'))
 _sig(230, '龙之波动', '【施法命中】主目标和邻格敌人都进入 10% 破绽 3 秒',
      '群体破绽：为全队打开集火窗口', 'exposed', 'cast_hit',
      [('expose', .10, 3., 'target'), ('expose', .10, 3., 'adj')], ('cast_hit', 'expose aoe'))
@@ -211,9 +211,9 @@ _sig(128, '怒火冲撞', '【低血时】首次降到 50% 以下：净化异常
      '不可阻挡：反控制的前排冲锋', 'last_stand', 'low',
      [('cleanse', 'self'), ('ctrl_immune', 3., 'self'), ('haste', .30, 3., 'self')], ('low', 'unstoppable'),
      thr=.5, limit=1)
-_sig(131, '冰之歌', '【开战】全体队友获得 6% 护盾，3 格内敌人叠 1 层〔寒霜〕',
+_sig(131, '冰之歌', '【开战】全体队友获得 10% 护盾，3 格内敌人叠 1 层〔寒霜〕',
      '冰盾指挥：开局护全队，配寒霜与碎冰', 'shield', 'start',
-     [('shield', .06, 'team'), ('marks', 'frost', 1, 'near3')], ('start', 'team shield+frost'))
+     [('shield', .10, 'team'), ('marks', 'frost', 1, 'near3')], ('start', 'team shield+frost'))
 _sig(142, '岩石封锁', '【击退时】被击退的敌人失去 10 能量（2 秒一次）',
      '推人断能：每次击退都延后敌人的大招', 'drain', 'knock',
      [('drain', 10, 'target')], ('knock', 'drain'), cd=2.)

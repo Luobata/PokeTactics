@@ -69,6 +69,9 @@ def play(seed, edition=None):
                                       'items': [k for k in (o.item, getattr(o, 'extra_item', None)) if k],
                                       'keywords': list(arena_session.piece_keywords(o))})
                     snapshots[bot.seat]['units'] = units
+                    snapshots[bot.seat]['plan'] = getattr(bot, 'kw_plan', None)
+                    snapshots[bot.seat]['plan_history'] = list(getattr(bot, 'kw_plan_history', []))
+                    rounds = snapshots[bot.seat].setdefault('_events', None)
 
     while s.phase != 'over':
         if s.phase == 'battle':
