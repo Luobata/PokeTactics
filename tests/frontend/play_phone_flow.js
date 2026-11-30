@@ -110,6 +110,16 @@ async function phone(browser, sid, viewport) {
   assert.ok(card != null, `${tag}: an affordable shop card`);
   await page.tap(`#shop [data-shop="${card}"]`);
   await page.waitForSelector('.shop-quick-buy');
+  // Selecting a card shifts the bench by a few pixels; measure once two frames agree.
+  await page.evaluate(() => new Promise((resolve) => {
+    let last = '';
+    const step = (n) => requestAnimationFrame(() => {
+      const now = [document.querySelector('.bench-area').getBoundingClientRect().bottom,
+        document.getElementById('stage-drawer').getBoundingClientRect().top].join();
+      if ((now === last && n > 1) || n > 60) resolve(); else { last = now; step(n + 1); }
+    });
+    step(0);
+  }));
   const geo = await page.evaluate(() => ({
     bench: document.querySelector('.bench-area').getBoundingClientRect().bottom,
     fight: document.getElementById('fight-button').getBoundingClientRect().bottom,

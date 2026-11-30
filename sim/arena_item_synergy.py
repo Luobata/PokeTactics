@@ -450,7 +450,8 @@ def _h_res_impact_2(battle, inst, source, target, t, **_):
     if source is None or source.team != inst.team or target.team == inst.team:
         return
     d = _d()
-    amount = max(source.attack, source.sp_attack) * .35
+    # arena_v3 (docs/79): impact families are already strong bodies there; 25%.
+    amount = max(source.attack, source.sp_attack) * (.25 if getattr(battle, 'keywords', False) else .35)
     victims = [target] + _enemies_near(battle, source, target, 1, exclude=(target,))
     dealt = 0
     for i, victim in enumerate(victims):
@@ -504,9 +505,11 @@ def _h_res_guard_2(battle, inst, t, **_):
         if not mates:
             continue
         mate = min(mates, key=lambda m: (m.max_hp, m.local_idx))
-        if d._shield(battle, holder, mate, holder.max_hp * .12, t, 'res_guard_2'):
+        # arena_v3 (docs/79): every guard-keyword unit is a holder there, so 7% instead of 12%.
+        share = .07 if getattr(battle, 'keywords', False) else .12
+        if d._shield(battle, holder, mate, holder.max_hp * share, t, 'res_guard_2'):
             shielded += 1
-            fire(battle, inst, mate, t, label='守护共鸣', kind='shield', value=int(holder.max_hp * .12),
+            fire(battle, inst, mate, t, label='守护共鸣', kind='shield', value=int(holder.max_hp * share),
                  spend=False)
     if shielded:
         inst.spend(t)
@@ -520,7 +523,9 @@ def _h_res_guard_4(battle, inst, source, target, actual_hp, t, **_):
         return
     holders.discard(target.idx)
     taunted = _taunt_around(battle, target, t, 2.)
-    _d()._shield(battle, target, target, target.max_hp * .15, t, 'res_guard_4')
+    # arena_v3 (docs/79): guard is the most common axis there, so its tier-4 shield is 10%.
+    _d()._shield(battle, target, target, target.max_hp * (.10 if getattr(battle, 'keywords', False) else .15),
+                 t, 'res_guard_4')
     battle._emit_state(target, t)
     fire(battle, inst, target, t, label='守护挺身', kind='buff', value=taunted, spend=False, camera='focus')
 
@@ -532,9 +537,10 @@ def _h_res_strike_2(battle, inst, unit, target, t, actual_hp, **_):
         return
     counts = inst.state.setdefault('n', {})
     counts[unit.idx] = counts.get(unit.idx, 0) + 1
-    if counts[unit.idx] % 5:
+    v3 = getattr(battle, 'keywords', False)   # arena_v3 (docs/79): every 4th hit, 50%
+    if counts[unit.idx] % (4 if v3 else 5):
         return
-    dealt = _d()._indirect_damage(battle, unit, target, actual_hp * .4, t)
+    dealt = _d()._indirect_damage(battle, unit, target, actual_hp * (.5 if v3 else .4), t)
     if dealt:
         fire(battle, inst, target, t, label='连击追打', kind='damage', value=dealt, spend=False)
 
@@ -546,7 +552,7 @@ def _h_res_strike_4(battle, inst, unit, killer, t, **_):
     hasted = 0
     for mate in battle.units:
         if mate.alive and mate.team == killer.team and mate is not killer and d._dist(mate, killer) <= 2:
-            _haste(mate, t, 2., .20)
+            _haste(mate, t, *((3., .30) if getattr(battle, 'keywords', False) else (2., .20)))
             battle._emit_state(mate, t)
             hasted += 1
     if hasted:

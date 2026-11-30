@@ -607,7 +607,8 @@ class Bot:
         if any(set(spec['keys']) <= present | {main, sub} and not set(spec['keys']) <= present
                for spec in kw.REACTIONS.values()):
             bonus += 150
-        return bonus
+        # docs/79: scale by cost so an axis never outbids a much stronger card (1 费 ×0.5, 3 费 ×1.5).
+        return int(bonus * piece.tier / 2)
 
     def _breakpoint_bonus(self, piece) -> int:
         """arena_v2: a new family that moves a type toward its depth breakpoint."""

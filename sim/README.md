@@ -17,6 +17,7 @@ PokeTactics 的核心迭代杠杆：**调一次数值在表现层要重做一局
 | `experiment_tiering.py` | 档位重排对照实验：旧档位（按进化阶段）vs 新档位（按形态 BST），档内 BST 方差/极差 + 同档内战胜率带宽 + 确定性回归 |
 | `arena_keywords.py` | arena_v3 机制词条层（docs/76、77）：6 轴 18 词条、乘区、反应、流派、家族升星词条池、全部现有来源的标注与覆盖统计；战斗结算见 `arena_v3.py`。`python3 sim/arena_keywords.py` 打印覆盖表 |
 | `arena_v3.py` | arena_v3 战斗层（docs/78）：词条层数、升星词条结算、反应、流派与场地词条；只在 `battle.keywords` 为真时执行 |
+| `keyword_lab.py` | arena_v3 随机对照战斗实验台（docs/79）：特性 / 词条 / 流派档位的胜率差、同家族内升星选项比较、`--carry` 固定主 C 看构筑多样性 |
 | `keyword_amplify.py` | 组合放大模型：协同系数（1+1>2）、乘法与复利的区分、刹车；`python3 sim/keyword_amplify.py` 打印 12 个组合的实测 |
 
 ## 用法

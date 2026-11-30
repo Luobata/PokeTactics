@@ -241,7 +241,7 @@ REACTIONS = {
                       effect='直接命中 +40%（处刑区）',
                       form='zone', zone='execute', params={'bonus': .40}),
     'spike_trap': dict(name='钉刺', keys=('impact', 'field'), need='击退落点在己方布场格',
-                       effect='布场效果 ×2，并定身 0.5 秒',
+                       effect='定身 0.5 秒并受到 5% 最大生命伤害',
                        form='doubler', zone='count', params={'mult': 2., 'root': .5}),
     'resonance': dict(name='共振', keys=('charge', 'echo'), need='满能时收到充能',
                       effect='溢出的能量使下一次本命回响 +30%',
@@ -260,17 +260,18 @@ REACTIONS = {
 # ------------------------------------------------------------------ resonance
 RESONANCE_THRESHOLDS = (2, 4, 6)
 RESONANCE = {
-    'affliction': ('施加异常层时，施加者 +8 能量（2 秒一次）',
-                   '带异常的敌人倒下时，层数传染给最近的敌人',
+    'affliction': ('成员施加异常或叠异常层时 +8 能量（每名成员 2 秒一次）',
+                   '带异常层的敌人倒下时，层数各传染一半给 2 格内最近的敌人',
                    '所有异常上限 +2，反应伤害 +25%'),
-    'suppression': ('破绽、威压持续 +1 秒', '受控结束时目标获得 2 秒破绽',
-                    '处刑只需二者之一，加成减半'),
-    'position': ('击退附带冲击伤害', '被击退者眩晕 0.8 秒', '开战时在敌方前排布 2 格己方场地'),
+    'suppression': ('成员施加的破绽、威压 +1 秒；成员对受控或带破绽的目标伤害 +8%',
+                    '成员命中受控且无破绽的敌人时，施加 12% 破绽 3 秒',
+                    '处刑只需破绽或受控之一，加成 +25%'),
+    'position': ('击退附带冲击伤害（击退者攻击 25%，落点邻格一半）', '被击退者眩晕 0.8 秒', '开战时在敌方前排铺岩钉'),
     'tempo': ('施放本命后为能量最低的队友 +10', '首次施放本命后返还 30 能量',
               '每场第一次溢能必定触发共振'),
-    'guard': ('开战为最脆弱的邻格队友加盾', '首次半血时嘲讽并加盾', '护盾被打破时恢复破盾量 20% 的生命'),
-    'offense': ('每第 5 次普攻追打 40%', '击倒后邻近队友攻速 +20%',
-                '扩散与连击的追打也能触发「直接命中时」词条'),
+    'guard': ('开战时成员为生命最低的邻格队友加自身最大生命 7% 的护盾', '首次半血时嘲讽 2 秒并获得 10% 护盾', '成员护盾被打破时回复 5% 生命（每人 2 次）'),
+    'offense': ('成员攻速 +10%；每第 4 次普攻追打 50%', '击倒后 2 格内队友 3 秒攻速 +30%；成员对半血以下目标直接伤害 +12%',
+                '成员的追打、溅射、回响每 2 次按自身属性叠 1 层异常'),
 }
 # Item resonance tags (arena_item_synergy.TAG_ORDER) fold into axes.
 ITEM_TAG_AXIS = {'status': 'affliction', 'impact': 'position', 'arcane': 'tempo',
@@ -411,7 +412,7 @@ TEMPLATES = {
     },
     'heal': {
         'deepen': _t('分流', 'amplify', '本命〔治疗〕队友后，2 格内另一名受伤队友回复其 40%', 'conversion', 'count', ratio=.40),
-        'link': _t('包扎', 'produce', '【施法后】治疗最虚弱的队友 6% 最大生命', 'count', 'count', heal=.06),
+        'link': _t('包扎', 'produce', '【施法后】治疗最虚弱的队友 5% 最大生命', 'count', 'count', heal=.05),
         'keystone': _t('生命之泉', 'consume', '本命〔治疗〕把队友治满时，转为其 8% 护盾并为其充能 5', 'conversion', 'mitigation', shield=.08, energy=5),
         'payoff': _t('感恩', 'consume', '【施法后】2 格内生命最低的队友回复 4% 生命，3 秒内造成伤害 +10%〔治疗〕', 'zone', 'power', bonus=.10, heal=.04),
     },
@@ -425,19 +426,19 @@ TEMPLATES = {
         'deepen': _t('疾打', 'amplify', '每第 3 次有效普攻追打 30%〔连击〕；已有追打时计数改为 3', 'count', 'count', change='magnitude', nth=3, ratio=.30),
         'link': _t('追打', 'produce', '【普攻第 4 次】追打 40%', 'count', 'count', nth=4, ratio=.40),
         'keystone': _t('乱舞', 'consume', '自己的追打、溅射与回响每结算 2 次，按自身属性叠 1 层对应异常（无对应属性则使目标畏缩）', 'chain', 'count', coefficient=.5),
-        'payoff': _t('连段收束', 'consume', '对同一目标每命中一次 +3%（最多 +30%，换目标清空）', 'compound', 'conditional', per_hit=.03, cap=.30),
+        'payoff': _t('连段收束', 'consume', '对同一目标每命中一次 +2%（最多 +20%，换目标清空）', 'compound', 'conditional', per_hit=.02, cap=.20),
     },
     'spread': {
         'deepen': _t('波及', 'amplify', '本命主命中后，对目标 2 格内另一名敌人造成 25% 波及〔扩散〕', 'count', 'count', change='magnitude', ratio=.25),
         'link': _t('溅射', 'produce', '【直接命中时】对邻格一名敌人造成 30%（溅射不再溅射）', 'count', 'count', ratio=.30, targets=1),
         'keystone': _t('洪流', 'consume', '本命主命中时，目标身上每种异常各复制 1 层给其邻格敌人；溅射命中也会复制', 'chain', 'count', coefficient=.5),
-        'payoff': _t('群殴', 'consume', '本命对主目标的伤害按其邻格敌人数 +8%/名（最多 3 名）', 'zone', 'conditional', per_target=.08),
+        'payoff': _t('群殴', 'consume', '本命对主目标的伤害按其邻格敌人数 +6%/名（最多 3 名）', 'zone', 'conditional', per_target=.06),
     },
     'last_stand': {
         'deepen': _t('死斗', 'amplify', '〔背水〕生命低于 50% 时攻速 +20%', 'threshold', 'execute', change='magnitude', haste=.20),
         'link': _t('不屈', 'produce', '首次致命伤改为保留 15% 生命（每战一次）', 'threshold', 'execute', survive=.15),
         'keystone': _t('背水一战', 'consume', '首次降到 30% 以下时，5 秒内伤害 +40%、受到伤害 -20%', 'zone', 'execute', bonus=.40, reduction=.20),
-        'payoff': _t('血债', 'consume', '每损失 10% 生命，直接命中 +4%', 'compound', 'execute', per_step=.04),
+        'payoff': _t('血债', 'consume', '每损失 10% 生命，直接命中 +3%', 'compound', 'execute', per_step=.03),
     },
 }
 TEMPLATE_KINDS = ('deepen', 'link', 'keystone', 'payoff')
@@ -452,11 +453,11 @@ BUDGET = {2: (15, 25), 3: (30, 45)}
 SIGNATURE = {
     6: {  # 喷火龙
         2: (dict(slot='deepen', keyword='burn', name='余烬蔓延', role='amplify', form='count', zone='stack', impl='sig_ember_spread',
-                 text='本命主命中时，目标邻格敌人也叠 2 层〔灼烧〕'),
+                 text='本命主命中时，目标邻格最多 2 名敌人也叠 2 层〔灼烧〕'),
             dict(slot='link', keyword='last_stand', name='逆境之火', role='produce', form='count', zone='stack', impl='sig_adversity_fire',
                  text='【低血时】（≤50%）每次直接命中叠 1 层〔灼烧〕'),
             dict(slot='synergy', keyword='impact', name='乘风', role='produce', form='count', zone='count', impl='sig_ride_wind',
-                 text='【开战】跃向最远敌人，落地时周围敌人叠 1 层〔灼烧〕')),
+                 text='【开战】最近 2 名敌人各叠 2 层〔灼烧〕，自身获得 10% 护盾')),
         3: (dict(slot='keystone', keyword='burn', name='烈焰风暴', role='consume', form='compound', zone='stack', impl='burn.keystone',
                  text='〔灼烧〕上限 6→10，满 10 层自动引燃'),
             dict(slot='payoff', keyword='last_stand', name='背水一炎', role='consume', form='threshold', zone='execute', impl='sig_last_flame',

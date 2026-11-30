@@ -128,6 +128,7 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     'aaf89a85fb9dedfad079cf08f8635d4e57fd3cd014214865f730e372b22065f6',  # c75929a keyword layer (not wired)
     '4e6111c7d0b5fa760e0dbd0149bbc5efec29b569e5a85da4454fb3f15a9bf3c6',  # d273b21 arena_v3 first cut
     'b36e14e3529473551037c79569fabfcad1d4ea620326b4de5aff47837917616e',  # ea7ef77 arena_v3 balance pass
+    'cc7d9fad03de87b94f89078c7bab3999dfd654c13f0cd388e7eb4c0a8a9049ce',  # 630f8c0..f6fca9b arena_v3 keyword UI
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})

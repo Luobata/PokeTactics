@@ -56,6 +56,19 @@ def play(seed, edition=None):
                         picks=sorted(arena_keywords.option_by_id(k)['impl'] for o in bot.board
                                      for k in (getattr(o, 'skill_mods', None) or ()) if ':' in k),
                         axes=axes, top_axis=max(arena_keywords.AXIS_ORDER, key=lambda a: (axes[a], -arena_keywords.AXIS_ORDER.index(a))))
+                    units = []
+                    for o in bot.board:
+                        try:
+                            final = arena_keywords.route_final(o.piece.species_id, getattr(o.piece, 'branch_id', None))
+                        except KeyError:
+                            final = None
+                        units.append({'fam': getattr(o.piece, 'family_id', None), 'final': final, 'star': o.piece.star,
+                                      'cost': o.piece.tier,
+                                      'picks': [arena_keywords.option_by_id(k)['impl']
+                                                for k in (getattr(o, 'skill_mods', None) or ()) if ':' in k],
+                                      'items': [k for k in (o.item, getattr(o, 'extra_item', None)) if k],
+                                      'keywords': list(arena_session.piece_keywords(o))})
+                    snapshots[bot.seat]['units'] = units
 
     while s.phase != 'over':
         if s.phase == 'battle':

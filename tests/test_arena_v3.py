@@ -105,14 +105,53 @@ class MarkTest(unittest.TestCase):
         self.assertTrue(any(r[2] == 'execution' for r in arena_v3.damage_factors(self.b, self.src, self.tgt, None, 0.)))
 
 
+class BalancePassTest(unittest.TestCase):
+    """docs/79 balance pass: affliction tiers read marks, offense haste, Charizard's 乘风."""
+
+    def setUp(self):
+        self.b = battle([piece(4, 2), piece(32, 2)], [piece(7, 2), piece(66, 2), piece(74, 2)])
+        self.src, self.tgt = self.b.units[0], self.b.units[2]
+
+    def test_affliction_two_gives_energy_on_marks(self):
+        self.b.kw_tiers[0]['affliction'] = 1
+        self.src.energy = 0
+        arena_v3.add_marks(self.b, self.src, self.tgt, 'burn', 1, 0.)
+        self.assertEqual(self.src.energy, 8)
+        arena_v3.add_marks(self.b, self.src, self.tgt, 'burn', 1, 1.)
+        self.assertEqual(self.src.energy, 8, 'two-second cooldown per member')
+
+    def test_affliction_four_spreads_marks_on_death(self):
+        self.b.kw_tiers[0]['affliction'] = 2
+        arena_v3.add_marks(self.b, self.src, self.tgt, 'burn', 4, 0.)
+        near = min((u for u in self.b.units if u.team == 1 and u is not self.tgt),
+                   key=lambda u: (arena_v3._dist(u, self.tgt), u.local_idx))
+        self.tgt.hp = 0
+        arena_v3._on_death(self.b, self.tgt, self.src, 1.)
+        self.assertEqual(near.kw_marks['burn'], 2)
+
+    def test_offense_members_attack_faster(self):
+        self.assertEqual(arena_v3.haste(self.src, 0.), 1.)
+        self.src.kw_offense_haste = True
+        self.assertAlmostEqual(arena_v3.haste(self.src, 0.), 1.10)
+
+    def test_ride_wind_burns_without_leaping(self):
+        ride = next(o['id'] for o in kw.star_options(6, 2) if o['impl'] == 'sig_ride_wind')
+        b = battle([piece(4, 2, (ride,))], [piece(7, 2), piece(66, 2), piece(74, 2)])
+        unit = b.units[0]
+        start = unit.pos
+        arena_v3._on_start(b, 0.)
+        self.assertEqual(unit.pos, start)
+        self.assertEqual(sum(1 for u in b.units if u.team == 1 and u.kw_marks['burn'] == 2), 2)
+
+
 class NativeRiderTest(unittest.TestCase):
     def _cast_marks(self, star):
         b = battle([piece(4, star)], [piece(7, 2)], seed=3)
         b.run()
         return [e for e in b.events if e[1] == 'effect' and e[4] == 'mark_burn' and e[2] == 0]
 
-    def test_fire_native_skill_seeds_burn_from_two_stars(self):
-        self.assertFalse(self._cast_marks(1))
+    def test_fire_native_skill_seeds_burn_at_every_star(self):
+        self.assertTrue(self._cast_marks(1))
         self.assertTrue(self._cast_marks(2))
 
 

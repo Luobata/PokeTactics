@@ -78,6 +78,7 @@ def unit_init(unit):
     unit.kw_shield_mult = 1.
     unit.kw_guard_heals = 0
     unit.kw_terrain = None
+    unit.kw_offense_haste = False
 
 
 def _rare(piece):
@@ -323,6 +324,11 @@ def add_marks(battle, source, target, key, n, t, origin='mark'):
     added = target.kw_marks[key] - before
     if added <= 0 and before < cap:
         return 0
+    if added and tier(battle, source.team, 'affliction') >= 1 and _on_axis(source.kw_keys, 'affliction') \
+            and _ready(source, 'aff2', t, 2.):
+        gained = _energy(source, 8)
+        if gained:
+            battle.fx.ledger.add(source.team, 'axis', 'axis_affliction_2', energy=gained)
     if added:
         battle.events.append((t, 'effect', source.idx, target.idx, 'mark_' + key,
                               {'source': 'mark', 'team': source.team, 'kind': 'debuff',
@@ -422,7 +428,7 @@ def _reaction(battle, source, target, rid, t):
         battle._emit_state(target, t)
     elif rid == 'spike_trap':
         _root(battle, source, target, params['root'], t)
-        value = _indirect(battle, source, target, target.max_hp * .06 * mult, t)
+        value = _indirect(battle, source, target, target.max_hp * .05 * mult, t)
     elif rid == 'shield_bash':
         value = _indirect(battle, target, source, params['reflect'] * mult * getattr(battle, '_kw_absorbed', 0), t)
         source, target = target, source
@@ -501,13 +507,14 @@ def _on_start(battle, t, **_):
         if has(unit, 'sig_ride_wind'):
             enemies = _enemies(battle, unit)
             if enemies:
-                far = max(enemies, key=lambda e: (_dist(unit, e), -e.local_idx))
-                d = _d()
-                if d._leap(battle, unit, d._free_cell_adjacent(battle, far.pos, far.team), t, 'sig_ride_wind'):
-                    unit.target_idx = far.idx
-                    added = sum(add_marks(battle, unit, e, 'burn', 1, t) for e in _near(battle, unit, unit, 1))
-                    _book(battle, unit, far, 'sig_ride_wind', t, 'debuff', added)
+                # docs/79: no leap (Charizard is ranged; jumping in lost 10pp); burn the two nearest.
+                targets = sorted(enemies, key=lambda e: (_dist(unit, e), e.local_idx))[:2]
+                _shield(battle, unit, unit, unit.max_hp * .10, t, 'kw_ride_wind')
+                added = sum(add_marks(battle, unit, e, 'burn', 2, t) for e in targets)
+                _book(battle, unit, targets[0], 'sig_ride_wind', t, 'debuff', added)
         unit.kw_prev_shield = unit.shield if unit.shield_until > t + EPS else 0
+        if tier(battle, unit.team, 'offense') >= 1 and _on_axis(unit.kw_keys, 'offense'):
+            unit.kw_offense_haste = True
 
 
 def _first_member(battle, team):
@@ -524,7 +531,23 @@ def _enemy_front(battle, unit):
 
 
 def _on_death(battle, unit, killer, t, **_):
-    pass
+    """Affliction 4: a dying enemy's marks spread half to its nearest ally within 2."""
+    if not getattr(unit, 'kw_on', False):
+        return
+    for team in (0, 1):
+        if team == unit.team or tier(battle, team, 'affliction') < 2:
+            continue
+        stacks = {k: unit.kw_marks[k] // 2 for k in ('burn', 'toxin') if unit.kw_marks[k] >= 2}
+        src_idx = next((unit.kw_src[k] for k in stacks if unit.kw_src[k] is not None), None)
+        if not stacks or src_idx is None:
+            continue
+        source = battle.units[src_idx]
+        near = sorted((v for v in battle.units if v.alive and v.team == unit.team and _dist(v, unit) <= 2),
+                      key=lambda v: (_dist(v, unit), v.local_idx))[:1]
+        for victim in near:
+            spread = sum(add_marks(battle, source, victim, k, n, t) for k, n in stacks.items())
+            if spread:
+                battle.fx.ledger.add(team, 'axis', 'axis_affliction_4', triggers=1)
 
 
 def prevent_death(battle, unit, t):
@@ -669,7 +692,7 @@ def _attacker_side(battle, source, target, actual_hp, t, move, basic):
                 _book(battle, source, nxt[0], 'control.keystone', t, 'debuff', 1)
         if tier(battle, source.team, 'suppression') >= 2 and not vulnerable(target, t) \
                 and _ready(source, ('sup4', tid), t, 4.):
-            _vulnerate(battle, source, target, .10, 2., t)
+            _vulnerate(battle, source, target, .12, 3., t)
             battle.fx.ledger.add(source.team, 'axis', 'axis_suppression_4', triggers=1)
     if (battle.arena_terrain == 'embers' and source.kw_terrain == 'embers' and target.alive
             and _ready(source, ('embers', tid), t, 2.)):
@@ -756,16 +779,17 @@ def _on_primary(battle, unit, target, t, cast_index, lost_hp, move, **_):
         return
     mark = ELEMENT_MARK.get((move or {}).get('type'))
     rider = 0
-    if mark is not None and getattr(unit.piece, 'star', 1) >= 2:
+    if mark is not None:
         produced = {k for k, role in _skill_keywords(unit) if role == 'produce'}
-        rider = 2 if mark in produced else 1
+        # 1★ seeds one mark (docs/79: affliction must work before the first star-up); 2★+ full rider.
+        rider = 1 if getattr(unit.piece, 'star', 1) < 2 else 2 if mark in produced else 1
     if rider and target.alive:
         add_marks(battle, unit, target, mark, rider, t)
     if has(unit, 'spread.keystone') and target.alive:
         if _copy_marks(battle, unit, target, _near(battle, unit, target, 1), t):
             _book(battle, unit, target, 'spread.keystone', t, 'debuff', 1)
     if has(unit, 'sig_ember_spread'):
-        added = sum(add_marks(battle, unit, side, 'burn', 2, t) for side in _near(battle, unit, target, 1))
+        added = sum(add_marks(battle, unit, side, 'burn', 2, t) for side in _near(battle, unit, target, 1, limit=2))
         if added:
             _book(battle, unit, target, 'sig_ember_spread', t, 'debuff', added)
     if has(unit, 'sig_high_voltage'):
@@ -905,7 +929,7 @@ def _on_cast(battle, unit, t, cast_index, **_):
         mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2 and m.hp < m.max_hp]
         if mates:
             patient = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
-            healed = _heal(battle, unit, patient, patient.max_hp * .06, t)
+            healed = _heal(battle, unit, patient, patient.max_hp * .05, t)
             if healed:
                 _book(battle, unit, patient, 'heal.link', t, 'heal', healed)
     if has(unit, 'heal.payoff'):
@@ -1051,16 +1075,16 @@ def damage_factors(battle, attacker, target, move, t):
     if has(attacker, 'shield.payoff') and attacker.shield > 0 and attacker.shield_until > t + EPS:
         rows.append((team, 'keyword', 'shield.payoff', 1.15))
     if has(attacker, 'combo.payoff') and attacker.kw_focus[0] == target.idx and attacker.kw_focus[1]:
-        rows.append((team, 'keyword', 'combo.payoff', 1. + min(.30, .03 * attacker.kw_focus[1])))
+        rows.append((team, 'keyword', 'combo.payoff', 1. + min(.20, .02 * attacker.kw_focus[1])))
     if has(attacker, 'spread.payoff') and move is not None:
         n = min(3, sum(1 for v in battle.units if v.alive and v.team == target.team and v is not target
                        and _dist(v, target) == 1))
         if n:
-            rows.append((team, 'keyword', 'spread.payoff', 1. + .08 * n))
+            rows.append((team, 'keyword', 'spread.payoff', 1. + .06 * n))
     if has(attacker, 'last_stand.payoff') and attacker.hp < attacker.max_hp:
         steps = int((1. - attacker.hp / attacker.max_hp) * 10)
         if steps:
-            rows.append((team, 'keyword', 'last_stand.payoff', 1. + .04 * steps))
+            rows.append((team, 'keyword', 'last_stand.payoff', 1. + .03 * steps))
     if attacker.kw_stand_until > t + EPS:
         rows.append((team, 'keyword', 'last_stand.keystone', 1.40))
     if target.kw_stand_until > t + EPS:
@@ -1079,8 +1103,17 @@ def damage_factors(battle, attacker, target, move, t):
     if exposed and ctrl:
         rows.append((team, 'reaction', 'execution', 1. + .40 * _reaction_bonus(battle, team, 'execution')))
     elif (exposed or ctrl) and tier(battle, team, 'suppression') >= 3:
-        rows.append((team, 'reaction', 'execution', 1.20))
+        rows.append((team, 'reaction', 'execution', 1.25))
+    member = attacker.kw_keys
+    if (exposed or ctrl) and tier(battle, team, 'suppression') >= 1 and _on_axis(member, 'suppression'):
+        rows.append((team, 'axis', 'axis_suppression_2', 1.08))
+    if (tier(battle, team, 'offense') >= 2 and _on_axis(member, 'offense') and target.hp < target.max_hp * .5):
+        rows.append((team, 'axis', 'axis_offense_4', 1.12))
     return rows
+
+
+def _on_axis(keys, axis):
+    return any(kw.KEYWORDS[k]['axis'] == axis for k in keys)
 
 
 def haste(unit, t):
@@ -1090,6 +1123,8 @@ def haste(unit, t):
         mult /= 1. + unit.kw_slow * unit.kw_marks['frost']
     if has(unit, 'last_stand.deepen') and unit.hp < unit.max_hp * .5:
         mult *= 1.20
+    if getattr(unit, 'kw_offense_haste', False):
+        mult *= 1.10
     return mult
 
 
