@@ -62,3 +62,47 @@ def unit_stats(piece):
             "attack_interval": SPEED_TO_ATTACK_INTERVAL(points["speed"])
                                * ATTACK_INTERVAL_MULT,
             "points": points, "budget": BUDGET_BY_TIER[piece.tier]}
+
+
+# ------------------------------------------------------------------ arena_v4 four-axis panel (docs/83)
+# HP / 攻击 / 防御 / 速度.  The species shape uses max(attack, special attack) and the mean
+# of both defenses, so no points land on an unused attack stat.  Each axis keeps the v1
+# per-axis scale (budget / 6), so damage magnitudes stay comparable.
+V4_KEYS = ("hp", "offense", "defense", "speed")
+
+
+def v4_shape(species_id):
+    base = pokedex().species_record(species_id)["base"]
+    return {"hp": base["hp"], "offense": max(base["attack"], base["special_attack"]),
+            "defense": (base["defense"] + base["special_defense"]) / 2, "speed": base["speed"]}
+
+
+def allocation_v4(species_id, tier):
+    shape = v4_shape(species_id)
+    budget = BUDGET_BY_TIER[tier] * 4 // 6
+    share = BUDGET_BY_TIER[tier] / 6
+    low, high = int(share * MIN_SHARE), int(share * MAX_SHARE)
+    values = [shape[key] for key in V4_KEYS]
+    left, right = 0.0, budget / min(values)
+    for _ in range(80):
+        factor = (left + right) / 2
+        if sum(min(high, max(low, value * factor)) for value in values) < budget:
+            left = factor
+        else:
+            right = factor
+    raw = [min(high, max(low, value * (left + right) / 2)) for value in values]
+    points = [math.floor(value) for value in raw]
+    remaining = budget - sum(points)
+    for index in sorted(range(4), key=lambda i: (-(raw[i] - points[i]), i)):
+        if remaining and points[index] < high:
+            points[index] += 1
+            remaining -= 1
+    return dict(zip(V4_KEYS, points))
+
+
+def unit_stats_v4(piece):
+    points = allocation_v4(piece.species_id, piece.tier)
+    return {"max_hp": 2 * points["hp"], "attack": points["offense"], "sp_attack": points["offense"],
+            "defense": points["defense"], "sp_defense": points["defense"], "speed": points["speed"],
+            "attack_interval": SPEED_TO_ATTACK_INTERVAL(points["speed"]) * ATTACK_INTERVAL_MULT,
+            "points": points, "budget": BUDGET_BY_TIER[piece.tier] * 4 // 6}

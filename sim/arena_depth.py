@@ -488,8 +488,9 @@ def has_item(unit, key):
 
 def apply_stat_curve(unit, star, tier, ruleset=RULESET):
     scale = TIER_SCALE.get(tier, 1.)
-    curve = STAR_MULT_V3 if ruleset == 'arena_v3' else STAR_MULT
-    if ruleset == 'arena_v3' and star == 3:
+    keyword = ruleset in ('arena_v3', 'arena_v4')
+    curve = STAR_MULT_V3 if keyword else STAR_MULT
+    if keyword and star == 3:
         return STAR3_BY_TIER_V3.get(tier, curve[2]) * scale
     return curve[star - 1] * scale
 

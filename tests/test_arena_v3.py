@@ -218,7 +218,7 @@ class SessionTest(unittest.TestCase):
             p.stop()
 
     def new(self, seed=4242):
-        s = self.demo._new_session(seed, {'mode': 'arena'})
+        s = self.demo._new_session(seed, {'mode': 'arena', 'edition': 'v3'})
         self.assertEqual(s.ruleset, 'arena_v3')
         for reward in list(s.arena_augments_pending):
             arena.claim_augment(s, reward['id'], reward['options'][0]['id'])

@@ -29,6 +29,7 @@ SIM = Path(__file__).resolve().parent
 if str(SIM) not in sys.path:
     sys.path.insert(0, str(SIM))
 
+RULESET = 'arena_v3'   # --ruleset arena_v4 for the route edition (docs/83)
 TERRAINS = (None, 'highland', 'mana_spring', 'brambles', 'sanctum', 'swamp', 'embers')
 ITEM_RATE = .6
 
@@ -49,6 +50,8 @@ def _unit(rng, fid, star, item_pool, item=None, picks=None, final=None):
     piece = fam.make_piece(fid, star, final)
     if star == 1:
         picks = picks or []
+    if picks is None and RULESET == 'arena_v4':
+        picks = [rng.choice(kw.routes_for(final))['id']]   # the 3★ stage is added in battle
     if picks is None:
         picks = [rng.choice(kw.star_options(final, 2))['id']]
         if star == 3:
@@ -115,7 +118,7 @@ def play(args):
     a = _team(rng, fids, item_pool, carry, ablate)
     b = _team(rng, fids, item_pool, None, ablate)
     comp_a, comp_b = [x[0] for x in a], [x[0] for x in b]
-    battle = combat.Battle(comp_a, comp_b, random.Random(seed), layout='back', ruleset='arena_v3',
+    battle = combat.Battle(comp_a, comp_b, random.Random(seed), layout='back', ruleset=RULESET,
                            stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
                            positions_a=_positions(comp_a, 0, terrain), positions_b=_positions(comp_b, 1, terrain))
     sides = [_features(a, battle, 0), _features(b, battle, 1)]
@@ -137,7 +140,8 @@ def play(args):
                               'sig': not getattr(piece, 'kw_sig_off', False),
                               'fired': f'sig:{final}' in fired[side],
                               'picks': [kw.option_by_id(k)['impl'] for k in piece.skill_mods],
-                              'slots': [kw.option_by_id(k)['slot'] for k in piece.skill_mods], 'item': item})
+                              'slots': [kw.option_by_id(k)['slot'] for k in piece.skill_mods], 'item': item,
+                              'role': piece.role_key})
             feats.add(f'fam:{final}')
         out['sides'].append({'feats': sorted(feats), 'archetype': _archetype(battle.kw_axes[side]),
                              'units': unit_rows,
@@ -211,7 +215,7 @@ def play_plans(args):
     terrain = TERRAINS[seed % len(TERRAINS)]
     a, chosen_a = _plan_team(rng, pa, item_pool, stage)
     b, chosen_b = _plan_team(rng, pb, item_pool, stage)
-    battle = combat.Battle(a, b, random.Random(seed), layout='back', ruleset='arena_v3',
+    battle = combat.Battle(a, b, random.Random(seed), layout='back', ruleset=RULESET,
                            stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
                            positions_a=_positions(a, 0, terrain), positions_b=_positions(b, 1, terrain))
     winner = battle.run()['winner']
@@ -229,7 +233,7 @@ def plan_matrix(per_pair, workers, seed0=1, stage='late'):
             for _ in range(per_pair):
                 jobs.append((seed0 + k, pa, pb, stage))
                 k += 1
-    with Pool(workers) as pool:
+    with Pool(workers, initializer=_set_ruleset, initargs=(RULESET,)) as pool:
         return pool.map(play_plans, jobs, chunksize=max(1, len(jobs) // (workers * 8)))
 
 
@@ -260,11 +264,16 @@ def plan_report(rows):
     return {'overall': overall, 'matrix': matrix, 'flex': flex}
 
 
+def _set_ruleset(ruleset):
+    global RULESET
+    RULESET = ruleset
+
+
 def run(battles, workers, seed0=1, carry=None, ablate=False):
     jobs = [(seed0 + i, carry, ablate) for i in range(battles)]
     if workers <= 1:
         return [play(j) for j in jobs]
-    with Pool(workers) as pool:
+    with Pool(workers, initializer=_set_ruleset, initargs=(RULESET,)) as pool:
         return pool.map(play, jobs, chunksize=max(1, battles // (workers * 8)))
 
 
@@ -417,11 +426,14 @@ def main(argv=None):
     ap.add_argument('--carry', type=int, help='family id fixed at 3★ on side A')
     ap.add_argument('--min-n', type=int, default=150)
     ap.add_argument('--json')
+    ap.add_argument('--ruleset', default='arena_v3', choices=('arena_v3', 'arena_v4'))
     ap.add_argument('--ablate', action='store_true', help='randomly switch signatures off; report on/off gaps')
     ap.add_argument('--plans', type=int, help='battles per ordered pair of build plans (arena_builds)')
     ap.add_argument('--stage', default='late', choices=('mid', 'late'))
     ap.add_argument('--builds', help='write per-route partner / item recommendations (JSON) to this path')
     args = ap.parse_args(argv)
+    global RULESET
+    RULESET = args.ruleset
     if args.plans:
         report = plan_report(plan_matrix(args.plans, args.workers, args.seed, args.stage))
         for p, w in sorted(report['overall'].items(), key=lambda kv: -kv[1]):

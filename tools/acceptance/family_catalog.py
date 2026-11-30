@@ -11,7 +11,7 @@ from functools import lru_cache
 import arena_families as families
 from data import pokedex
 
-PANEL_RULESET = 'arena_v3'
+PANEL_RULESET = 'arena_v4'
 
 
 def _chip(key):
@@ -41,6 +41,8 @@ def route_keywords(final, rare=False):
         star = dict(rare=True, innate=dict(name=keystone['name'], text=keystone['text'], keyword=_chip(main)))
     else:
         star = dict(rare=False,
+                    routes=[dict(id=r['id'], name=r['name'], two=_option(r['two']), three=_option(r['three']),
+                                 trait=r['trait'][1] if r['trait'] else None) for r in kw.routes_for(final)],
                     two=[_option(o) for o in kw.fixed_options(final, 2)],
                     three=[_option(o) for o in kw.fixed_options(final, 3)],
                     inspiration=dict(
@@ -100,8 +102,10 @@ def glossary():
     return dict(axes=axes, reactions=reactions, plans=plans,
                 shapes=[dict(id=k, name=v['name'], brief=v['brief']) for k, v in ab.SHAPES.items()],
                 star_rules=dict(
-                    multipliers='星级倍率：2★ ×1.6；3★ 1 费 ×3.3、2 费 ×3.0、3 费及以上 ×2.6（已计入下方部署面板）。',
-                    picks='升到 2★、3★ 时各从 3 个词条中选 1 个，永久生效；本命大招从 2★ 起附带属性层数（灼烧 / 剧毒 / 感电 / 寒霜）。',
+                    multipliers='星级倍率：2★ ×1.6；3★ 1 费 ×3.3、2 费 ×3.0、3 费及以上 ×2.6（已计入下方部署面板）。'
+                                '面板只有四项：生命、攻击（物攻与特攻合一）、防御（物防与特防合一）、攻速；种族值只决定这四项的比例，同费用总点数相同。',
+                    picks='升到 2★ 时从两条路线中选一条（永久），3★ 自动获得这条路线的强化；本命大招附带属性层数（灼烧 / 剧毒 / 感电 / 寒霜）。'
+                          '每只宝可梦的特性就是它的专属机制，与其他宝可梦都不同。',
                     chase='准备阶段可对最多 2 个家族「追星」：刷新时它们在同费用档的出现权重 ×4。'))
 
 

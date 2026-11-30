@@ -3,6 +3,7 @@
 
     python3 tools/acceptance/depth_balance_probe.py --seeds 1-24 --workers 4 --output probe.json
     python3 tools/acceptance/depth_balance_probe.py --edition v2 --seeds 1-24   # frozen arena_v2
+    python3 tools/acceptance/depth_balance_probe.py --edition v3 --seeds 1-24   # arena_v3 (keywords, picks)
 
 arena_v3 games also report star-up keyword picks and each bot's strongest axis.
 
@@ -26,7 +27,7 @@ for _path in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'moc
         sys.path.insert(0, str(_path))
 
 
-EDITION = 'v3'
+EDITION = 'v4'
 
 
 def play(seed, edition=None):
@@ -152,7 +153,7 @@ def main(argv=None):
     parser.add_argument('--seeds', default='1-12')
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--output')
-    parser.add_argument('--edition', default='v3', choices=('v2', 'v3'))
+    parser.add_argument('--edition', default='v4', choices=('v2', 'v3', 'v4'))
     args = parser.parse_args(argv)
     global EDITION
     EDITION = args.edition

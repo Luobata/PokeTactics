@@ -70,12 +70,13 @@ async function playRoundsUntilStarUp(limit = 12) {
 (async () => {
   const r = await api({cmd: 'new', mode: 'arena', seed: '515'});
   assert.ok(r.ok !== false, 'new game');
-  assert.equal(state.arena?.version, 'arena_v3', 'new arena runs are arena_v3');
+  assert.equal(state.arena?.version, 'arena_v4', 'new arena runs are arena_v4');
   assert.equal(state.keywords?.axes?.length, 6, 'six keyword axes in the state');
   assert.equal(state.keywords?.reactions?.length, 10, 'ten reactions in the state');
   assert.ok(state.shop.filter(Boolean).every((p) => (p.keywords || []).length >= 2), 'shop cards carry main/sub keywords');
-  assert.ok(state.shop.filter(Boolean).every((p) => (p.keywords || []).some((k) => k.role === 'sig') && p.build_card?.signature),
-    'shop cards carry their signature and build card');
+  assert.ok(state.shop.filter(Boolean).every((p) => p.trait?.signature && p.build_card?.signature),
+    'shop cards carry their signature (as the trait) and build card');
+  assert.ok(state.shop.filter(Boolean).every((p) => p.stats.atk === p.stats.sp_atk), 'four-axis panels');
   await playRoundsUntilStarUp();
   // Field what the population allows so the 流派 panel has real counts.
   for (let col = 0; col < 6; col++) {
@@ -100,8 +101,8 @@ async function playRoundsUntilStarUp(limit = 12) {
       await page.waitForFunction(() => localStorage.getItem('poketactics.play.arena.slot'), null, {timeout: 8000});
       const version = await page.evaluate(() => fetch(`/api/demo/action?cmd=state&sid=${localStorage.getItem('poketactics.play.arena.slot')}`)
         .then((r) => r.json()).then((r) => r.state.arena.version));
-      assert.equal(version, 'arena_v3', 'the page starts new runs on arena_v3');
-      assert.equal(await page.locator('input[name="new-edition"]:checked').getAttribute('value'), 'v3', 'new-game dialog defaults to v3');
+      assert.equal(version, 'arena_v4', 'the page starts new runs on arena_v4');
+      assert.equal(await page.locator('input[name="new-edition"]:checked').getAttribute('value'), 'v4', 'new-game dialog defaults to v4');
       await fresh.close();
     }
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, deviceScaleFactor: 2});
@@ -127,11 +128,12 @@ async function playRoundsUntilStarUp(limit = 12) {
     // The star-up moment sheet opens by itself on phones (docs/62): three keyword cards.
     const cards = page.locator('#ix-sheet.kind-mod .ix-kw-card');
     await cards.first().waitFor({timeout: 6000});
-    assert.equal(await cards.count(), 3, 'three keyword options in the moment sheet');
+    assert.equal(await cards.count(), 2, 'two star-up routes in the moment sheet');
     const shots = process.env.KW_FLOW_SHOTS;
     if (shots) await page.screenshot({path: `${shots}/sheet.png`});
-    assert.match(await page.locator('#ix-sheet').innerText(), /选择升星词条/);
-    assert.match(await page.locator('#ix-sheet .ix-kw-slot').first().innerText(), /本色|接入|协同|质变|兑现|灵感/);
+    assert.match(await page.locator('#ix-sheet').innerText(), /选择升星路线/);
+    assert.match(await page.locator('#ix-sheet .ix-kw-slot').first().innerText(), /本色路线|接入路线/);
+    assert.match(await page.locator('#ix-sheet .ix-route-next').first().innerText(), /3★ 自动获得/);
     const before = await stateNow();
     await cards.nth(1).tap();
     for (let k = 0; k < 30 && count(await stateNow()) === count(before); k++) await page.waitForTimeout(200);
@@ -140,7 +142,7 @@ async function playRoundsUntilStarUp(limit = 12) {
     // The unit detail shows its keywords, including the new pick.
     await page.locator(`[data-loc="${loc}"]`).first().tap();
     await page.waitForSelector('#unit-detail .kw-unit .kw-pick', {state: 'attached', timeout: 6000}).catch((e) => { console.error('PAGEERRORS', JSON.stringify(errors)); throw e; });
-    assert.ok(await page.locator('#unit-detail .kw-unit .kw-sigcard').count() >= 1, 'unit detail shows the signature');
+    assert.equal(await page.locator('#unit-detail .kw-unit .kw-sigcard').count(), 0, 'v4: the signature lives in the trait panel');
     assert.ok(await page.locator('#unit-detail .kw-build .kw-partner').count() >= 1, 'build card lists partners');
     // 追星 from the unit detail, then the 构筑指引 panel shows it.
     const details = page.locator('button', {hasText: /^详情$/}).first();

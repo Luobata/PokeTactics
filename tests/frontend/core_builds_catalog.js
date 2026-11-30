@@ -6,7 +6,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
 const original = JSON.stringify(data);
 const source = fs.readFileSync(process.argv[2], 'utf8');
 const familyMode = data.version === 'families_v2';
-const expected = familyMode ? {covered: 150, species: 151, traits: 153} : {covered: 62, species: 62, traits: 65};
+const expected = familyMode ? {covered: 149, species: 151, traits: 149} : {covered: 62, species: 62, traits: 65};
 const decode = value => value.replace(/&amp;/g, '&');
 async function page(search) {
   search += '&pool=' + data.version;
@@ -143,7 +143,8 @@ async function page(search) {
   assert.doesNotMatch(covered.element('dex-results').innerHTML, /尚未配置 ·/);
   covered.element('dex-traits').filter('uncovered');
   assert.equal([...covered.element('dex-results').innerHTML.matchAll(/<article class="pokemon-card"/g)].length, expected.species - expected.covered);
-  assert.match(covered.element('dex-results').innerHTML, familyMode ? /鲤鱼王/ : /换个名称、属性、世代或定位试试/);
+  // families_v2 (arena_v4): only the unbranched Eevee / Tyrogue lack a trait (signature) before evolving.
+  assert.match(covered.element('dex-results').innerHTML, familyMode ? /伊布/ : /换个名称、属性、世代或定位试试/);
   if (familyMode) assert.match(covered.element('dex-results').innerHTML, /尚未配置 · 不会随机获得特性/);
   covered.clear();
   assert.equal([...covered.element('dex-results').innerHTML.matchAll(/<article class="pokemon-card"/g)].length, expected.species);
@@ -153,14 +154,20 @@ async function page(search) {
   assert.deepEqual(traitIds(), data.traits.filter(row => row.category === 'attack').map(row => `${row.id}-${row.sid ?? row.species}`));
   assert.match(traits.element('trait-rules').innerHTML, new RegExp(`${expected.covered} / ${expected.species}`));
   traits.element('library-search').input('怪力');
-  assert.deepEqual(traitIds(), ['trait_guts-68']);
-  assert.match(traits.element('library-results').innerHTML, /本命仍然保留/);
+  // arena_v4 (docs/83): the trait library lists each family's signature (专属机制).
+  const signatures = data.traits.some(row => String(row.id).startsWith('sig:'));
+  assert.deepEqual(traitIds(), [signatures ? 'sig:68-68' : 'trait_guts-68']);
+  if (!signatures) assert.match(traits.element('library-results').innerHTML, /本命仍然保留/);
   traits.clear();
   assert.equal(traitIds().length, expected.traits);
   const optionalTraits = await page('?tab=traits&q=水箭龟');
-  assert.match(optionalTraits.element('library-results').innerHTML, /只能选择一项/);
-  assert.match(optionalTraits.element('library-results').innerHTML, /激流/);
-  assert.match(optionalTraits.element('library-results').innerHTML, /雨盘/);
+  if (!signatures) {
+    assert.match(optionalTraits.element('library-results').innerHTML, /只能选择一项/);
+    assert.match(optionalTraits.element('library-results').innerHTML, /激流/);
+    assert.match(optionalTraits.element('library-results').innerHTML, /雨盘/);
+  } else {
+    assert.match(optionalTraits.element('library-results').innerHTML, /专属机制/);
+  }
   if (!Array.isArray(data.plans)) {
     const force = await page('?tab=builds&core=34&build=nidoking_force');
     const forceHtml = force.element('library-results').innerHTML;

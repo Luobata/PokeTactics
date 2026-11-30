@@ -112,7 +112,8 @@
     const items = (card.items || []).map((x) => `<span class="kw-partner">${esc(x.name)}<small>+${Math.round(x.gain * 100)}%</small></span>`).join("");
     const reactions = (card.reactions || []).map((r) => `<span class="kw-word on">${esc(r.name)}<small>${esc(r.keys.join("+"))}</small></span>`).join("");
     const note = card.source === "lab" ? "搭档与装备来自 20 万场随机对战的胜率统计" : "搭档按词条能组成的反应推荐";
-    return `<div class="kw-sigcard" style="--kw:var(--kw-sig, #c77dff)"><b>专属 · ${esc(sig.name)}</b><span>${esc(sig.text)}</span></div>
+    const sigcard = p.routes ? "" : `<div class="kw-sigcard" style="--kw:var(--kw-sig, #c77dff)"><b>专属 · ${esc(sig.name)}</b><span>${esc(sig.text)}</span></div>`;
+    return `${sigcard}
       <details class="kw-build" open><summary>构筑思路 · ${esc(card.idea)}</summary>
       ${partners ? `<p><i>最佳搭档</i>${partners}</p>` : ""}${items ? `<p><i>推荐装备</i>${items}</p>` : ""}
       ${reactions ? `<p><i>可参与反应</i>${reactions}</p>` : ""}<p><i>克制它</i><span>${esc(card.counter)}</span></p>
@@ -148,7 +149,7 @@
     const base = p.keywords.filter((k) => k.role === "main" || k.role === "sub");
     const picks = p.keywords.filter((k) => k.role === "pick");
     const defs = base.map((k) => `<li><b style="color:${esc(k.color)}">${esc(k.axis_name)}·${esc(k.name)}</b> ${esc(k.define)}</li>`).join("");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">${p.routes ? "升到 2★ 时从 2 条路线中选 1 条（永久），3★ 自动获得这条路线的强化。" : "升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。"}</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -186,12 +187,14 @@
 
   function relabel(state) {
     // v3 star-up choices are keyword picks: reuse the depth chooser, rename its texts.
+    const sel = ctx.selected() ? ctx.pieceAt(ctx.selected()) : null;
+    const headText = sel?.routes ? "升星路线" : "升星词条";
     const head = document.querySelector("#unit-detail .depth-unit-head > span");
-    if (head && head.textContent !== "升星词条") head.textContent = "升星词条";
+    if (head && head.textContent !== headText) head.textContent = headText;
     const empty = document.querySelector("#unit-detail .depth-unit-head > em");
     if (empty && /技能强化|强化/.test(empty.textContent)) empty.textContent = "升到 2★ 时可从 3 个词条中选 1 个";
     document.querySelectorAll("#unit-detail .depth-unit > .depth-note").forEach((note) => {
-      if (note.textContent.startsWith("选择一项本命技能强化")) note.textContent = "选择一个升星词条（永久）：";
+      if (note.textContent.startsWith("选择一项本命技能强化")) note.textContent = sel?.routes ? "选择一条升星路线（永久，3★ 自动强化）：" : "选择一个升星词条（永久）：";
     });
     document.querySelectorAll(".depth-mod-pips").forEach((pip) => {
       pip.title = pip.classList.contains("pending") ? "可选择升星词条" : "已选升星词条";

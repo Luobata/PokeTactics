@@ -15,8 +15,11 @@ ARENA_RULESET = "arena_v1"
 ARENA_DEPTH_RULESET = "arena_v2"
 # arena_v3 = arena_v2 depth rules + the mechanism keyword layer (docs/76, 77).
 ARENA_KEYWORD_RULESET = "arena_v3"
-ARENA_DEPTH_RULESETS = (ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET)
-ARENA_RULESETS = (ARENA_RULESET, ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET)
+# arena_v4 = arena_v3 + four-axis panels, signature-as-trait, star-up routes (docs/83).
+ARENA_ROUTE_RULESET = "arena_v4"
+ARENA_KEYWORD_RULESETS = (ARENA_KEYWORD_RULESET, ARENA_ROUTE_RULESET)
+ARENA_DEPTH_RULESETS = (ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET, ARENA_ROUTE_RULESET)
+ARENA_RULESETS = (ARENA_RULESET, ARENA_DEPTH_RULESET, ARENA_KEYWORD_RULESET, ARENA_ROUTE_RULESET)
 
 
 def is_arena(value):
@@ -28,7 +31,11 @@ def is_depth(value):
 
 
 def is_keywords(value):
-    return value == ARENA_KEYWORD_RULESET
+    return value in ARENA_KEYWORD_RULESETS
+
+
+def is_routes(value):
+    return value == ARENA_ROUTE_RULESET
 
 
 def validate_ruleset(value):

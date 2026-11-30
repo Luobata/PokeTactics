@@ -348,3 +348,36 @@ def build_card(final):
             'reactions': [{'id': rid, 'name': kw.REACTIONS[rid]['name'],
                            'keys': [kw.KEYWORDS[k]['name'] for k in kw.REACTIONS[rid]['keys']]} for rid in reactions],
             'counter': kw.KEYWORDS[main]['counter'], 'source': 'lab' if data else 'rules'}
+
+
+# ------------------------------------------------------------------ arena_v4: signature as the trait
+def trait_view(piece):
+    """arena_v4 (docs/83): the signature fills the trait slot of every card view.
+
+    Shaped like arena_traits.for_species rows so existing trait panels render it.
+    Branching families show nothing until the route is chosen (like battles).
+    """
+    import arena_keywords as kw
+    import arena_skills
+    try:
+        final = kw.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        return None
+    spec = SIGNATURES.get(final)
+    if spec is None:
+        return None
+    import re
+    trigger = re.match(r'【([^】]+)】', spec['text'])
+    card = build_card(final)
+    limits = []
+    if spec['cd']:
+        limits.append(f"冷却 {spec['cd']:g} 秒")
+    return {'id': f'sig:{final}', 'name': spec['name'], 'description': spec['text'],
+            'category': arena_skills.skill_of(final).get('role', 'attack'),
+            'trigger': trigger.group(1) if trigger else spec['on'],
+            'tags': [kw.KEYWORDS[spec['keyword']]['name'], '专属'],
+            'cooldown': spec['cd'] or 0, 'limit': spec['limit'],
+            'playstyle': spec['idea'], 'synergy': [p['name'] for p in card['partners']],
+            'counterplay': card['counter'], 'source_label': '专属机制',
+            'fixed': True, 'selectable': False, 'default': True, 'choice': None,
+            'unlock_challenge': None, 'arena_only': True, 'signature': True, 'sid': piece.species_id}

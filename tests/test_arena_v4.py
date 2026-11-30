@@ -1,0 +1,188 @@
+"""arena_v4 (docs/83): four-axis panels, signature as trait, 2★ route choice with automatic 3★."""
+import json
+import random
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+for path in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'mockups'):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import arena  # noqa: E402
+import arena_families as families  # noqa: E402
+import arena_keywords as kw  # noqa: E402
+import arena_session  # noqa: E402
+import arena_traits  # noqa: E402
+import combat  # noqa: E402
+import stat_budget  # noqa: E402
+
+
+def piece(fid, star=1, picks=(), branch=None):
+    branch = branch or families.FAMILIES[fid][1][0][-1]
+    p = families.make_piece(fid, star, branch if star > 1 or len(families.FAMILIES[fid][1]) == 1 else None)
+    p.skill_mods = tuple(picks)
+    return p
+
+
+def battle(a, b, ruleset='arena_v4', seed=1):
+    return combat.Battle(a, b, random.Random(seed), layout='back', ruleset=ruleset,
+                         stat_mode='budget_v1', arena_teams=[[], []],
+                         positions_a=[(c, 4) for c in range(len(a))],
+                         positions_b=[(c, 1) for c in range(len(b))])
+
+
+def route(final, slot):
+    return next(r for r in kw.routes_for(final) if r['two']['slot'] == slot)
+
+
+class PanelTest(unittest.TestCase):
+    def test_same_tier_same_budget_bst_only_shapes_ratios(self):
+        # 小拉达 (weak BST) and 皮卡丘 sit in the same tier and receive the same total.
+        for tier in (1, 2, 3):
+            totals = {sum(stat_budget.allocation_v4(sid, tier).values()) for sid in (19, 25, 4, 147)}
+            self.assertEqual(len(totals), 1, tier)
+        shape = stat_budget.allocation_v4(68, 2)
+        self.assertGreater(shape['offense'], shape['speed'])
+
+    def test_one_offense_axis(self):
+        unit = battle([piece(4, 2)], [piece(7, 2)]).units[0]
+        self.assertEqual(unit.attack, unit.sp_attack)
+        self.assertEqual(unit.defense, unit.sp_defense)
+        v3 = battle([piece(4, 2)], [piece(7, 2)], ruleset='arena_v3').units[0]
+        self.assertNotEqual((v3.attack, v3.defense), (v3.sp_attack, v3.sp_defense))
+
+    def test_role_multipliers(self):
+        self.assertEqual(set(combat.ROLE_V4), {'attack', 'defense', 'support'})
+        self.assertGreater(combat.ROLE_V4['defense']['dr'], 0)
+        self.assertGreater(combat.ROLE_V4['support']['hp'], combat.ROLE_V4['attack']['hp'])
+
+
+class TraitTest(unittest.TestCase):
+    def test_old_traits_are_off(self):
+        b = battle([piece(66, 2)], [piece(7, 2)])
+        self.assertIsNone(arena_traits._spec(b, b.units[0]))
+        v3 = battle([piece(66, 2)], [piece(7, 2)], ruleset='arena_v3')
+        self.assertIsNotNone(arena_traits._spec(v3, v3.units[0]))
+
+    def test_route_grants_sheer_force_at_three_stars(self):
+        link = route(34, 'link')
+        self.assertEqual(link['trait'][1], '强行')
+        self.assertIsNone(route(34, 'deepen')['trait'])
+        two = battle([piece(32, 2, (link['id'],))], [piece(7, 2)])
+        self.assertIsNone(arena_traits._spec(two, two.units[0]))
+        three = battle([piece(32, 3, (link['id'],))], [piece(7, 2)])
+        self.assertEqual(arena_traits._spec(three, three.units[0])['id'], 'trait_sheer_force')
+        other = battle([piece(32, 3, (route(34, 'deepen')['id'],))], [piece(7, 2)])
+        self.assertIsNone(arena_traits._spec(other, other.units[0]))
+
+    def test_signature_is_the_trait_row(self):
+        import arena_signatures
+        row = arena_signatures.trait_view(piece(4, 2))
+        self.assertEqual(row['id'], 'sig:6')
+        self.assertTrue(row['signature'] and row['fixed'])
+
+
+class RouteTest(unittest.TestCase):
+    def test_three_star_stage_follows_the_route(self):
+        r = route(6, 'deepen')
+        p2, p3 = piece(4, 2), piece(4, 3)
+        self.assertEqual(arena_session.effective_picks(p2, [r['id']], 'arena_v4'), [r['id']])
+        self.assertEqual(arena_session.effective_picks(p3, [r['id']], 'arena_v4'), [r['id'], r['three']['id']])
+        self.assertEqual(arena_session.effective_picks(p3, [r['id']], 'arena_v3'), [r['id']])
+        b = battle([piece(4, 3, (r['id'],))], [piece(7, 2)])
+        self.assertIn(r['three']['name'], b.units[0].kw_impls.values())
+
+    def test_every_route_pair_is_valid(self):
+        for final in kw.FAMILY_AXES:
+            rows = kw.routes_for(final)
+            self.assertEqual([r['name'] for r in rows], ['本色路线', '接入路线'], final)
+            self.assertNotEqual(rows[0]['two']['id'], rows[1]['two']['id'])
+            self.assertEqual(rows[0]['two']['slot'], 'deepen')
+            self.assertEqual(rows[1]['three']['slot'], 'payoff')
+
+
+class SessionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import demo
+        cls.demo = demo
+
+    def setUp(self):
+        self.patches = [patch.object(self.demo, '_autosave', lambda *a, **k: None)] \
+            if hasattr(self.demo, '_autosave') else []
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def new(self, seed=4242):
+        s = self.demo._new_session(seed, {'mode': 'arena'})
+        self.assertEqual(s.ruleset, 'arena_v4', 'new arena runs default to arena_v4')
+        for reward in list(s.arena_augments_pending):
+            arena.claim_augment(s, reward['id'], reward['options'][0]['id'])
+        return s
+
+    def test_route_choice_once_and_save_round_trip(self):
+        from shop import OwnedPiece
+        s = self.new()
+        copies = [OwnedPiece(piece(4), families.FAMILIES[4][0]) for _ in range(3)]
+        for _ in copies:
+            s.pool.take(4)
+        s.player.bench.extend(copies)
+        s.combine_player()
+        owned = next(o for o in s.player.all_pieces() if o.piece.family_id == 4 and o.piece.star == 2)
+        options = arena_session.pending_mod_options(owned, s.player, s.ruleset, s.seed)
+        self.assertEqual(len(options), 2)
+        self.assertTrue(all('3★' in row['description'] for row in options))
+        arena_session.choose_mod(owned, options[1]['id'], s.player, s.ruleset, s.seed)
+        self.assertEqual(arena_session.pending_mod_options(owned, s.player, s.ruleset, s.seed), [])
+        self.assertTrue(arena_session.valid_mod(owned, options[1]['id'], 'arena_v4', 0))
+        self.assertFalse(arena_session.valid_mod(owned, options[1]['id'], 'arena_v4', 1))
+        self.assertFalse(arena_session.valid_mod(owned, options[1]['three']['name'], 'arena_v4', 0))
+        from session_save import SessionCodec
+        codec = SessionCodec()
+        s.ensure_unit_ids()
+        encoded = codec.encode(s)
+        restored = codec.decode(encoded, 5)
+        self.assertEqual(restored.ruleset, 'arena_v4')
+        self.assertEqual(codec.encode(restored), encoded)
+        again = next(o for o in restored.player.bench if o.uid == owned.uid)
+        self.assertEqual(list(again.skill_mods), [options[1]['id']])
+        three = route(6, 'link')['three']['id']
+        tampered = json.loads(json.dumps(encoded, ensure_ascii=False).replace(options[1]['id'], three))
+        with self.assertRaises(ValueError):
+            codec.decode(tampered, 5)
+
+    def test_trait_switch_is_refused(self):
+        s = self.new()
+        self.assertIn('keywords', self.demo.state_json(s))
+        result = self.demo._apply_action({'cmd': 'trait', 'sid': s.sid, 'loc': 'bench:0',
+                                          'trait': 'trait_sheer_force'})
+        result = result[0] if isinstance(result, tuple) else result
+        self.assertFalse(result['ok'])
+        self.assertIn('专属机制', result['error'])
+
+    def test_bots_choose_routes(self):
+        s = self.new(seed=11)
+        for _ in range(14):
+            if s.phase == 'over':
+                break
+            if s.phase == 'battle':
+                s.next_round()
+            s.arena_augments_pending = []
+            for row in s.arena_component_choices:
+                if row['status'] == 'pending' and row['seat'] == 0:
+                    row.update(status='closed', closed_reason='test_skip')
+            s.end_prep()
+        mods = [list(o.skill_mods) for bot in s.bots for o in bot.all_pieces() if getattr(o, 'skill_mods', None)]
+        self.assertTrue(mods, 'bots reached 2★ by round 14')
+        self.assertTrue(all(len(m) == 1 for m in mods), mods)
+
+
+if __name__ == '__main__':
+    unittest.main()

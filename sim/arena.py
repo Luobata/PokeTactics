@@ -9,13 +9,20 @@ import rng as rng_mod
 RULESET = 'arena_v1'
 DEPTH_RULESET = 'arena_v2'
 KEYWORD_RULESET = 'arena_v3'
-DEPTH_RULESETS = (DEPTH_RULESET, KEYWORD_RULESET)
-RULESETS = (RULESET, DEPTH_RULESET, KEYWORD_RULESET)
+ROUTE_RULESET = 'arena_v4'
+DEPTH_RULESETS = (DEPTH_RULESET, KEYWORD_RULESET, ROUTE_RULESET)
+RULESETS = (RULESET, DEPTH_RULESET, KEYWORD_RULESET, ROUTE_RULESET)
 ROLE_NAMES = {'attack': '攻击型', 'defense': '防守型', 'support': '辅助型'}
 ROLE_DESCRIPTIONS = {
     'attack': '攻击与特攻提高 12%，专注输出；需要队友保护。',
     'defense': '生命提高 25%，受到伤害降低 18%，攻击与特攻降低 15%；在前排持续消耗。',
     'support': '攻击与特攻降低 20%；可行动时每秒获得 4 能量。本命技能分为治疗、护盾、净化、充能与救援，援护技能无需先攻击敌人。',
+}
+# arena_v4 (docs/83): four-axis panel and recalibrated role multipliers (combat.ROLE_V4).
+ROLE_DESCRIPTIONS_V4 = {
+    'attack': '攻击提高 15%、生命提高 5%，专注输出；需要队友保护。',
+    'defense': '生命提高 5%，受到伤害降低 7%，攻击降低 15%；在前排承受火力。',
+    'support': '生命提高 30%、攻击提高 10%；可行动时每秒获得 4 能量。本命技能分为治疗、护盾、净化、充能与救援，援护技能无需先攻击敌人。',
 }
 # Keep the original pool explicit so verified old saves can add new stock once.
 ORIGINAL_ROSTER = {

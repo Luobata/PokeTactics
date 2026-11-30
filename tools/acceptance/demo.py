@@ -2324,19 +2324,34 @@ def _piece_view(piece, item=None, ruleset=tactics_mod.BASE_RULESET):
                                   'energy': arena_skills.ENERGY_MAX, 'replaceable': False})
         view.update(star=getattr(piece, 'star', 1), shiny=getattr(piece, 'shiny', False),
                     bonds=arena_bonds.memberships(piece),
-                    trait=arena_traits.for_species(piece.species_id,
-                                                   getattr(piece, 'arena_trait_key', None)),
-                    trait_options=arena_traits.options_for(piece.species_id),
+                    trait=(_v4_trait(piece) if ruleset == tactics_mod.ARENA_ROUTE_RULESET else
+                           arena_traits.for_species(piece.species_id, getattr(piece, 'arena_trait_key', None))),
+                    trait_options=([] if ruleset == tactics_mod.ARENA_ROUTE_RULESET
+                                   else arena_traits.options_for(piece.species_id)),
                     attack_style='远程' if distance > 1 else '近战',
                     role_key=role, role_name=arena_mod.ROLE_NAMES[role],
-                    role_description=arena_mod.ROLE_DESCRIPTIONS[role],
+                    role_description=(arena_mod.ROLE_DESCRIPTIONS_V4 if ruleset == tactics_mod.ARENA_ROUTE_RULESET
+                                      else arena_mod.ROLE_DESCRIPTIONS)[role],
                     learnable=[t['id'] for t in arena_mod.technique_catalog()
                                if techniques_mod.compatible_species(piece.species_id, t['id'], ruleset=ruleset)],
                     item_effect=_item_effect(item, 'budget_v1') if item else None,
                     stat_scope='deployment_base',
                     stats=_deployment_stats(piece, tactics_mod.is_depth(ruleset), ruleset),
                     family=families_mod.route_view(piece))
+        if ruleset == tactics_mod.ARENA_ROUTE_RULESET and view.get('family'):
+            # Branch choices preview each route's signature, the v4 trait (docs/83).
+            import arena_signatures
+            for route in view['family'].get('routes', ()):
+                step = 1 if piece.family_id in families_mod.RARE else 2
+                target = families_mod.make_piece(piece.family_id, step, route['branch'])
+                route['trait'] = arena_signatures.trait_view(target)
     return view
+
+
+def _v4_trait(piece):
+    """arena_v4: the signature mechanic is the trait (docs/83)."""
+    import arena_signatures
+    return arena_signatures.trait_view(piece)
 
 
 def _owned_view(owned, ruleset=tactics_mod.BASE_RULESET):
@@ -2805,8 +2820,8 @@ def state_json(sess, lite=False) -> dict:
                     returning = held[1:] + [o.extra_item for o in pair if getattr(o, 'extra_item', None)]
                     v['merge_note'] = ('买入即升星' + ('；' + '、'.join(items_mod.FINISHED[k]['name'] for k in returning)
                                                      + ' 将回到仓库' if returning else ''))
-                if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
-                    v['keywords'] = arena_session.piece_keyword_view(template)
+                if tactics_mod.is_keywords(sess.ruleset):
+                    v['keywords'] = arena_session.piece_keyword_view(template, (), sess.ruleset)
                     v['build_card'] = arena_session.build_card_view(template)
                     v['family_id'] = getattr(template, 'family_id', None)
                     v['chased'] = v['family_id'] in arena_session.chase_of(p)
@@ -2918,7 +2933,9 @@ def state_json(sess, lite=False) -> dict:
                                    for sid, piece in sess.templates.items()
                                    if not sess.is_family or sid in families_mod.families_for(sess.arena_pool)],
                        'pool_version': sess.arena_pool,
-                       'research': arena_research.view(sess.arena_research, 0)}
+                       # arena_v4: research is driven by the retired traits, so it is hidden (docs/83).
+                       'research': (None if tactics_mod.is_routes(sess.ruleset)
+                                    else arena_research.view(sess.arena_research, 0))}
         st['augments'] = {'pending': copy.deepcopy(sess.arena_augments_pending),
                           'selected': augments_of(p)}
         from combination_view import preparation
@@ -2970,7 +2987,8 @@ def state_json(sess, lite=False) -> dict:
                            'board': [_owned_view(o, sess.ruleset) for o in seat.board],
                            'bench': [_owned_view(o, sess.ruleset) for o in seat.bench],
                            'augments': augments_of(seat),
-                           'research': arena_research.view(sess.arena_research, seat.seat),
+                           'research': (None if tactics_mod.is_routes(sess.ruleset)
+                                        else arena_research.view(sess.arena_research, seat.seat)),
                            'recent_reports': copy.deepcopy(list(reversed(
                                sess.scouting_history['seats'][seat.seat]))) if sess.scouting_history else [],
                            'reports_recorded_from': sess.scouting_history['from_round'] if sess.scouting_history else None}
@@ -2983,7 +3001,7 @@ def state_json(sess, lite=False) -> dict:
             st['standings'][seat.seat]['provisional_rank'] = place
         if sess.is_depth:
             st['depth'] = _depth_view(sess)
-        if sess.ruleset == tactics_mod.ARENA_KEYWORD_RULESET:
+        if tactics_mod.is_keywords(sess.ruleset):
             st['keywords'] = arena_session.keywords_view(sess, getattr(sess, 'kw_seen', ()))
             st['build_plans'] = arena_session.plans_view(sess)
         # Read-only explanations for the prep moments (docs/62): augment fit,
@@ -3862,9 +3880,10 @@ def _new_session(seed: int, params=None) -> Session:
     params = params or {}
     tactical = params.get('mode') == 'tactics'
     arena = params.get('mode') == 'arena'
-    # New arena runs default to arena_v3; edition=v1 / v2 still opens the frozen editions.
-    arena_ruleset = {'v1': tactics_mod.ARENA_RULESET, 'v2': tactics_mod.ARENA_DEPTH_RULESET}.get(
-        params.get('edition'), tactics_mod.ARENA_KEYWORD_RULESET)
+    # New arena runs default to arena_v4; edition=v1 / v2 / v3 still opens the earlier editions.
+    arena_ruleset = {'v1': tactics_mod.ARENA_RULESET, 'v2': tactics_mod.ARENA_DEPTH_RULESET,
+                     'v3': tactics_mod.ARENA_KEYWORD_RULESET}.get(
+        params.get('edition'), tactics_mod.ARENA_ROUTE_RULESET)
     sess = Session(seed, arena_ruleset if arena else tactics_mod.CURRENT_TACTICS_RULESET if tactical else tactics_mod.BASE_RULESET,
                    arena_pool=families_mod.VERSION if arena else families_mod.LEGACY_VERSION)
     if arena:
@@ -3991,6 +4010,8 @@ def _apply_action(params: dict):
                 _guard_prep(sess)
                 if not sess.is_arena:
                     raise DemoError('当前规则不支持竞技特性选择')
+                if tactics_mod.is_routes(sess.ruleset):
+                    raise DemoError('本规则中特性就是专属机制，不能切换；强行、雨盘改由升星路线获得')
                 try:
                     msg = arena_mod.set_trait(sess, params.get('loc', ''), params.get('trait', ''))
                 except ValueError as exc:

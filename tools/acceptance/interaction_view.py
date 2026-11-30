@@ -355,8 +355,8 @@ def skill_block(sess):
             'technique': (techniques_mod.view(o.technique)['name'] if o.technique else None),
             'mods': [{'id': row['id'], 'name': row['name'], 'delta': MOD_DELTA.get(row['id'], ''),
                       'description': row['description'],
-                      **({key: row[key] for key in ('slot_name', 'keyword_name', 'axis_name', 'color', 'change')}
-                         if 'slot_name' in row else {})}
+                      **({key: row[key] for key in ('slot_name', 'keyword_name', 'axis_name', 'color', 'change', 'three')
+                          if key in row} if 'slot_name' in row else {})}
                      for row in arena_session.pending_mod_options(o, p, sess.ruleset, sess.seed)]
             if sess.is_depth else [],
         }

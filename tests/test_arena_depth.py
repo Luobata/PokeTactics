@@ -195,10 +195,11 @@ class SessionTest(unittest.TestCase):
             arena.claim_augment(s, reward['id'], reward['options'][0]['id'])
         return s
 
-    def test_new_arena_defaults_to_v3_and_older_editions_are_opt_in(self):
+    def test_new_arena_defaults_to_v4_and_older_editions_are_opt_in(self):
         self.assertEqual(self.demo._new_session(1, {'mode': 'arena', 'edition': 'v1'}).ruleset, 'arena_v1')
         self.assertEqual(self.demo._new_session(1, {'mode': 'arena', 'edition': 'v2'}).ruleset, 'arena_v2')
-        self.assertEqual(self.demo._new_session(1, {'mode': 'arena'}).ruleset, 'arena_v3')
+        self.assertEqual(self.demo._new_session(1, {'mode': 'arena', 'edition': 'v3'}).ruleset, 'arena_v3')
+        self.assertEqual(self.demo._new_session(1, {'mode': 'arena'}).ruleset, 'arena_v4')
         state = self.demo.state_json(self.new())
         self.assertIn('terrain', state['depth'])
         self.assertEqual(state['arena']['version'], 'arena_v2')

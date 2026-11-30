@@ -28,7 +28,10 @@ async function launch() {
       await page.goto(`${base}/pokedex`);
       await page.waitForSelector('.fd-card');
       assert.equal(await page.locator('.fd-card').count(), 68, 'all families listed');
-      assert.equal(await page.locator('.fd-card .fd-sig').count(), 68, 'every card shows its signature');
+      // arena_v4 (docs/83): the trait panel is the signature mechanic.
+      assert.equal(await page.locator('.fd-card .fd-traits .fd-trait').count(), 68, 'every card shows its signature as the trait');
+      assert.match(await page.locator('.fd-card .fd-traits .fd-section-label').first().innerText(), /专属机制/);
+      assert.equal(await page.locator('.fd-card .fd-sig').count(), 0, 'no duplicate signature block');
       assert.equal(await page.locator('.fd-glossary > details').count(), 4, 'rules, keywords, reactions, plans');
       assert.equal(await page.locator('.fd-axis').count(), 6);
       assert.equal(await page.locator('.fd-reaction').count(), 10);
@@ -42,6 +45,7 @@ async function launch() {
       const cards = await page.locator('.fd-card').count();
       assert.ok(cards >= 3 && cards < 68, 'keyword filter narrows the list');
       await page.locator('[data-fd-open]').click();
+      assert.ok(await page.locator('.fd-route').count() >= 2, 'star-up routes listed');
       assert.equal(await page.locator('.fd-kwsec[open]').count(), cards * 2, 'open-all expands star-up and build sections');
       await context.close();
     }

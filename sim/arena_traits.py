@@ -409,10 +409,19 @@ def catalog(include_families=False, species_ids=None):
     return [row for sid in sorted(covered) for row in options_for(sid)]
 
 
+# arena_v4 (docs/83): the signature mechanic is each Pokémon's trait; the old traits are off.
+# A star-up route may still grant one (尼多王「强行」, 水箭龟「雨盘」) via piece.v4_trait.
+V4_ROUTE_TRAITS = {'trait_sheer_force': 34, 'trait_rain_dish': 9}
+
+
 def _spec(battle, unit, key=None):
     if not battle._arena_on or not TRAITS_ON or unit is None or not unit.alive:
         return None
     sid = unit.piece.species_id
+    if getattr(battle, 'ruleset', None) == 'arena_v4':
+        granted = getattr(unit.piece, 'v4_trait', None)
+        spec = ALTERNATIVES.get(sid) if granted and V4_ROUTE_TRAITS.get(granted) == sid else None
+        return spec if spec and (key is None or spec['id'] == key) else None
     chosen = validate_choice(sid, getattr(unit.piece, 'arena_trait_key', None))
     spec = ALTERNATIVES.get(sid) if chosen else _default(sid)
     return spec if spec and (key is None or spec['id'] == key) else None

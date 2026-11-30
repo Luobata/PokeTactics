@@ -253,14 +253,16 @@
   function modChoice(row, mods) {
     // arena_v3 rows carry slot / axis / keyword (docs/78): star-up keyword picks, three options.
     const keyword = mods.some((m) => m.slot_name);
-    const label = keyword ? "选择升星词条" : "选择技能强化";
+    const route = mods.some((m) => m.three);
+    const label = route ? "选择升星路线（3★ 自动强化）" : keyword ? "选择升星词条" : "选择技能强化";
     const count = ["", "一", "二", "三", "四"][mods.length] || String(mods.length);
     const tag = (m) => keyword
       ? `<em class="ix-kw-slot" style="--kw:${esc(m.color || "#999")}">${esc(m.slot_name)} · ${esc(m.axis_name)}·${esc(m.keyword_name)}${m.change === "magnitude" ? " · 数值" : ""}</em>`
       : `<em>${esc(m.delta)}</em>`;
+    const routeNext = (m) => m.three ? `<small class="ix-route-next">3★ 自动获得「${esc(m.three.name)}」：${esc(m.three.text)}</small>` : "";
     openSheet({kind: "mod", uid: row.p.uid, star: row.p.star}, `${row.p.name} 升到 ${stars(row.p)}：${label}`, `
       <div class="ix-unit-line"><img src="${sprite(row.p)}" alt=""><strong>${esc(row.p.name)} ${stars(row.p)}</strong><span class="ix-chip">永久 · ${count}选一</span></div>
-      <div class="ix-mod-cards${keyword ? " ix-kw-cards" : ""}">${mods.map((m, i) => `<button type="button" class="ix-mod-card${keyword ? " ix-kw-card" : ""}" style="--i:${i}${keyword ? `;--kw:${esc(m.color || "#999")}` : ""}" data-ix-mod="${esc(m.id)}" data-uid="${esc(row.p.uid)}" ${!canPrep() ? "disabled" : ""}><strong>${esc(m.name)}</strong>${tag(m)}<small>${esc(m.description)}</small></button>`).join("")}</div>
+      <div class="ix-mod-cards${keyword ? " ix-kw-cards" : ""}">${mods.map((m, i) => `<button type="button" class="ix-mod-card${keyword ? " ix-kw-card" : ""}" style="--i:${i}${keyword ? `;--kw:${esc(m.color || "#999")}` : ""}" data-ix-mod="${esc(m.id)}" data-uid="${esc(row.p.uid)}" ${!canPrep() ? "disabled" : ""}><strong>${esc(m.name)}</strong>${tag(m)}<small>${esc(route ? m.description.split("；3★")[0] : m.description)}</small>${routeNext(m)}</button>`).join("")}</div>
       <div class="ix-sheet-actions"><button type="button" class="secondary-button" data-ix-mod-later data-uid="${esc(row.p.uid)}">稍后再选</button></div>`);
   }
 

@@ -442,7 +442,7 @@
       if (catalogKind === 'items') {
         const rules = data.equipment_rules || {};
         const lead = document.querySelector('.page-head p:not(.eyebrow)') || document.querySelector('.lead');
-        if (lead && data.ruleset === 'arena_v3') lead.textContent = '输出、启动、生存或反制。普通装备可重复获得；每只精灵一个装备位（核心两个），带词条的装备计入流派共鸣。';
+        if (lead && (data.ruleset === 'arena_v3' || data.ruleset === 'arena_v4')) lead.textContent = '输出、启动、生存或反制。普通装备可重复获得；每只精灵一个装备位（核心两个），带词条的装备计入流派共鸣。';
         document.getElementById('equipment-rules').innerHTML = `<div><strong>装备可以重复。</strong><p>${escape(rules.description)}</p></div><div class="equipment-exception"><strong>幸运蛋数量有上限。</strong><p>${escape(rules.exception)}</p></div>`;
         document.getElementById('component-directory').innerHTML = `<details class="component-directory"><summary>组件与配方 <span>${data.components.length} 种组件 · 点组件打开合成图</span></summary><div class="component-list">${data.components.map(part => `<a href="${escape(recipeLink({ component: part.id }))}" data-recipe-component="${escape(part.id)}"><strong>${escape(part.name)}</strong><span>${part.recipes.length} 种成品可合成 ↗</span></a>`).join('')}</div></details>`;
         document.getElementById('component-directory').hidden = recipeState.view === 'recipes';

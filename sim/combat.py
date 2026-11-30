@@ -89,6 +89,15 @@ ROWS_ENEMY = (0, 1)   # 敌方战场行；"back" 从 r=0 后排起填，与己�
 ROWS_ALLY = (2, 3)    # 己方战场行；"back" 从 r=3 后排起填
 
 
+# arena_v4 role multipliers (docs/83): recalibrated so the three roles average out
+# in the randomized lab (sim/keyword_lab.py --ruleset arena_v4).
+ROLE_V4 = {
+    'attack': {'atk': 1.15, 'hp': 1.05, 'dr': 0.},
+    'defense': {'atk': .85, 'hp': 1.05, 'dr': .07},
+    'support': {'atk': 1.1, 'hp': 1.3, 'dr': 0.},
+}
+
+
 class Unit:
     """场上的一名棋子（战斗态）。"""
 
@@ -473,14 +482,31 @@ class Battle:
             from arena_skills import skill_for_piece
             unit.ult_arch = skill_for_piece(piece)['arch']
             augments = self.arena_teams[unit.team]
+            v4 = getattr(self, 'ruleset', None) == 'arena_v4'
+            if v4:
+                # arena_v4 four-axis panel (stat_budget.unit_stats_v4, docs/83).
+                panel = stat_budget.unit_stats_v4(piece)
+                for name in ("max_hp", "attack", "defense", "sp_attack", "sp_defense"):
+                    setattr(unit, name, panel[name])
+                unit.hp = unit.max_hp
+                interval = panel["attack_interval"]
+                if profiles_mod.effective_range(piece) > 1:
+                    interval *= ranged_interval_mult()
+                unit.attack_interval = interval
             hp_mult = (1., 1.6, 2.5)[star - 1]
             if getattr(self, 'depth', False):
                 from arena_depth import apply_stat_curve
                 hp_mult = apply_stat_curve(unit, star, piece.tier, getattr(self, 'ruleset', 'arena_v2'))
-            atk_mult = hp_mult * {'attack': 1.12, 'defense': .85, 'support': .8}[role]
-            if role == 'defense':
-                hp_mult *= 1.25
-                unit.arena_dr = .18
+            if v4:
+                roles = ROLE_V4[role]
+                atk_mult = hp_mult * roles['atk']
+                hp_mult *= roles['hp']
+                unit.arena_dr = roles['dr']
+            else:
+                atk_mult = hp_mult * {'attack': 1.12, 'defense': .85, 'support': .8}[role]
+                if role == 'defense':
+                    hp_mult *= 1.25
+                    unit.arena_dr = .18
             from arena_effects import apply_augment_modifiers
             atk_mult, hp_mult = apply_augment_modifiers(unit, augments, atk_mult, hp_mult)
             growth = self.arena_growth[unit.team]

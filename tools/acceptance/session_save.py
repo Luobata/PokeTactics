@@ -132,6 +132,7 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     'd5311c687d5d11514e320a78243aad9eac4faacc6e205b6ffcd4e3f436b72041',  # 065e791 arena_v3 balance pass 2
     'd58ae32183fde8f01eb1cbd298583365a6f423f3ef670d2b43d11f03cea0b689',  # 3d04fd8 arena_v3 signatures
     '700e533ba4017894e362399645dca9cbd966e13d6c3aaa0f89845a5c02100692',  # 428b908 arena_v3 build plans
+    '763f8f2b9bff3d20e0ba01a6405a3c375d5ab51af5450bc10e8341ad62ecd8b2',  # 44647fa tactical dex
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})

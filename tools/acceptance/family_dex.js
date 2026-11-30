@@ -3,7 +3,9 @@ window.FamilyDex = (() => {
   'use strict';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const sprite = (p, small=false) => `<img src="/demo/sprite/${p.sid}.png${p.shiny?'?shiny=1':''}" alt="${esc(p.name)}" width="${small?40:88}" height="${small?40:88}" loading="lazy">`;
-  const fields = [['max_hp','生命'],['atk','攻击'],['sp_atk','特攻'],['defense','防御'],['sp_defense','特防'],['attack_interval','攻击间隔']];
+  const fieldsV3 = [['max_hp','生命'],['atk','攻击'],['sp_atk','特攻'],['defense','防御'],['sp_defense','特防'],['attack_interval','攻击间隔']];
+  const fieldsV4 = [['max_hp','生命'],['atk','攻击'],['defense','防御'],['attack_interval','攻击间隔']];
+  let fields = fieldsV3;
   const fmt = (k,v) => k==='attack_interval' ? `${Number(v).toFixed(2)} 秒` : Math.round(v);
   function mount(root, navigation) {
     const params = new URLSearchParams(location.search);
@@ -18,6 +20,7 @@ window.FamilyDex = (() => {
         if(!response.ok) throw Error('HTTP '+response.status);
         const data=await response.json(); if(!data.ok||!Array.isArray(data.families))throw Error('目录格式无效');
         state.data=data;
+        fields = data.ruleset==='arena_v4' ? fieldsV4 : fieldsV3;
         const branched=data.families.find(f=>f.branches.some(b=>b.id===state.activeBranch));
         if(branched)state.branches[branched.id]=state.activeBranch;else state.activeBranch=null;
         renderShell();
@@ -59,13 +62,17 @@ window.FamilyDex = (() => {
     }
     function traitPanel(p) {
       const options = p.trait_options?.length ? p.trait_options : p.trait ? [p.trait] : [];
-      if (!options.length) return `<section class="fd-traits" aria-label="竞技特性"><span class="fd-section-label">被动特性</span><strong>当前形态无特性</strong><p>进化后可获得新特性，查看培养路线比较。</p></section>`;
-      return `<section class="fd-traits" aria-label="竞技特性"><span class="fd-section-label">${options.length>1?'可选特性 · 每只同时启用一项':'固定特性 · 自动触发'}</span>${options.map(t=>`<div class="fd-trait"><a href="${esc(directoryLink('traits',t.name))}">${esc(t.name)} ↗</a>${options.length>1&&t.default?'<small>默认</small>':''}${t.unlock_challenge?'<small>挑战解锁</small>':''}<p>${esc(t.description)}</p>${tacticNotes(t)}<span class="fd-trigger">${t.cooldown?`冷却 ${t.cooldown} 秒`:'无额外冷却'}${t.limit?` · ${esc(t.limit_scope||'')}每战最多 ${t.limit} 次`:''}</span></div>`).join('')}</section>`;
+      if (!options.length) return `<section class="fd-traits" aria-label="竞技特性"><span class="fd-section-label">${state.data?.ruleset==='arena_v4'?'特性 · 专属机制':'被动特性'}</span><strong>当前形态无特性</strong><p>进化后可获得新特性，查看培养路线比较。</p></section>`;
+      return `<section class="fd-traits" aria-label="竞技特性"><span class="fd-section-label">${options.length>1?'可选特性 · 每只同时启用一项':state.data?.ruleset==='arena_v4'?'特性 · 专属机制，与其他宝可梦都不同':'固定特性 · 自动触发'}</span>${options.map(t=>`<div class="fd-trait"><a href="${esc(directoryLink('traits',t.name))}">${esc(t.name)} ↗</a>${options.length>1&&t.default?'<small>默认</small>':''}${t.unlock_challenge?'<small>挑战解锁</small>':''}<p>${esc(t.description)}</p>${tacticNotes(t)}<span class="fd-trigger">${t.cooldown?`冷却 ${t.cooldown} 秒`:'无额外冷却'}${t.limit?` · ${esc(t.limit_scope||'')}每战最多 ${t.limit} 次`:''}</span></div>`).join('')}</section>`;
     }
     // ---------------------------------------------------------- keyword layer (docs/76–81)
     const chip=(k,role,extra='')=>`<button type="button" class="fd-kw fd-kw-${role}" style="--kw:${esc(k.color)}" data-fd-keyword="${esc(k.id)}" title="${esc(k.axis_name)}·${esc(k.name)}（点击筛选）"><i>${role==='main'?'主':role==='sub'?'副':'专'}</i>${esc(extra||k.name)}</button>`;
     const optionRow=(o)=>`<li class="fd-opt" style="--kw:${esc(o.keyword.color)}"><span class="fd-opt-slot">${esc(o.slot_name)} · ${esc(o.keyword.name)}${o.change==='magnitude'?' · 数值':''}${o.signature?' · 专属池':''}</span><strong>${esc(o.name)}</strong><p>${esc(o.text)}</p></li>`;
     function starPanel(k,f) {
+      if(k.star.routes&&!k.star.rare&&state.data.ruleset==='arena_v4'){
+        const route=r=>`<li class="fd-opt fd-route" style="--kw:${esc(r.two.keyword.color)}"><span class="fd-opt-slot">${esc(r.name)} · ${esc(r.two.keyword.name)}${r.two.signature?' · 专属池':''}</span><strong>2★ ${esc(r.two.name)}</strong><p>${esc(r.two.text)}</p><strong>3★ 自动 · ${esc(r.three.name)}</strong><p>${esc(r.three.text)}</p>${r.trait?`<p>3★ 另获得特性「${esc(r.trait)}」</p>`:''}</li>`;
+        return `<details class="fd-kwsec" ${state.open?'open':''}><summary>升星路线 · 2★ 二选一，3★ 自动强化</summary><ul class="fd-opts">${k.star.routes.map(route).join('')}</ul></details>`;
+      }
       if(k.star.rare) return `<details class="fd-kwsec" ${state.open?'open':''}><summary>升星 · 传说不参与培养</summary><p class="fd-note">自带主轴质变：</p><ul class="fd-opts">${optionRow({slot_name:'自带',keyword:k.star.innate.keyword,name:k.star.innate.name,text:k.star.innate.text})}</ul></details>`;
       return `<details class="fd-kwsec" ${state.open?'open':''}><summary>升星词条 · 2★ / 3★ 各三选一</summary>
         <p class="fd-note">2★（3 张）</p><ul class="fd-opts">${k.star.two.map(optionRow).join('')}</ul>
@@ -87,7 +94,7 @@ window.FamilyDex = (() => {
       return `<div class="fd-kws">${chip(k.main,'main')}${chip(k.sub,'sub')}</div>`;
     }
     function signaturePanel(k) {
-      if(!k) return '';
+      if(!k||state.data.ruleset==='arena_v4') return '';   // v4: the trait panel is the signature
       return `<section class="fd-sig" style="--kw:${esc(k.signature.keyword.color)}"><span class="fd-section-label">专属机制 · 天生自带，与其他宝可梦都不同</span><strong>${esc(k.signature.name)}</strong><p>${esc(k.signature.text)}</p><em>${esc(k.signature.idea)}</em></section>`;
     }
     function glossaryHtml(g) {
@@ -128,7 +135,8 @@ window.FamilyDex = (() => {
     const searchCache=new Map();
     function searchText(f) {
       if(searchCache.has(f.id)) return searchCache.get(f.id);
-      const own=f.branches.map(b=>{const k=b.keywords;return JSON.stringify(b.stages)+(k?JSON.stringify({main:k.main,sub:k.sub,signature:k.signature,star:k.star,reactions:k.reactions,plans:k.plans,idea:k.card.idea}):'');}).join(' ');
+      const skip=(key,value)=>key==='synergy'||key==='counterplay'?undefined:value;   // partner names of other cards
+      const own=f.branches.map(b=>{const k=b.keywords;return JSON.stringify(b.stages,skip)+(k?JSON.stringify({main:k.main,sub:k.sub,signature:k.signature,star:k.star,reactions:k.reactions,plans:k.plans,idea:k.card.idea}):'');}).join(' ');
       const text=(f.name+' '+own).toLowerCase();searchCache.set(f.id,text);return text;
     }
     function keywordMatch(branch) {

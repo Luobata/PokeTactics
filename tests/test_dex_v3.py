@@ -26,7 +26,7 @@ class FamilyCatalogTest(unittest.TestCase):
         import demo
         import family_catalog
         data = family_catalog.catalog_view(families.VERSION)
-        self.assertEqual(data['ruleset'], 'arena_v3')
+        self.assertEqual(data['ruleset'], 'arena_v4')
         routes = 0
         for fam in data['families']:
             for branch in fam['branches']:
@@ -39,9 +39,11 @@ class FamilyCatalogTest(unittest.TestCase):
                 else:
                     self.assertEqual(len(k['star']['two']), 3)
                     self.assertEqual(len(k['star']['three']), 2)
+                    self.assertEqual(len(k['star']['routes']), 2)
                 stage = branch['stages'][-1]
                 piece = families.make_piece(fam['id'], stage['star'], branch['id'])
-                self.assertEqual(stage['stats'], demo._piece_view(piece, ruleset='arena_v3')['stats'])
+                self.assertEqual(stage['stats'], demo._piece_view(piece, ruleset='arena_v4')['stats'])
+                self.assertEqual(stage['stats']['atk'], stage['stats']['sp_atk'])   # four-axis panel
         self.assertEqual(routes, len(kw.FAMILY_AXES))
         g = data['glossary']
         self.assertEqual(len(g['axes']), 6)
@@ -61,9 +63,9 @@ class PortalCatalogTest(unittest.TestCase):
         import demo
         import portal
         data = portal.catalog_view(demo, version=families.VERSION)
-        self.assertEqual(data['ruleset'], 'arena_v3')
+        self.assertEqual(data['ruleset'], 'arena_v4')
         keys = {row['id'] for row in data['items']}
-        self.assertEqual(keys, set(items.obtainable('arena_v3')) | {'lucky_egg'})
+        self.assertEqual(keys, set(items.obtainable('arena_v4')) | {'lucky_egg'})
         self.assertTrue(all(row.get('advice') for row in data['items']))
         self.assertTrue(all(row.get('advice') for row in data['augments']))
         self.assertEqual(data['builds'], [])

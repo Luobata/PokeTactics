@@ -116,7 +116,7 @@ def power(owned: OwnedPiece, target_types=(), ruleset=None) -> int:
     else:
         value = _species_power(owned.piece.species_id)
     star = getattr(owned.piece, 'star', 1)
-    if ruleset == 'arena_v3' and hasattr(owned.piece, 'family_id'):
+    if ruleset in ('arena_v3', 'arena_v4') and hasattr(owned.piece, 'family_id'):
         # docs/81: value units by the real v3 curve (cheap 3★ are strong) or bots bench them.
         from arena_depth import apply_stat_curve, TIER_SCALE
         return int(value * apply_stat_curve(None, star, owned.piece.tier, ruleset) / TIER_SCALE.get(owned.piece.tier, 1.))

@@ -748,6 +748,57 @@ def option_by_id(option_id, board_axes=None, seed=0):
     return option
 
 
+# ------------------------------------------------------------------ arena_v4 star-up routes (docs/83)
+# One choice per Pokémon: at 2★ pick a route; at 3★ its second stage is added
+# automatically.  Saves keep only the 2★ id; ``route_picks`` expands it.
+ROUTE_PAIRS = (('deepen', 'keystone', '本色路线'), ('link', 'payoff', '接入路线'))
+# Old optional traits survive as route grants (arena_traits.V4_ROUTE_TRAITS).
+ROUTE_TRAITS = {34: ('link', 'trait_sheer_force', '强行'), 9: ('link', 'trait_rain_dish', '雨盘')}
+
+
+def routes_for(final_species):
+    """The two routes of a family: [{'id', 'name', 'two': option, 'three': option, 'trait'}]."""
+    two = {o['slot']: o for o in fixed_options(final_species, 2)}
+    three = {o['slot']: o for o in fixed_options(final_species, 3)}
+    rows = []
+    for slot2, slot3, label in ROUTE_PAIRS:
+        grant = ROUTE_TRAITS.get(final_species)
+        trait = grant[1:] if grant and grant[0] == slot2 else None
+        rows.append({'id': two[slot2]['id'], 'name': label, 'two': two[slot2], 'three': three[slot3],
+                     'trait': trait})
+    return rows
+
+
+def route_view(route):
+    two, three = route['two'], route['three']
+    text = f"2★ {two['name']}：{two['text']}；3★ 自动获得 {three['name']}：{three['text']}"
+    if route['trait']:
+        text += f"；3★ 时另获得特性「{route['trait'][1]}」"
+    return {'id': route['id'], 'name': f"{route['name']} · {two['name']} → {three['name']}",
+            'description': text, 'slot': two['slot'], 'slot_name': route['name'],
+            'keyword': two['keyword'], 'keyword_name': two['keyword_name'], 'axis': two['axis'],
+            'axis_name': AXES[two['axis']]['name'], 'color': AXES[two['axis']]['color'],
+            'role': two['role'], 'change': 'rule', 'three': {'name': three['name'], 'text': three['text'],
+                                                           'keyword_name': three['keyword_name']}}
+
+
+def route_picks(final_species, picks, star):
+    """Expand a stored v4 route pick into the option ids in effect at ``star``."""
+    picks = [k for k in picks if isinstance(k, str) and ':' in k]
+    if not picks:
+        return []
+    route = next((r for r in routes_for(final_species) if r['id'] == picks[0]), None)
+    if route is None:
+        return picks[:1]
+    return [route['two']['id']] + ([route['three']['id']] if star >= 3 else [])
+
+
+def route_trait(final_species, picks):
+    picks = [k for k in picks if isinstance(k, str) and ':' in k]
+    route = next((r for r in routes_for(final_species) if picks and r['id'] == picks[0]), None)
+    return route['trait'][0] if route and route['trait'] else None
+
+
 def card_keywords(final_species, picks=()):
     """Keywords a piece carries: main, sub, plus picked option keywords (deduplicated)."""
     main, sub = FAMILY_AXES[final_species]

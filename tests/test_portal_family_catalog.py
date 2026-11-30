@@ -32,8 +32,9 @@ class PortalPoolCatalogTests(unittest.TestCase):
                 self.assertEqual(view['version'], version)
                 self.assertEqual(len(view['pokemon']), expected_forms)
                 self.assertEqual({row['sid'] for row in view['pokemon']}, expected)
+                # families_v2 (arena_v4, docs/83): one signature per form; unbranched Eevee / Tyrogue have none.
                 self.assertEqual(len(view['traits']),
-                                 122 if version == families.FIRST_VERSION else 153)
+                                 122 if version == families.FIRST_VERSION else 149)
                 self.assertLessEqual({row['sid'] for row in view['traits']}, expected)
                 self.assertEqual({row['id'] for row in view['bonds']},
                                  {row['id'] for row in portal.catalog_view(demo)['bonds']})
@@ -66,7 +67,7 @@ class PortalPoolCatalogTests(unittest.TestCase):
     def test_eevee_preview_and_live_evolution_choices_share_tactical_traits(self):
         view = family_catalog.catalog_view(families.VERSION)
         family = next(row for row in view['families'] if row['id'] == 133)
-        starter = demo._piece_view(families.make_piece(133), ruleset='arena_v1')
+        starter = demo._piece_view(families.make_piece(133), ruleset='arena_v4')
         live_routes = {row['branch']: row for row in starter['family']['routes']}
         trait_ids = set()
         for branch in family['branches']:

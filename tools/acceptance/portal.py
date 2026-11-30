@@ -119,7 +119,11 @@ def catalog_view(demo, version='species_v1'):
     # The current family pool documents the rules new runs play (arena_v3, docs/78);
     # the frozen species_v1 / families_v1 catalogs keep their arena_v1 contract.
     current = version == families.VERSION
-    ruleset = 'arena_v3' if current else arena.RULESET
+    ruleset = 'arena_v4' if current else arena.RULESET
+    if current:
+        # arena_v4 (docs/83): each Pokémon's trait is its signature mechanic.
+        import arena_signatures
+        traits = [row for row in (arena_signatures.trait_view(piece) for piece in templates.values()) if row]
 
     items = demo.items_mod
     keyword_of = _item_keywords if current else (lambda key: [])
@@ -188,8 +192,12 @@ def catalog_view(demo, version='species_v1'):
                 'fixed_by_species': False, 'random_unlock': False,
                 'mutually_exclusive': True, 'choice_phase': 'prep', 'choice_cost': 0,
                 'occupies_skill_slot': False,
-                'description': '竞技特性满足条件时自动触发，不消耗能量，也不占本命或学习位。尼多王、水箭龟可在准备期免费切换各自两项互斥特性；大竺葵的第二特性需完成竞技挑战「羁绊编织者」解锁，其他精灵保留固定特性。',
-                'coverage_note': (f"本版覆盖{covered}位精灵，共{len(traits)}项特性；"
+                'description': ('每只宝可梦的特性就是它的专属机制：自动触发，不消耗能量，不占本命或学习位，与其他宝可梦都不同。'
+                                '原来的可选特性「强行」「雨盘」改由尼多王、水箭龟的升星路线获得。' if current else
+                                '竞技特性满足条件时自动触发，不消耗能量，也不占本命或学习位。尼多王、水箭龟可在准备期免费切换各自两项互斥特性；大竺葵的第二特性需完成竞技挑战「羁绊编织者」解锁，其他精灵保留固定特性。'),
+                'coverage_note': (f"本版 {covered} 种形态拥有特性（专属机制）；伊布与无畏小子进化前没有特性，选择进化路线后获得对应的专属机制。"
+                                  if current else
+                                  f"本版覆盖{covered}位精灵，共{len(traits)}项特性；"
                                   '其余精灵尚未配置，不会随机获得特性。'
                                   if covered < len(pokemon_views)
                                   else f"本版{len(pokemon_views)}位竞技精灵全部拥有特性，共{len(traits)}项特性；特性不会随机获得，始终跟随物种。"),

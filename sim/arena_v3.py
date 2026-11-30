@@ -120,6 +120,13 @@ def prepare(battle):
         piece = unit.piece
         final = _final_of(piece)
         picks = []
+        if getattr(battle, 'ruleset', None) == 'arena_v4' and final is not None:
+            # arena_v4 stores one route id; add its 3★ stage and any trait it grants (docs/83).
+            stored = list(getattr(piece, 'skill_mods', ()) or ())
+            piece.skill_mods = tuple(kw.route_picks(final, stored, getattr(piece, 'star', 1)))
+            trait = kw.route_trait(final, stored)
+            if trait and getattr(piece, 'star', 1) >= 3:   # the grant comes with the 3★ stage
+                piece.v4_trait = trait
         for key in getattr(piece, 'skill_mods', ()) or ():
             if isinstance(key, str) and ':' in key:
                 option = kw.option_by_id(key)

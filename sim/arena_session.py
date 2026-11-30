@@ -357,12 +357,26 @@ def board_keywords(seat):
     """Keyword sets of a seat's on-board pieces (cards + items) for axis counts."""
     import arena_keywords
     cards = []
+    ruleset = _seat_ruleset(seat)
     for owned in getattr(seat, 'board', ()) or ():
-        cards.append(piece_keywords(owned))
+        cards.append(piece_keywords(owned, ruleset))
     return cards
 
 
-def piece_keywords(owned):
+def effective_picks(piece, picks, ruleset=None):
+    """Pick ids in effect: v4 stores one route id and adds its 3★ stage at 3 stars."""
+    import arena_keywords
+    picks = [k for k in (picks or ()) if is_keyword_pick(k)]
+    if ruleset != 'arena_v4' or not picks:
+        return picks
+    try:
+        final = arena_keywords.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        return picks
+    return arena_keywords.route_picks(final, picks, getattr(piece, 'star', 1))
+
+
+def piece_keywords(owned, ruleset=None):
     import arena_keywords
     piece = owned.piece
     keys = set()
@@ -371,8 +385,8 @@ def piece_keywords(owned):
     except KeyError:
         final = None
     if final is not None:
-        picks = [arena_keywords.option_by_id(k) for k in (getattr(owned, 'skill_mods', None) or ())
-                 if is_keyword_pick(k)]
+        picks = [arena_keywords.option_by_id(k) for k in
+                 effective_picks(piece, getattr(owned, 'skill_mods', None) or (), ruleset)]
         keys.update(arena_keywords.card_keywords(final, picks))
     for item in (getattr(owned, 'item', None), getattr(owned, 'extra_item', None)):
         if item:
@@ -392,7 +406,7 @@ def _chip(key, role, option=None):
     return row
 
 
-def piece_keyword_view(piece, picks=()):
+def piece_keyword_view(piece, picks=(), ruleset=None):
     """Keyword chips for a card: 主 / 副 plus picked star-up options."""
     import arena_keywords
     try:
@@ -406,7 +420,7 @@ def piece_keyword_view(piece, picks=()):
     rows = [_chip(main, 'main'), _chip(sub, 'sub')]
     import arena_signatures
     sig = arena_signatures.signature(final)
-    if sig is not None:
+    if sig is not None and ruleset != 'arena_v4':
         rows.append({**_chip(sig['keyword'], 'sig'), 'option': sig['name'], 'slot_name': '专属',
                      'text': sig['text'], 'idea': sig['idea']})
     for key in picks:
@@ -552,6 +566,16 @@ def pending_mod_options(owned, seat=None, ruleset=None, seed=0):
         return []
     next_star = len(taken) + 2
     ruleset = ruleset or _seat_ruleset(seat)
+    if ruleset == 'arena_v4':
+        # One route choice at 2★; the 3★ stage follows automatically (docs/83).
+        import arena_keywords
+        if taken:
+            return []
+        try:
+            final = arena_keywords.route_final(owned.piece.species_id, getattr(owned.piece, 'branch_id', None))
+        except KeyError:
+            return []
+        return [arena_keywords.route_view(r) for r in arena_keywords.routes_for(final)]
     if ruleset == 'arena_v3':
         import arena_keywords
         try:
@@ -567,6 +591,15 @@ def pending_mod_options(owned, seat=None, ruleset=None, seed=0):
 
 def valid_mod(owned, key, ruleset, position):
     """Save validation: is ``key`` a legal pick number ``position`` (0-based) for this piece?"""
+    if ruleset == 'arena_v4':
+        import arena_keywords
+        if position != 0 or not is_keyword_pick(key) or getattr(owned.piece, 'star', 1) < 2:
+            return False
+        try:
+            final = arena_keywords.route_final(owned.piece.species_id, getattr(owned.piece, 'branch_id', None))
+        except KeyError:
+            return False
+        return key in {r['id'] for r in arena_keywords.routes_for(final)}
     if ruleset == 'arena_v3':
         import arena_keywords
         if not is_keyword_pick(key):
@@ -589,6 +622,8 @@ def choose_mod(owned, key, seat=None, ruleset=None, seed=0):
     owned.skill_mods = list(getattr(owned, 'skill_mods', None) or []) + [key]
     if is_keyword_pick(key):
         row = options[key]
+        if row.get('three'):
+            return f'{owned.piece.name}走上「{row["name"]}」（升到 3★ 时自动获得「{row["three"]["name"]}」）'
         return f'{owned.piece.name}获得升星词条「{row["name"]}」（{row["keyword_name"]}）'
     return f'{owned.piece.name}的本命技能获得「{arena_depth.MODS[key]["name"]}」'
 
@@ -918,8 +953,11 @@ def pve_bonus(session, seat):
 
 def owned_view_extras(owned, seat):
     extras = {}
-    if _seat_ruleset(seat) == 'arena_v3':
-        extras['keywords'] = piece_keyword_view(owned.piece, getattr(owned, 'skill_mods', None) or ())
+    ruleset = _seat_ruleset(seat)
+    if ruleset in ('arena_v3', 'arena_v4'):
+        extras['keywords'] = piece_keyword_view(
+            owned.piece, effective_picks(owned.piece, getattr(owned, 'skill_mods', None) or (), ruleset), ruleset)
+        extras['routes'] = ruleset == 'arena_v4'
         extras['build_card'] = build_card_view(owned.piece)
         extras['family_id'] = getattr(owned.piece, 'family_id', None)
         extras['chased'] = extras['family_id'] in chase_of(seat)

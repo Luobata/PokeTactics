@@ -1720,7 +1720,7 @@
     roleFilter = "all";
     resetScout();
     const picked = document.querySelector('input[name="new-edition"]:checked')?.value;
-    const edition = ["v1", "v2", "v3"].includes(picked) ? picked : "v3";
+    const edition = ["v1", "v2", "v3", "v4"].includes(picked) ? picked : "v4";
     const result = await api("new", { mode: "arena", edition });
     if (result?.ok) {
       $("new-dialog").close();
