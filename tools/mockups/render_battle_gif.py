@@ -539,7 +539,9 @@ class BattleAnimation:
         self.active_rock_fields = {}
         self.field_statuses = {}
         self.units = {u.idx: AnimUnit(u) for u in b.units}
-        self.is_arena = getattr(b, 'ruleset', None) in ('arena_v1', 'arena_v2')
+        # Every arena edition (v1 … v4): never a hard-coded list, or a new edition silently loses
+        # the arena layout and the browser battle script.
+        self.is_arena = bool(getattr(b, '_arena_on', False))
         self.battle_rows = getattr(b, 'rows', 4)
         self.visual_rows = self.battle_rows + 2
         self.width = W

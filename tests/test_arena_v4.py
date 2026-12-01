@@ -189,6 +189,49 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(run(), run())
 
 
+class BattleScriptTest(unittest.TestCase):
+    """The browser battle renderer needs a script for every arena edition.
+
+    The animation wrapper once listed arena_v1 / arena_v2 by name, so v3 and v4 battles silently fell
+    back to the old frame renderer and layout.
+    """
+
+    def animation(self, ruleset, a, b, pa, pb):
+        import demo
+        import rng as rng_mod
+        import tactics
+        extra = {'arena_climate': [('calm', 0.)]} if tactics.is_depth(ruleset) else {}
+        return demo._battle_animation(a, b, rng_mod.derive(7, 1, 'battle', 0), None, positions_a=pa,
+                                      positions_b=pb, ruleset=ruleset, stat_mode='budget_v1',
+                                      arena_teams=[[], []], **extra)
+
+    def test_every_arena_edition_gets_the_arena_layout_and_a_script(self):
+        import battle_script
+        import demo
+        import tactics
+        for ruleset in tactics.ARENA_RULESETS:
+            anim = self.animation(ruleset, [piece(4, 2), piece(66, 2)], [piece(7, 2), piece(1, 2)],
+                                  [(2, 3), (3, 3)], [(2, 2), (3, 2)])
+            self.assertTrue(anim.is_arena, ruleset)
+            script = battle_script.build_script(anim, source={'kind': 'session', 'round': 1},
+                                                log_formatter=demo._fmt_event)
+            self.assertEqual(battle_script.validate_script(script), [], ruleset)
+
+    def test_engine_battle_script_has_walls_and_weather(self):
+        import battle_script
+        import demo
+        a = [piece(95, 2), piece(66, 2), piece(270, 3), piece(74, 2)]
+        b = [piece(133, 2, branch=196), piece(4, 2), piece(1, 2), piece(58, 2)]
+        anim = self.animation('arena_v4', a, b, [(1, 3), (2, 3), (3, 3), (4, 3)], [(1, 2), (2, 2), (3, 2), (4, 2)])
+        script = battle_script.build_script(anim, source={'kind': 'session', 'round': 1},
+                                            log_formatter=demo._fmt_event)
+        self.assertEqual(battle_script.validate_script(script), [])
+        kinds = {(row[2], row[5]) for row in script['events'] if row[2] == 'field_effect'}
+        self.assertIn(('field_effect', 'rock_wall'), kinds)
+        text = json.dumps(script, ensure_ascii=False)
+        self.assertIn('岩墙', text)
+
+
 class TraitTest(unittest.TestCase):
     def test_old_traits_are_off(self):
         b = battle([piece(66, 2)], [piece(7, 2)])
