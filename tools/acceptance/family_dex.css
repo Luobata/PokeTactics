@@ -76,3 +76,4 @@ a.fd-pill:hover{text-decoration:underline}
 .fd-reaction p,.fd-plan p{margin:3px 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.fd-reaction b,.fd-plan b{color:#6b765e;margin-right:4px}
 .fd-reaction:target,.fd-plan:target{outline:3px solid #e0b23a}
 @media(max-width:700px){.fd-axis table thead{display:none}.fd-axis tr{display:grid;grid-template-columns:1fr}.fd-axis td,.fd-axis th{border:0;padding:2px 4px}.fd-axis tr{border-bottom:1px solid #eef0e6;padding:4px 0}}
+.fd-panel-note{margin:10px 0 0;font-size:11px;line-height:1.7;color:#6b785f}.fd-panel-note b{color:#3d5a41;font-weight:600}

@@ -106,3 +106,25 @@ def unit_stats_v4(piece):
             "defense": points["defense"], "sp_defense": points["defense"], "speed": points["speed"],
             "attack_interval": SPEED_TO_ATTACK_INTERVAL(points["speed"]) * ATTACK_INTERVAL_MULT,
             "points": points, "budget": BUDGET_BY_TIER[piece.tier] * 4 // 6}
+
+
+# Panel reference values (docs/83 §2.3): comparable numbers for the dex and the
+# scout panel.  Read-only; battles never use them.
+REFERENCE_DEFENSE_V4 = 70     # mean four-axis defense of the families_v2 pool (all forms)
+REFERENCE_LEVEL = 45          # arena pieces fight at level 45
+AVERAGE_ROLL = 0.925          # damage roll is uniform in [0.85, 1.0]
+
+
+def basic_hit_v4(attack, defense=REFERENCE_DEFENSE_V4):
+    """Average basic attack (power BASIC_POWER, neutral type) against ``defense``."""
+    from data import BASIC_POWER
+    level_term = int(2 * REFERENCE_LEVEL / 5 + 2)
+    return (int(int(level_term * BASIC_POWER * attack / defense) / 50) + 2) * AVERAGE_ROLL
+
+
+def reference_v4(max_hp, attack, defense, attack_interval, damage_reduction=0.):
+    """{'basic_dps', 'effective_hp'} against / relative to a defense-70 reference unit."""
+    return {"basic_dps": round(basic_hit_v4(attack) / attack_interval, 1),
+            "effective_hp": round(max_hp * defense / REFERENCE_DEFENSE_V4 / (1. - damage_reduction)),
+            "damage_taken": round(1. - damage_reduction, 3),
+            "reference_defense": REFERENCE_DEFENSE_V4}

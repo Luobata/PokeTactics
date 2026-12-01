@@ -2388,6 +2388,11 @@ def _deployment_stats(piece, depth=False, ruleset=None):
                                  'sp_defense': unit.sp_defense,
                                  'speed': stat_budget.unit_stats(piece)['speed'],
                                  'attack_interval': round(unit.attack_interval, 3)}
+        if ruleset == tactics_mod.ARENA_ROUTE_RULESET:
+            # Four-axis speed plus comparable reference values (docs/83 §2.3).
+            _DEPLOYMENT_STATS[key]['speed'] = stat_budget.unit_stats_v4(piece)['speed']
+            _DEPLOYMENT_STATS[key].update(stat_budget.reference_v4(
+                unit.max_hp, unit.attack, unit.defense, unit.attack_interval, unit.arena_dr))
     return dict(_DEPLOYMENT_STATS[key])
 
 

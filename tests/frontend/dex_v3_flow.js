@@ -32,6 +32,14 @@ async function launch() {
       assert.equal(await page.locator('.fd-card .fd-traits .fd-trait').count(), 68, 'every card shows its signature as the trait');
       assert.match(await page.locator('.fd-card .fd-traits .fd-section-label').first().innerText(), /专属机制/);
       assert.equal(await page.locator('.fd-card .fd-sig').count(), 0, 'no duplicate signature block');
+      // docs/83 §2.3: four axes plus two reference values, and a note on reading them.
+      assert.equal(await page.locator('.fd-card').first().locator('.fd-stats > div').count(), 6);
+      assert.match(await page.locator('.fd-card .fd-stats').first().innerText(), /普攻秒伤[\s\S]*有效生命/);
+      assert.match(await page.locator('.fd-card .fd-panel-note').first().innerText(), /防御不随星级成长[\s\S]*防御 70/);
+      await page.locator('#fd-sort').selectOption('effective_hp');
+      const ehp = await page.locator('.fd-card .fd-stats > div:nth-child(6) dd').evaluateAll(n => n.map(x => Number(x.textContent)));
+      assert.deepEqual(ehp, [...ehp].sort((a, b) => b - a), 'sorted by effective HP');
+      await page.locator('#fd-sort').selectOption('cost');
       assert.equal(await page.locator('.fd-glossary > details').count(), 4, 'rules, keywords, reactions, plans');
       assert.equal(await page.locator('.fd-axis').count(), 6);
       assert.equal(await page.locator('.fd-reaction').count(), 10);

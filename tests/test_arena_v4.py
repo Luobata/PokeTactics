@@ -60,6 +60,28 @@ class PanelTest(unittest.TestCase):
         self.assertGreater(combat.ROLE_V4['support']['hp'], combat.ROLE_V4['attack']['hp'])
 
 
+class ReferenceValueTest(unittest.TestCase):
+    def test_panel_reference_values(self):
+        import demo
+        tank = demo._piece_view(piece(95, 3), ruleset='arena_v4')['stats']
+        self.assertEqual(tank['damage_taken'], 0.93)
+        self.assertEqual(tank['reference_defense'], stat_budget.REFERENCE_DEFENSE_V4)
+        self.assertEqual(tank['effective_hp'],
+                         round(tank['max_hp'] * tank['defense'] / stat_budget.REFERENCE_DEFENSE_V4 / 0.93))
+        hit = stat_budget.basic_hit_v4(tank['atk'])
+        self.assertAlmostEqual(tank['basic_dps'], round(hit / tank['attack_interval'], 1), places=1)
+        carry = demo._piece_view(piece(32, 3), ruleset='arena_v4')['stats']
+        self.assertEqual(carry['damage_taken'], 1.0)
+        self.assertGreater(carry['basic_dps'], tank['basic_dps'])
+        self.assertGreater(tank['effective_hp'], carry['effective_hp'])
+        self.assertNotIn('basic_dps', demo._piece_view(piece(32, 3), ruleset='arena_v3')['stats'])
+
+    def test_basic_hit_matches_battle_formula(self):
+        rng = random.Random(3)
+        rolls = [combat._damage(rng, 45, 40, 150, 70, 1.0, 1.0) for _ in range(4000)]
+        self.assertAlmostEqual(sum(rolls) / len(rolls), stat_budget.basic_hit_v4(150), delta=0.6)
+
+
 class TraitTest(unittest.TestCase):
     def test_old_traits_are_off(self):
         b = battle([piece(66, 2)], [piece(7, 2)])
