@@ -183,6 +183,9 @@ def prepare(battle):
         unit.kw_sig_next = spec['n'] or 0.
         if spec['on'] in ('passive', 'guardian'):
             battle.fx.ledger.add(unit.team, 'keyword', unit.kw_sig_key, passive=1)
+    if battle.ruleset == 'arena_v4':
+        import arena_engines
+        arena_engines.prepare(battle)
     for trigger, handler in (('battle_start', _sig_start), ('native_cast', _sig_cast),
                              ('native_primary', _sig_primary), ('native_heal', _sig_heal),
                              ('native_energy', _sig_energy), ('basic_settled', _sig_basic),
@@ -353,6 +356,9 @@ def add_marks(battle, source, target, key, n, t, origin='mark'):
     if has(source, key + '.deepen'):
         n += 1
         battle.fx.ledger.add(source.team, 'keyword', key + '.deepen', triggers=1)
+    if battle.ruleset == 'arena_v4':
+        import arena_engines
+        n += arena_engines.extra_marks(battle, source, key, t)
     cap = mark_cap(battle, source.team, key)
     before = target.kw_marks[key]
     if before <= 0:
@@ -657,6 +663,8 @@ def _push(battle, unit, target, t, impl):
     from arena_fields import move_unit
     destination = battle._knock_cell(target, unit.pos)
     if destination is None or not target.alive:
+        import arena_engines
+        arena_engines.collide(battle, unit, target, t)
         return False
     move_unit(battle, target, destination, t, source=unit, reason='knockback')
     battle.fx.emit('knockback', source=unit, target=target, origin=unit.pos, t=t,
@@ -1076,6 +1084,10 @@ def _on_knockback(battle, source, target, origin, t, cast_index, action_index, *
         move_unit(battle, target, ahead, t, cast_index, source=source, reason='knockback')
         _book(battle, source, target, 'impact.deepen', t, 'move', 0)
         return
+    if battle.ruleset == 'arena_v4' and target.alive:
+        # Knocked back and stopped against a wall, the edge or a unit: also a collision (docs/84).
+        import arena_engines
+        arena_engines.collide(battle, source, target, t, cast_index)
     if has(source, 'impact.payoff') and (edge or blocked_by is not None):
         bonus = 1.5 if has(source, 'impact.deepen') else 1.
         dealt = _indirect(battle, source, target, source.attack * .15 * bonus, t)
@@ -1115,6 +1127,9 @@ def damage_factors(battle, attacker, target, move, t):
     if attacker.kw_daunt_until > t + EPS and not pierce:
         rows.append((target.team, 'keyword', 'daunt', 1. - attacker.kw_daunt))
     rows.extend(_sig_factors(battle, attacker, target, move, t))
+    if battle.ruleset == 'arena_v4':
+        import arena_engines
+        rows.extend(arena_engines.damage_factors(battle, attacker, target, t))
     if has(attacker, 'burn.payoff') and marks['burn']:
         rows.append((team, 'keyword', 'burn.payoff', 1. + min(.24, .04 * marks['burn'])))
     if has(attacker, 'toxin.payoff') and marks['toxin']:
@@ -1468,7 +1483,8 @@ def _sig_apply(battle, owner, victim, fx, ctx, t, totals):
         from arena_fields import move_unit
         destination = battle._knock_cell(victim, owner.pos)
         if destination is None:
-            return False
+            import arena_engines
+            return bool(arena_engines.collide(battle, owner, victim, t))
         origin = victim.pos
         move_unit(battle, victim, destination, t, source=owner, reason='knockback')
         battle.fx.emit('knockback', source=owner, target=victim, origin=origin, t=t,

@@ -157,6 +157,8 @@ def _h_impact(battle, inst, unit, target, t, actual_hp, action_index=None, **_):
         return
     destination = battle._knock_cell(target, unit.pos)
     if destination is None:
+        import arena_engines
+        arena_engines.collide(battle, unit, target, t, action_index)
         ready = inst.state.setdefault('stun_ready', {})
         if awakened and ready.get(target.idx, 0.) <= t + 1e-9 and _syn().stun(battle, target, t, .8):
             ready[target.idx] = t + 4.

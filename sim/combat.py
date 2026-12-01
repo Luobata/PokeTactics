@@ -780,6 +780,9 @@ class Battle:
         if self.depth:
             from arena_depth import haste_multiplier
             interval /= haste_multiplier(u, t)
+            if self.ruleset == 'arena_v4':
+                from arena_engines import tempo
+                interval /= tempo(self, u, t)
         return interval
 
     def _target(self, u: Unit, t=None):
@@ -853,7 +856,7 @@ class Battle:
         from collections import deque
         if _manhattan(u.pos, goal) <= reach:
             return
-        occupied = {o.pos for o in self.units if o.alive and o is not u}
+        occupied = {o.pos for o in self.units if o.alive and o is not u} | self._wall_cells()
         queue = deque([(u.pos, None)])
         seen = {u.pos}
         while queue:
@@ -1666,8 +1669,13 @@ class Battle:
             self._dead.add(target.idx)
             self.events.append((t, "die", target.idx))
 
+    def _wall_cells(self):
+        """arena_v4 rock walls (arena_engines): cells nothing can enter."""
+        walls = getattr(self, 'rock_walls', None)
+        return set(walls) if walls else set()
+
     def _free_cell_near(self, pos: tuple, avoid: tuple, team=0):
-        occupied = {o.pos for o in self.units if o.alive}
+        occupied = {o.pos for o in self.units if o.alive} | self._wall_cells()
         for dc, dr in self._directions(team):
             nxt = (pos[0] + dc, pos[1] + dr)
             if (0 <= nxt[0] < self.cols and 0 <= nxt[1] < self.rows
@@ -1685,7 +1693,7 @@ class Battle:
         if step == (0, 0):
             return None
         nxt = (target.pos[0] + step[0], target.pos[1] + step[1])
-        occupied = {o.pos for o in self.units if o.alive and o is not target}
+        occupied = {o.pos for o in self.units if o.alive and o is not target} | self._wall_cells()
         if (0 <= nxt[0] < self.cols and 0 <= nxt[1] < self.rows and nxt not in occupied):
             return nxt
         return None

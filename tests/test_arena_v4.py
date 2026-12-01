@@ -82,6 +82,113 @@ class ReferenceValueTest(unittest.TestCase):
         self.assertAlmostEqual(sum(rolls) / len(rolls), stat_budget.basic_hit_v4(150), delta=0.6)
 
 
+class EngineTest(unittest.TestCase):
+    """docs/84: 撞墙, 雨天, 晴天."""
+
+    def setUp(self):
+        import arena_engines
+        self.eng = arena_engines
+
+    def duel(self, a, b, pa, pb, ruleset='arena_v4'):
+        return combat.Battle(a, b, random.Random(1), layout='back', ruleset=ruleset, stat_mode='budget_v1',
+                             arena_teams=[[], []], positions_a=pa, positions_b=pb, arena_climate=[('calm', 0.)])
+
+    def test_wall_blocks_cells_and_pins(self):
+        b = self.duel([piece(95, 2)], [piece(7, 2)], [(2, 4)], [(2, 2)])
+        maker, target = b.units
+        self.assertTrue(self.eng.place_wall(b, maker, target, 0.))
+        self.assertIn((2, 1), b.rock_walls)                       # behind the target, away from the maker
+        self.assertTrue(self.eng.pinned(b, target))
+        self.assertIsNone(b._knock_cell(target, maker.pos))        # knockback is blocked by the wall
+        self.assertFalse(self.eng.place_wall(b, maker, target, 0.), 'already pinned')
+        import arena_fields
+        self.assertFalse(arena_fields.move_unit(b, target, (2, 1), 0.))
+        self.eng.expire(b, self.eng.WALL_SECONDS + .1)
+        self.assertEqual(b.rock_walls, {})
+        self.assertEqual(b._knock_cell(target, maker.pos), (2, 1))
+
+    def test_collision_damage_stun_and_wall_break(self):
+        b = self.duel([piece(95, 2)], [piece(7, 2)], [(2, 4)], [(2, 2)])
+        maker, target = b.units
+        self.eng.place_wall(b, maker, target, 0.)
+        hp = target.hp
+        dealt = self.eng.collide(b, maker, target, 1.)
+        self.assertEqual(dealt, int(target.max_hp * self.eng.COLLISION['wall'][0]))
+        self.assertEqual(target.hp, hp - dealt)
+        self.assertEqual(self.eng.collide(b, maker, target, 1.5), 0, 'per-target cooldown')
+        self.eng.collide(b, maker, target, 4.)
+        self.assertEqual(b.rock_walls, {}, 'two hits break the wall')
+        edge = self.duel([piece(95, 2)], [piece(7, 2)], [(2, 4)], [(2, 0)])
+        self.assertEqual(self.eng.collide(edge, edge.units[0], edge.units[1], 1.),
+                         int(edge.units[1].max_hp * self.eng.COLLISION['edge'][0]))
+
+    def test_pinned_bonus_only_for_impact_units(self):
+        b = self.duel([piece(95, 2), piece(4, 2)], [piece(7, 2)], [(2, 4), (3, 4)], [(2, 2)])
+        steelix, charmeleon, target = b.units
+        self.assertEqual(self.eng.damage_factors(b, steelix, target, 0.), [])
+        self.eng.place_wall(b, steelix, target, 0.)
+        self.assertEqual(self.eng.damage_factors(b, steelix, target, 0.)[0][3], 1. + self.eng.PINNED_BONUS)
+        self.assertEqual(self.eng.damage_factors(b, charmeleon, target, 0.), [])
+
+    def test_engines_are_off_before_v4(self):
+        b = self.duel([piece(95, 2)], [piece(7, 2)], [(2, 4)], [(2, 2)], ruleset='arena_v3')
+        self.assertFalse(self.eng.place_wall(b, b.units[0], b.units[1], 0.))
+        self.assertEqual(self.eng.collide(b, b.units[0], b.units[1], 0.), 0)
+        self.assertEqual(self.eng.tempo(b, b.units[1], 0.), 1.)
+
+    def test_weather_protection_extension_and_afterglow(self):
+        import arena_weather
+        b = self.duel([piece(270, 2), piece(7, 2)], [piece(133, 2, branch=196)], [(2, 4), (3, 4)], [(2, 1)])
+        lotad, squirtle, espeon = b.units
+        arena_weather.request(b, lotad, 'rain', 6., 0.)
+        arena_weather.advance(b, .1)
+        self.assertEqual(arena_weather.active(b, .2), 'rain')
+        self.assertAlmostEqual(self.eng.tempo(b, squirtle, .2), 1. + self.eng.RAIN_HASTE)
+        arena_weather.request(b, espeon, 'sun', 6., 1.)           # inside the 4 s protection
+        arena_weather.advance(b, 1.1)
+        self.assertEqual(arena_weather.active(b, 1.2), 'rain')
+        arena_weather.request(b, lotad, 'rain', 6., 2.)            # same weather extends
+        arena_weather.advance(b, 2.1)
+        self.assertAlmostEqual(b.arena_weather_until, 8.1)
+        arena_weather.advance(b, 4.2)                              # protection over: the sun request lands
+        self.assertEqual(arena_weather.active(b, 4.3), 'sun')
+        self.assertTrue(self.eng.weather_on(b, 'rain', 5.), 'rain gains linger 2 s')
+        self.assertFalse(self.eng.weather_on(b, 'rain', 6.5))
+
+    def test_weather_marks_and_range(self):
+        import arena_v3
+        import arena_weather
+        b = self.duel([piece(172, 2), piece(7, 3)], [piece(1, 2)], [(2, 4), (3, 5)], [(2, 1)])
+        raichu, blastoise, enemy = b.units
+        base = blastoise.range
+        self.assertGreater(base, 1)
+        self.assertEqual(arena_v3.add_marks(b, raichu, enemy, 'shock', 1, 0.), 1)
+        arena_weather.request(b, raichu, 'rain', 6., 0.)
+        arena_weather.advance(b, .1)
+        self.assertEqual(arena_v3.add_marks(b, raichu, enemy, 'shock', 1, .2), 2)
+        self.eng._on_tick(b, .2)
+        self.assertEqual(blastoise.range, base + 1)
+        self.eng._on_tick(b, 9.)
+        self.assertEqual(blastoise.range, base)
+
+    def test_tags_and_catalog(self):
+        rows = {row['id']: row for row in self.eng.catalog()['engines']}
+        self.assertEqual(set(rows), {'wall', 'rain', 'sun'})
+        for row in rows.values():
+            self.assertGreaterEqual(len(row['makers']), 3, row['id'])
+            self.assertGreaterEqual(len({m['cost'] for m in row['makers']}), 2, row['id'])
+            self.assertGreaterEqual(len(row['users']), 5, row['id'])
+        self.assertEqual(self.eng.tags(208, ('STEEL', 'GROUND')), {'provides': ['wall'], 'needs': ['wall']})
+
+    def test_engine_battles_are_deterministic(self):
+        def run():
+            b = self.duel([piece(95, 2), piece(66, 2), piece(270, 2)], [piece(133, 2, branch=196), piece(4, 2), piece(1, 2)],
+                          [(1, 3), (2, 3), (3, 3)], [(1, 2), (2, 2), (3, 2)])
+            b.run()
+            return b.events
+        self.assertEqual(run(), run())
+
+
 class TraitTest(unittest.TestCase):
     def test_old_traits_are_off(self):
         b = battle([piece(66, 2)], [piece(7, 2)])

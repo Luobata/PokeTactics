@@ -93,7 +93,9 @@ window.FamilyDex = (() => {
     }
     function keywordHead(k) {
       if(!k) return '';
-      return `<div class="fd-kws">${chip(k.main,'main')}${chip(k.sub,'sub')}</div>`;
+      const e=k.engines, tag=(r,kind)=>`<span class="fd-engine fd-engine-${kind}" title="${esc(r.text)}">${kind==='make'?'提供':'吃'} · ${esc(r.name)}</span>`;
+      const engines=e&&(e.provides.length||e.needs.length)?`<div class="fd-engines">${e.provides.map(r=>tag(r,'make')).join('')}${e.needs.map(r=>tag(r,'need')).join('')}</div>`:'';
+      return `<div class="fd-kws">${chip(k.main,'main')}${chip(k.sub,'sub')}</div>${engines}`;
     }
     function signaturePanel(k) {
       if(!k||state.data.ruleset==='arena_v4') return '';   // v4: the trait panel is the signature
@@ -105,11 +107,12 @@ window.FamilyDex = (() => {
         <table><thead><tr><th>词条</th><th>规则</th><th>通用升星选项（家族专属池另计）</th><th>反应 · 反制</th><th>家族</th></tr></thead><tbody>${a.keywords.map(k=>`<tr><th><button type="button" class="fd-kw fd-kw-main" style="--kw:${esc(a.color)}" data-fd-keyword="${esc(k.id)}" title="筛选主副词条为${esc(k.name)}的家族">${esc(k.name)}</button></th><td>${esc(k.define)}</td><td>${k.options.map(o=>`<p><b>${esc(o.slot)}</b><span title="${esc(o.text)}">${esc(o.name)}：${esc(o.text)}</span></p>`).join('')}</td><td>${k.reactions.length?`<p><b>反应</b>${esc(k.reactions.join('、'))}</p>`:''}<p><b>反制</b>${esc(k.counter)}</p></td><td>主 ${k.main} · 副 ${k.sub}</td></tr>`).join('')}</tbody></table>
         <p class="fd-res">${a.resonance.map(r=>`<span><b>${r.count}</b>${esc(r.effect)}</span>`).join('')}</p></article>`).join('');
       const reactions=g.reactions.map(r=>`<article id="fd-reaction-${esc(r.id)}" class="fd-reaction"><h3>${esc(r.name)}</h3><p class="fd-kws">${r.keys.map(k=>chip(k,'main')).join('<span>＋</span>')}</p><p><b>条件</b>${esc(r.need)}</p><p><b>效果</b>${esc(r.effect)}</p></article>`).join('');
-      const plans=g.plans.map(pl=>`<article id="fd-plan-${esc(pl.id)}" class="fd-plan"><h3>${esc(pl.name)}<small>${esc(pl.shape_name)} · 反应：${esc(pl.reaction)}</small></h3><p>${esc(pl.idea)}</p><p><b>核心（任选）</b>${pl.cores.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost} 费</small></span>`).join('')}</p>${pl.slots.map(sl=>`<p><b>${esc(sl.label)} ×${sl.count}</b>${sl.candidates.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost}</small></span>`).join('')}</p>`).join('')}</article>`).join('');
+      const plans=g.plans.map(pl=>`<article id="fd-plan-${esc(pl.id)}" class="fd-plan"><h3>${esc(pl.name)}<small>${esc(pl.shape_name)} · 反应：${esc(pl.reaction)}</small></h3><p>${esc(pl.idea)}</p>${pl.engine?`<p><b>引擎 · ${esc(pl.engine)}</b>${esc(pl.damage)}</p>`:''}<p><b>核心（任选）</b>${pl.cores.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost} 费</small></span>`).join('')}</p>${pl.slots.map(sl=>`<p><b>${esc(sl.label)} ×${sl.count}</b>${sl.candidates.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost}</small></span>`).join('')}</p>`).join('')}</article>`).join('');
       return `<section class="fd-glossary" aria-label="词条、反应与构筑方案">
         <details><summary>升星与词条规则</summary><ul class="fd-rules-list"><li>${esc(g.star_rules.multipliers)}</li><li>${esc(g.star_rules.picks)}</li><li>${esc(g.star_rules.chase)}</li><li>每只上场宝可梦对每条流派计 1 次（主副词条、升星词条、装备、开战所在地形），2 / 4 / 6 档生效。</li></ul></details>
         <details><summary>词条与流派 · 6 条流派 18 个词条</summary><div class="fd-axes">${axes}</div></details>
         <details><summary>反应 · ${g.reactions.length} 种跨词条组合</summary><div class="fd-reactions">${reactions}</div></details>
+        ${g.engines?`<details><summary>构筑引擎 · ${g.engines.engines.length} 个（难满足的条件 × 制造者 × 兑现者）</summary><p class="fd-note">引擎的条件平时很难出现，需要队友专门制造；凑齐后回报很大。卡片上「提供」表示它能制造条件，「吃」表示它从条件里得到收益。${esc(g.engines.weather_rule)}</p><div class="fd-plans">${g.engines.engines.map(en=>`<article class="fd-plan fd-engine-card" id="fd-engine-${esc(en.id)}"><h3>${esc(en.name)}<small>条件：${esc(en.provide)}</small></h3><p>${esc(en.rule)}</p><p><b>制造者</b>${en.makers.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost} 费</small></span>`).join('')}</p><p class="fd-note">${esc(en.make)}</p><p><b>兑现者</b>${en.users.map(c=>`<span class="fd-pill">${esc(c.name)}<small>${c.cost}</small></span>`).join('')}</p><p><b>反制</b>${esc(en.counter)}</p></article>`).join('')}</div></details>`:''}
         <details><summary>构筑方案 · ${g.plans.length} 个</summary><p class="fd-note">${g.shapes.map(sh=>`<b>${esc(sh.name)}</b>：${esc(sh.brief)}`).join('；')}。槽位按词条描述，主词条或副词条符合的宝可梦都能填，抽不到首选时有替代。</p><div class="fd-plans">${plans}</div></details>
       </section>`;
     }

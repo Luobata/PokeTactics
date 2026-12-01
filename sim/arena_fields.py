@@ -88,7 +88,8 @@ def place_rocks(battle, unit, target, t, cast_index=None):
 def move_unit(battle, target, destination, t, cast_index=None, source=None, reason='move'):
     if (not target.alive or destination == target.pos
             or not 0 <= destination[0] < battle.cols or not 0 <= destination[1] < battle.rows
-            or any(other.alive and other is not target and other.pos == destination for other in battle.units)):
+            or any(other.alive and other is not target and other.pos == destination for other in battle.units)
+            or destination in battle._wall_cells()):
         return False
     if battle._arena_on:
         expire(battle, t)

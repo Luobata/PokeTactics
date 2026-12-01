@@ -128,7 +128,7 @@
     const existing = card.querySelector(".kw-unit");
     if (!p || !p.build_card) { existing?.remove(); return; }
     const base = (p.keywords || []).filter((k) => k.role === "main" || k.role === "sub");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${buildCard(p)}`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${engineTags(p)}${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -149,7 +149,7 @@
     const base = p.keywords.filter((k) => k.role === "main" || k.role === "sub");
     const picks = p.keywords.filter((k) => k.role === "pick");
     const defs = base.map((k) => `<li><b style="color:${esc(k.color)}">${esc(k.axis_name)}·${esc(k.name)}</b> ${esc(k.define)}</li>`).join("");
-    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">${p.routes ? "升到 2★ 时从 2 条路线中选 1 条（永久），3★ 自动获得这条路线的强化。" : "升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。"}</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
+    const html = `<div class="kw-unit-head"><span>词条</span>${base.map((k) => chip(k)).join("")}${chaseButton(p)}</div>${engineTags(p)}${picks.length ? `<div class="kw-unit-picks">${picks.map((k) => `<div class="kw-pick" style="--kw:${esc(k.color)}"><b>${esc(k.slot_name)} · ${esc(k.option)}</b><span>${esc(k.text)}</span></div>`).join("")}</div>` : `<p class="kw-note">${p.routes ? "升到 2★ 时从 2 条路线中选 1 条（永久），3★ 自动获得这条路线的强化。" : "升到 2★、3★ 时各从 3 个词条中选 1 个（永久）。"}</p>`}<details class="kw-defs"><summary>词条说明</summary><ul>${defs}</ul></details>${buildCard(p)}`;
     if (existing && existing.__sig === html) return;
     existing?.remove();
     const section = document.createElement("section");
@@ -161,6 +161,14 @@
   }
 
   // ------------------------------------------------------------ axes + reactions
+  // arena_v4 build engines (docs/84): what the card provides / cashes in.
+  function engineTags(p) {
+    const e = p.engines;
+    if (!e || !(e.provides.length || e.needs.length)) return "";
+    const row = (r, kind) => `<div class="kw-engine ${kind}"><b>${kind === "make" ? "提供" : "吃"} · ${esc(r.name)}</b><span>${esc(r.text)}</span></div>`;
+    return `<div class="kw-engines">${e.provides.map((r) => row(r, "make")).join("")}${e.needs.map((r) => row(r, "need")).join("")}</div>`;
+  }
+
   function renderAxes(keywords) {
     const list = $("synergy-list");
     const box = ensure("kw-axes", "section", $("depth-bond-rules") || list, "afterend", "kw-axes");

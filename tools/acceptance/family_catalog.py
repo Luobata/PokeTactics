@@ -57,7 +57,10 @@ def route_keywords(final, rare=False):
             plan = ab.PLANS[pid]
             plans.append(dict(id=pid, name=plan['name'], shape_name=ab.SHAPES[plan['shape']]['name'],
                               role='核心' if role == 'core' else role))
+    import arena_engines
+    from data import pokedex
     return dict(main=_chip(main), sub=_chip(sub),
+                engines=arena_engines.tag_view(final, pokedex().species_record(final).get('types', ())),
                 signature=dict(name=sig['name'], text=sig['text'], idea=sig['idea'], keyword=_chip(sig['keyword'])),
                 star=star, card=dict(idea=card['idea'], partners=card['partners'], items=card['items'],
                                      counter=card['counter'], source=card['source']),
@@ -95,11 +98,13 @@ def glossary():
         view = ab.plan_view(pid)
         plans.append(dict(id=pid, name=view['name'], shape=view['shape'], shape_name=view['shape_name'],
                           shape_brief=view['shape_brief'], idea=view['idea'], reaction=view['reaction'],
+                          engine=view.get('engine'), damage=view.get('damage'),
                           cores=[dict(name=ab.name(f), cost=kw.route_cost(f)) for f in ab.PLANS[pid]['cores']],
                           slots=[dict(label=label, count=count,
                                       candidates=[dict(name=ab.name(f), cost=kw.route_cost(f)) for f in cands])
                                  for label, keys, count, cands in ab.slot_candidates(pid)]))
-    return dict(axes=axes, reactions=reactions, plans=plans,
+    import arena_engines
+    return dict(axes=axes, reactions=reactions, plans=plans, engines=arena_engines.catalog(),
                 shapes=[dict(id=k, name=v['name'], brief=v['brief']) for k, v in ab.SHAPES.items()],
                 star_rules=dict(
                     multipliers='星级倍率：2★ ×1.6；3★ 1 费 ×3.3、2 费 ×3.0、3 费及以上 ×2.6（已计入下方部署面板）。'

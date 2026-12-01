@@ -29,7 +29,8 @@ PLANS = {
                   cores=(26, 171, 164),
                   slots=(('感电输出', ('shock',), 2), ('掠能 / 充能', ('drain', 'charge'), 1),
                          ('前排', ('retaliate', 'impact'), 2)),
-                  idea='雷丘、电灯怪升 3★：普攻叠感电，电灯怪充能，敌人满层就麻痹被掠能'),
+                  idea='雷丘、电灯怪升 3★：普攻叠感电，电灯怪充能，敌人满层就麻痹被掠能',
+                  engine='rain', damage='下雨后电系每次多叠 1 层感电，更快打出麻痹和过载；乐天河童或暴鲤龙负责下雨'),
     'venom': dict(name='毒针反伤', shape='reroll', reaction='blaze_toxin',
                   cores=(211, 31, 237),
                   slots=(('剧毒 / 扩散', ('toxin', 'spread'), 2), ('灼烧', ('burn',), 1), ('护盾 / 治疗', ('shield', 'heal'), 2)),
@@ -37,7 +38,8 @@ PLANS = {
     'spikes': dict(name='钉墙推阵', shape='reroll', reaction='spike_trap',
                    cores=(195, 306, 68, 106),
                    slots=(('冲击', ('impact',), 2), ('布场', ('field',), 1), ('威压 / 受控', ('daunt', 'control'), 2)),
-                   idea='沼王、可多拉升 3★：挨打铺钉，队友把敌人推进钉子打钉刺'),
+                   idea='沼王、可多拉升 3★：挨打铺钉，队友把敌人推进钉子打钉刺',
+                   engine='wall', damage='大钢蛇、隆隆岩在敌人身后立岩墙，怪力、飞腿郎贴墙的敌人受到冲击单位的伤害 +50%，被推上墙再受 18% 最大生命并眩晕'),
     'snare': dict(name='缠根处刑', shape='reroll', reaction='execution',
                   cores=(114, 286, 76, 12),
                   slots=(('破绽', ('exposed',), 2), ('控后收割', ('control', 'drain'), 1), ('前排', ('impact', 'retaliate'), 2)),
@@ -50,7 +52,8 @@ PLANS = {
     'blaze': dict(name='烈焰爆燃', shape='carry', reaction='blaze_toxin',
                   cores=(6, 157, 136, 257),
                   slots=(('剧毒', ('toxin',), 2), ('灼烧 / 背水', ('burn', 'last_stand'), 1), ('前排', ('retaliate', 'shield'), 2)),
-                  idea='一只火系主C升 3★，队友铺剧毒，灼烧和剧毒凑满就爆燃'),
+                  idea='一只火系主C升 3★，队友铺剧毒，灼烧和剧毒凑满就爆燃',
+                  engine='sun', damage='放晴后火系每次多叠 1 层灼烧，更快凑满爆燃；太阳伊布、风速狗或大竺葵负责放晴'),
     'glacier': dict(name='冰河碎冰', shape='carry', reaction='shatter',
                     cores=(131, 91, 124, 215),
                     slots=(('冲击', ('impact',), 2), ('寒霜 / 受控', ('frost', 'control'), 1), ('护盾 / 治疗', ('shield', 'heal'), 2)),
@@ -169,6 +172,13 @@ def name(final):
     return pokedex().species_record(final).get('name_zh') or str(final)
 
 
+def _engine_name(key):
+    if not key:
+        return None
+    import arena_engines
+    return arena_engines.ENGINES[key]['name']
+
+
 def plan_view(plan_id, owned=None, shop_finals=()):
     """UI / API row: plan text, cores, slots with candidates, progress and shop matches."""
     plan, shape = PLANS[plan_id], SHAPES[PLANS[plan_id]['shape']]
@@ -186,4 +196,5 @@ def plan_view(plan_id, owned=None, shop_finals=()):
             'cores': [{'name': name(f), 'cost': kw.route_cost(f), 'star': star, 'need': need,
                        'in_shop': f in shop} for f, star, need in prog['cores']],
             'core_alternatives': [name(f) for f in plan['cores']],
-            'slots': slots, 'score': prog['score']}
+            'slots': slots, 'score': prog['score'],
+            'engine': _engine_name(plan.get('engine')), 'damage': plan.get('damage')}

@@ -443,6 +443,18 @@ def build_card_view(piece):
     return arena_signatures.build_card(final)
 
 
+def engine_tags(piece):
+    """arena_v4 build-engine tags (docs/84): what this card provides and what it cashes in."""
+    import arena_engines
+    import arena_keywords
+    try:
+        final = arena_keywords.route_final(piece.species_id, getattr(piece, 'branch_id', None))
+    except KeyError:
+        return None
+    from data import pokedex
+    return arena_engines.tag_view(final, pokedex().species_record(final).get('types', ()))
+
+
 # ------------------------------------------------------------------ 追星 (docs/81)
 CHASE_LIMIT = 2
 
@@ -959,6 +971,8 @@ def owned_view_extras(owned, seat):
             owned.piece, effective_picks(owned.piece, getattr(owned, 'skill_mods', None) or (), ruleset), ruleset)
         extras['routes'] = ruleset == 'arena_v4'
         extras['build_card'] = build_card_view(owned.piece)
+        if ruleset == 'arena_v4':
+            extras['engines'] = engine_tags(owned.piece)
         extras['family_id'] = getattr(owned.piece, 'family_id', None)
         extras['chased'] = extras['family_id'] in chase_of(seat)
     return {**extras, 'skill_mods': [mod_view(k) for k in (getattr(owned, 'skill_mods', None) or [])],

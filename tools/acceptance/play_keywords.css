@@ -89,3 +89,4 @@ body.layout-phone .shop-art>.kw-dots{display:flex;flex-direction:column;top:28px
 .kw-chased{position:absolute;left:6px;bottom:28px;color:#e0a31a;font-size:15px;text-shadow:0 1px 0 #fff;z-index:3}
 body.layout-phone #shop .kw-fit{display:none}
 .ix-route-next{display:block;margin-top:3px;color:#6b5a2a;font-size:11px}
+.kw-engines{display:grid;gap:4px;margin:6px 0}.kw-engine{font-size:11.5px;line-height:1.5;padding:4px 8px;border-radius:6px;border:1px solid #cdb98a;background:#f6eed7;color:#5a4518}.kw-engine.need{border-color:#b9c7d8;background:#eaf0f7;color:#2f4763}.kw-engine b{display:block}

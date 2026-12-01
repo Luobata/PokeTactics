@@ -23,6 +23,8 @@ async function launch() {
   try {
     for (const [viewport, mobile] of [[{width: 1440, height: 900}, false], [{width: 390, height: 844}, true]]) {
       const context = await browser.newContext({viewport, isMobile: mobile, hasTouch: mobile});
+      // The pages must not depend on external font hosts being reachable.
+      await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
       const page = await context.newPage();
       page.on('pageerror', (e) => errors.push(`${viewport.width}: ${e.message}`));
       await page.goto(`${base}/pokedex`);
@@ -40,10 +42,14 @@ async function launch() {
       const ehp = await page.locator('.fd-card .fd-stats > div:nth-child(6) dd').evaluateAll(n => n.map(x => Number(x.textContent)));
       assert.deepEqual(ehp, [...ehp].sort((a, b) => b - a), 'sorted by effective HP');
       await page.locator('#fd-sort').selectOption('cost');
-      assert.equal(await page.locator('.fd-glossary > details').count(), 4, 'rules, keywords, reactions, plans');
+      assert.equal(await page.locator('.fd-glossary > details').count(), 5, 'rules, keywords, reactions, engines, plans');
+      // docs/84: build engines — three engine cards, and provide / need tags on the cards.
+      assert.equal(await page.locator('.fd-engine-card').count(), 3);
+      assert.ok(await page.locator('.fd-card .fd-engine-make').count() >= 8, 'makers are tagged (伊布 shows one branch at a time)');
+      assert.ok(await page.locator('.fd-card .fd-engine-need').count() >= 30, 'users are tagged');
       assert.equal(await page.locator('.fd-axis').count(), 6);
       assert.equal(await page.locator('.fd-reaction').count(), 10);
-      assert.equal(await page.locator('.fd-plan').count(), 12);
+      assert.equal(await page.locator('.fd-plan:not(.fd-engine-card)').count(), 12);
       await page.locator('#fd-search').fill('喷火龙');
       assert.equal(await page.locator('.fd-card h2').first().innerText(), '小火龙', 'own-name search first (stage 1 form)');
       await page.locator('#fd-search').fill('');
@@ -58,6 +64,7 @@ async function launch() {
       await context.close();
     }
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
     page.on('pageerror', (e) => errors.push(`tab: ${e.message}`));
     for (const [tab, expected] of [['items', 44], ['augments', 26], ['builds', 12], ['traits', 0], ['bonds', 0], ['techniques', 18]]) {
       await page.goto(`${base}/pokedex?tab=${tab}`);

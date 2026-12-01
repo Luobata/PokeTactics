@@ -681,10 +681,16 @@ _LEDGER_SOURCES = {'augment': '海克斯', 'bond': '羁绊断点', 'item': '装�
                    'weather': '天气',
                    'skill_mod': '技能强化',
                    'terrain': '地形', 'edition': '规则', 'depth': '规则',
-                   'keyword': '升星词条', 'mark': '词条层数', 'reaction': '反应', 'axis': '流派'}
+                   'keyword': '升星词条', 'mark': '词条层数', 'reaction': '反应', 'axis': '流派',
+                   'engine': '构筑引擎'}
+_ENGINE_LEDGER = {'wall_place': '立岩墙', 'wall_pinned': '贴墙增伤', 'engine_collision_wall': '撞墙', 'engine_collision_edge': '撞边界',
+                  'engine_collision_unit': '撞击', 'rain_make': '下雨', 'sun_make': '放晴',
+                  'rain_shock': '雨天感电 +1', 'sun_burn': '晴天灼烧 +1'}
 
 
 def _ledger_name(source, key):
+    if source == 'engine':
+        return _ENGINE_LEDGER.get(key, key)
     if source in ('keyword', 'mark', 'reaction', 'axis'):
         import arena_v3
         return arena_v3.ledger_name(source, key)
@@ -872,6 +878,7 @@ def _fmt_event(anim, e: tuple) -> str:
             label = {'rain': '雨天', 'sun': '晴天', None: '平静'}.get(info.get('new_weather'), '平静')
             text = ('同一拍晴雨相抵，转为平静' if info.get('reason') == 'simultaneous_rain_sun' else
                     label + '已存在，不续时' if info.get('reason') == 'same_weather_no_refresh' else
+                    f"{label}延长，还剩 {info.get('duration', 0):g} 秒" if info.get('reason') == 'same_weather_extended' else
                     f"全场变为{label}，持续 {info.get('duration', 0):g} 秒；双方共享")
         elif effect == 'damage' and (info.get('recoil') or info.get('damage_scope') == 'self_cost'):
             text = f"反噬自损 {amount} 生命，绕过护盾；不计入对抗输出或抗伤"
@@ -934,6 +941,11 @@ def _fmt_event(anim, e: tuple) -> str:
         return f"<b>{name(e[2])} · {source_kind}{NAMES.get(e[4], '联动')}</b> → {name(e[3])}（{text}）"
     if kind == 'field_effect':
         key, effect, info = e[4], e[5], e[6]
+        if key == 'rock_wall':
+            if effect == 'place':
+                return f"<b>{name(e[2])}</b> 在 {name(e[3])} 身后立起岩墙（持续 {info.get('duration', 8):g} 秒，双方都能利用）"
+            reason = {'broken': '岩墙被撞碎', 'replaced': '旧岩墙被新岩墙替换'}.get(info.get('reason'), '岩墙到期')
+            return f"<b>{name(e[2])}</b>（{reason}）"
         if key == 'rock_spikes':
             if effect == 'place':
                 text = f"铺设岩钉 {len(info.get('cells', []))} 格，持续 6 秒"
@@ -2828,6 +2840,8 @@ def state_json(sess, lite=False) -> dict:
                 if tactics_mod.is_keywords(sess.ruleset):
                     v['keywords'] = arena_session.piece_keyword_view(template, (), sess.ruleset)
                     v['build_card'] = arena_session.build_card_view(template)
+                    if tactics_mod.is_routes(sess.ruleset):
+                        v['engines'] = arena_session.engine_tags(template)
                     v['family_id'] = getattr(template, 'family_id', None)
                     v['chased'] = v['family_id'] in arena_session.chase_of(p)
                     if plan_top is None:

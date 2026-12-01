@@ -879,7 +879,7 @@ def _energy(battle, unit, amount):
 
 
 def _free_cell_adjacent(battle, anchor, team):
-    occupied = {u.pos for u in battle.units if u.alive}
+    occupied = {u.pos for u in battle.units if u.alive} | battle._wall_cells()
     for dc, dr in battle._directions(team):
         cell = (anchor[0] + dc, anchor[1] + dr)
         if 0 <= cell[0] < battle.cols and 0 <= cell[1] < battle.rows and cell not in occupied:
@@ -1086,7 +1086,7 @@ def _h_escape_pack(battle, inst, source, target, t, **_):
     if not _threshold(inst, target, .40):
         return
     back_row = battle.rows - 1 if unit.team == 0 else 0
-    occupied = {u.pos for u in battle.units if u.alive}
+    occupied = {u.pos for u in battle.units if u.alive} | battle._wall_cells()
     cells = sorted(((c, back_row) for c in range(battle.cols) if (c, back_row) not in occupied),
                    key=lambda cell: abs(cell[0] - unit.pos[0]))
     if cells and _local_row(battle, unit) != 2:
@@ -1138,6 +1138,9 @@ def _h_telekinesis(battle, inst, unit, target, t, cast_index, lost_hp, **_):
     if destination is not None:
         move_unit(battle, target, destination, t, cast_index, source=unit, reason='knockback')
         fire(battle, inst, target, t, label='念动', kind='move', spend=False)
+    else:
+        import arena_engines
+        arena_engines.collide(battle, unit, target, t, cast_index)
 
 
 # ---- skill mods

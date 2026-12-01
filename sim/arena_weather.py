@@ -75,6 +75,19 @@ def after_native_cast(battle, unit, t, cast_index):
     return True
 
 
+def request(battle, unit, kind, duration, t, cast_index=None, reason='request'):
+    """Generic weather request (arena_v4 engine makers).  Resolved on the next tick like teaching machines."""
+    if not battle._arena_on or not unit.alive or kind not in ('rain', 'sun'):
+        return False
+    from combat import TICK
+    effective_at = round((math.floor((t + EPS) / TICK) + 1) * TICK, 10)
+    row = {'source_idx': unit.idx, 'team': unit.team, 'weather': kind, 'duration': duration,
+           'effective_at': effective_at, 'source_pos': unit.pos, 'cast_index': cast_index,
+           'technique': None, 'item': None, 'reason': reason}
+    battle._arena_weather_requests.append(row)
+    return True
+
+
 def _source(battle, requests=None):
     if requests:
         chosen = min(requests, key=lambda row: (
@@ -87,6 +100,8 @@ def _source(battle, requests=None):
 
 def _change(battle, source, kind, at, duration, requests, reason):
     old_kind, old_until = battle.arena_weather_name, battle.arena_weather_until
+    if old_kind and old_kind != kind and hasattr(battle, 'arena_weather_ended'):
+        battle.arena_weather_ended[old_kind] = at      # arena_v4 afterglow (arena_engines.weather_on)
     battle.arena_weather_name = kind
     battle.arena_weather_started_at = at
     battle.arena_weather_until = at + duration if kind else 0.
@@ -132,13 +147,36 @@ def advance(battle, t):
                     'duration_elapsed')
         requests = [row for row in pending if abs(row['effective_at'] - at) <= EPS]
         pending[:] = [row for row in pending if row not in requests]
+        v4 = getattr(battle, 'ruleset', None) == 'arena_v4'
+        if v4 and battle.arena_weather_name:
+            # A fresh weather cannot be replaced yet: opposing requests wait for the protection to end.
+            from arena_engines import WEATHER_PROTECT
+            free_at = round(battle.arena_weather_started_at + WEATHER_PROTECT, 10)
+            waiting = [row for row in requests if row['weather'] != battle.arena_weather_name]
+            if waiting and at + EPS < free_at:
+                for row in waiting:
+                    row['effective_at'] = free_at
+                pending.extend(waiting)
+                requests = [row for row in requests if row not in waiting]
+                if not requests:
+                    continue
         kinds = {row['weather'] for row in requests}
         source = _source(battle, requests)
         if len(kinds) > 1:
             _change(battle, source, None, at, 0., requests, 'simultaneous_rain_sun')
         else:
             kind = next(iter(kinds))
-            if battle.arena_weather_name == kind:
+            if battle.arena_weather_name == kind and v4:
+                # The same weather extends the window, so two makers can relay (docs/84).
+                until = max(battle.arena_weather_until, at + max(row['duration'] for row in requests))
+                extended = until > battle.arena_weather_until + EPS
+                battle.arena_weather_until = until
+                with _effect(battle, source, source, 'arena_weather', 'weather', at,
+                             amount=0, old_weather=kind, new_weather=kind,
+                             duration=max(0., until - at), expires_at=until, requests=requests,
+                             reason='same_weather_extended' if extended else 'same_weather_no_refresh'):
+                    battle._emit_state(source, at)
+            elif battle.arena_weather_name == kind:
                 with _effect(battle, source, source, 'arena_weather', 'weather', at,
                              amount=0, old_weather=kind, new_weather=kind,
                              duration=max(0., battle.arena_weather_until - at),

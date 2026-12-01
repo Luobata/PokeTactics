@@ -404,6 +404,9 @@ def _knockback(battle, unit, target, t, cast_index):
                                   origin=target.pos, destination=destination):
             arena_fields.move_unit(battle, target, destination, t, cast_index,
                                    source=unit, reason='knockback')
+    else:
+        import arena_engines
+        arena_engines.collide(battle, unit, target, t, cast_index)
 
 
 def _pull(battle, unit, patient, t, cast_index):
@@ -420,7 +423,7 @@ def _pull_destination(battle, unit, patient):
     if not patient.alive:
         return None
     x, y = patient.pos
-    occupied = {other.pos for other in battle.units if other.alive}
+    occupied = {other.pos for other in battle.units if other.alive} | battle._wall_cells()
     candidates = [(x + dx, y + dy) for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1))
                   if 0 <= x + dx < 6 and 0 <= y + dy < 6
                   and (x + dx, y + dy) not in occupied
