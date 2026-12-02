@@ -120,6 +120,9 @@ def _stealth_rock_after_basic(battle, unit, target, t, key):
     battle._land_hit(unit, target, 0, t,
                      move={'name': 'stealth_rock', 'type': 'ROCK', 'power': 0}, cast=True)
     arena_fields.place_rocks(battle, unit, target, t, cast_index)
+    if battle.ruleset == 'arena_v4':
+        import arena_engines
+        arena_engines.place_wall(battle, unit, target, t, cast_index)
 
 
 def _roar_after_basic(battle, unit, target, t, key):
@@ -172,6 +175,9 @@ def _thunder_after_basic(battle, unit, target, t, key):
                  immune=damage <= 0, reason='rain_thunder_guaranteed' if guaranteed
                         else 'thunder_accuracy_passed'):
         battle._emit_state(unit, t)
+    if battle.ruleset == 'arena_v4':
+        import arena_engines
+        arena_engines.technique_hit(battle, unit, target, key, t)
 
 
 def _damage_after_basic(battle, unit, target, t, key):
@@ -197,6 +203,9 @@ def _damage_after_basic(battle, unit, target, t, key):
         if victim is target:
             from arena_interactions import after_primary
             after_primary(battle, unit, victim, move, actual, t, action_index)
+        if battle.ruleset == 'arena_v4':
+            import arena_engines
+            arena_engines.technique_hit(battle, unit, victim, key, t)
     if key == 'rapid_spin' and unit.alive:
         arena_fields.clear_near(battle, unit, t, cast_index, limit=3)
 

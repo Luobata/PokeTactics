@@ -160,8 +160,8 @@ def pool_caps():
     return {sid: pool_cap(sid) for sid in ROSTER}
 
 
-def technique_catalog():
-    return [{**t, 'cost': 2} for t in techniques.catalog(RULESET)]
+def technique_catalog(ruleset=None):
+    return [{**t, 'cost': 2} for t in techniques.catalog(ruleset or RULESET)]
 
 
 def init_seat(seat):
@@ -256,7 +256,7 @@ def begin_round(session):
         if not seat.alive:
             continue
         if seat.gold >= 2:
-            owned, key = bot_teaching_choice(seat.board)
+            owned, key = bot_teaching_choice(seat.board, session.ruleset)
             if owned is not None:
                 owned.technique = key
                 seat.gold -= 2
@@ -339,12 +339,16 @@ _TM_CATEGORY_ZH = {'damage': '伤害', 'control': '控制', 'counter': '反制',
                    'survival': '生存', 'support': '支援', 'startup': '启动'}
 
 
-def teaching_context(board):
+def teaching_context(board, ruleset=None):
     """Board-wide facts the machine scorer reads (weather pairs, known machines)."""
     known = {owned.technique for owned in board}
     types = [set(owned.piece.types) for owned in board]
+    engines = None
+    if ruleset == ROUTE_RULESET:
+        import arena_engines
+        engines = arena_engines.roster_state(arena_engines.owned_rows(board))
     return {
-        'board': board, 'known': known,
+        'board': board, 'known': known, 'engines': engines,
         'weather_known': bool(known.intersection({'rain_dance', 'sunny_day'})),
         'wants_rain': (any('WATER' in row for row in types)
                        and (any('ELECTRIC' in row for row in types)
@@ -375,6 +379,36 @@ def teaching_fit(ctx, owned, key):
     if key == 'ice_beam' and owned.piece.species_id == 34 and owned.item == 'life_orb':
         value += 4
         reasons.append('强行尼多王 + 生命宝珠 → 冰光吃满加成')
+    engines = ctx.get('engines')
+    if engines:
+        # arena_v4 (docs/84 §10): a machine can supply the missing half of an engine.
+        import arena_engines
+        tag = arena_engines.TECHNIQUE_TAGS.get(key, {})
+        for engine in tag.get('provides', ()):
+            state = engines[engine]
+            if state['makers'] == 0 and state['users'] >= 2:
+                value += 5
+                reasons.append(f"队里有 {state['users']} 只吃{arena_engines.ENGINES[engine]['name']}的，"
+                               f"缺{arena_engines.ENGINES[engine]['provide']}：这台机器补上制造者")
+        for engine in tag.get('needs', ()):
+            if engines[engine]['makers'] >= 1 and key not in known:
+                value += 3
+                reasons.append(f"队里已经能提供{arena_engines.ENGINES[engine]['provide']}：这台机器直接吃到")
+        word = arena_engines.TECHNIQUE_KEYWORDS.get(key)
+        if word and value:
+            import arena_keywords
+            axis = arena_keywords.KEYWORDS[word]['axis']
+            count = ctx.setdefault('axis_counts', None)
+            if count is None:
+                import arena_session
+                count = ctx['axis_counts'] = arena_keywords.axis_counts(
+                    [arena_session.piece_keywords(o, ROUTE_RULESET) for o in board])
+            have = count.get(axis, 0)
+            carried = {arena_keywords.KEYWORDS[k]['axis'] for k in arena_session_keys(owned)}
+            if have + 1 in arena_keywords.RESONANCE_THRESHOLDS and axis not in carried:
+                value += 2
+                reasons.append(f"补一个〔{arena_keywords.KEYWORDS[word]['name']}〕，"
+                               f"{arena_keywords.AXES[axis]['name']}流派到 {have + 1} 档")
     # 机制机的阵容适配加分：守住给承伤前排，帮助要有攻击核心可标记，
     # 治愈铃声要有足够队友可净化。
     if key == 'protect' and role == 'defense':
@@ -401,6 +435,11 @@ def teaching_fit(ctx, owned, key):
     return value, reasons
 
 
+def arena_session_keys(owned):
+    import arena_session
+    return set(arena_session.piece_keywords(owned, ROUTE_RULESET))
+
+
 def teaching_learner(candidates, key):
     """The bots' preferred compatible carrier: supports first, attackers last."""
     eligible = [owned for owned in candidates if techniques.compatible_species(
@@ -410,12 +449,12 @@ def teaching_learner(candidates, key):
         owned.piece.species_id), default=None)
 
 
-def bot_teaching_choice(board):
+def bot_teaching_choice(board, ruleset=None):
     """Score every learnable machine against its best carrier on the board."""
     unused = [owned for owned in board if owned.technique is None]
     if not unused:
         return None, None
-    ctx = teaching_context(board)
+    ctx = teaching_context(board, ruleset)
     best_owned, best_key, best_score = None, None, 0
     for key in techniques.ids_for(RULESET):
         if key in ('rain_dance', 'sunny_day') and ctx['weather_known']:

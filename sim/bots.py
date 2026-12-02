@@ -208,6 +208,8 @@ class Bot:
         return r
 
     # ---- 一轮决策主入口（match 每轮准备阶段调用）----
+    _engine_board = {}
+
     def _pw(self, owned, target_types=()):
         return power(owned, target_types, getattr(self.inventory, 'ruleset', None))
 
@@ -322,6 +324,39 @@ class Bot:
             elif role is not None:
                 bonus = max(bonus, 260)
         return bonus
+
+    # ---- arena_v4 build engines (sim/arena_engines.py, docs/84) ----
+    def _engine_bonus(self, piece, fielded=False) -> int:
+        """Value of ``piece`` as the missing half of an engine: a maker when the roster already has
+        units that cash the engine in, or one more unit that cashes in an engine the roster makes."""
+        if not tactics.is_routes(getattr(self.inventory, 'ruleset', None)) or self.ability < 1:
+            return 0
+        import arena_engines as eng
+        import arena_keywords as kw
+        finals = [path[-1] for _, _, path in kw.routes() if piece.species_id in path]
+        if not finals:
+            return 0
+        others = [o for o in (self.board if fielded else self.all_pieces()) if o.piece is not piece]
+        state = eng.roster_state(eng.owned_rows(others))
+        best = 0
+        for final in finals:
+            row = eng.tags(final, tuple(piece.types))
+            bonus = 0
+            for key in row['provides']:
+                if final in eng.ROUTE_ONLY:
+                    continue
+                users, makers = state[key]['users'], state[key]['makers']
+                if users >= 2 and makers == 0:
+                    bonus += 320 + 60 * min(users, 4)      # the roster is waiting for this maker
+                elif users >= 2 and makers == 1:
+                    bonus += 120                           # a second maker relays the weather
+            for key in row['needs']:
+                if key in row['provides']:
+                    continue
+                if state[key]['makers'] >= 1:
+                    bonus += 140
+            best = max(best, bonus)
+        return best
 
     def decide(self, round_no: int, others: list, rng: random.Random) -> None:
         self._plan_update(round_no, rng, others)
@@ -670,6 +705,8 @@ class Bot:
         if self.ability <= 1:
             if getattr(self, 'kw_plan', None) and self._plan_bonus(piece) > 0:
                 return 10 ** 9
+            if self._engine_bonus(piece) >= 300:
+                return 10 ** 9      # the maker this roster is waiting for
             return 10 ** 9 if self._fits(piece) else -1
         # 铺场期（还没凑出主羁绊方向、阵容未满编）：什么都能买
         if not self.target_types and len(self.all_pieces()) < self.pop() + 4:
@@ -702,6 +739,7 @@ class Bot:
             score += self._breakpoint_bonus(piece)
         if tactics.is_keywords(getattr(self.inventory, 'ruleset', None)) and hasattr(piece, 'family_id'):
             score += (self._plan_bonus(piece) if getattr(self, 'kw_plan', None) else self._axis_bonus(piece))
+            score += self._engine_bonus(piece)
         return score
 
     def _axis_bonus(self, piece) -> int:
@@ -856,7 +894,7 @@ class Bot:
         s = self._pw(owned)
         if self.ability >= 2:
             s += 80 * sum(1 for t in owned.piece.types if stack.get(t, 0) >= 2)
-        return s
+        return s + self._engine_board.get(id(owned), 0)
 
     def _select_board(self, round_no: int, rng: random.Random) -> None:
         all_owned = self.all_pieces()
@@ -869,6 +907,8 @@ class Bot:
             self.bench = [o for o in all_owned if o not in picked]
             return
         stack = {t: n for t, n in main_types(all_owned)}
+        # Field the engine: a maker counts for more when the roster holds units that cash it in.
+        self._engine_board = {id(o): self._engine_bonus(o.piece) for o in all_owned}
         ranked = sorted(all_owned,
                         key=lambda o: -self._board_score(o, stack))
         self.board = ranked[:pop]

@@ -311,10 +311,10 @@ def augment_block(sess):
 # ---------------------------------------------------------------- techniques
 def technique_block(sess):
     p = sess.player
-    ctx = arena.teaching_context(p.board)
+    ctx = arena.teaching_context(p.board, sess.ruleset)
     owned = p.all_pieces()
     rows = {}
-    for t in arena.technique_catalog():
+    for t in arena.technique_catalog(sess.ruleset):
         key = t['id']
         compatible = [o for o in owned if techniques_mod.compatible_species(
             o.piece.species_id, key, ruleset=sess.ruleset)]

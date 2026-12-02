@@ -392,6 +392,11 @@ def piece_keywords(owned, ruleset=None):
         if item:
             base = item[:-5] if item.endswith('_plus') else item
             keys.update(k for k, _ in arena_keywords.ITEM_KEYWORDS.get(base, ()))
+    if ruleset == 'arena_v4' and getattr(owned, 'technique', None):
+        import arena_engines
+        word = arena_engines.TECHNIQUE_KEYWORDS.get(owned.technique)
+        if word:
+            keys.add(word)       # teaching machines carry a keyword (docs/84 §10)
     return tuple(sorted(keys))
 
 

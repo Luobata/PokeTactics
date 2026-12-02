@@ -52,6 +52,59 @@ WEATHER_RULE = ('天气全场共享。新天气生效后的前 4 秒不会被相
 NEED_TYPES = {'rain': ('WATER', 'ELECTRIC'), 'sun': ('GRASS', 'FIRE')}
 
 
+# ------------------------------------------------------------------ teaching machines (docs/84 §10)
+# In arena_v4 a teaching machine gives its carrier a keyword (it counts for axis resonance and
+# reactions like an item does), its hits lay matching marks, and four machines fill an engine
+# role, so any compatible Pokémon can stand in for a missing maker or cash-in unit.
+TECHNIQUE_KEYWORDS = {
+    'thunderbolt': 'shock', 'thunder': 'shock', 'ice_beam': 'frost', 'toxic': 'toxin',
+    'earthquake': 'impact', 'roar': 'impact', 'stealth_rock': 'field', 'rapid_spin': 'field',
+    'taunt': 'control', 'sleep_powder': 'control', 'protect': 'shield', 'helping_hand': 'charge',
+    'heal_bell': 'heal', 'rest': 'heal', 'cut': 'combo', 'surf': 'spread',
+    'rain_dance': 'charge', 'sunny_day': 'burn',
+}
+TECHNIQUE_MARKS = {'thunderbolt': ('shock', 2), 'thunder': ('shock', 3), 'ice_beam': ('frost', 2),
+                   'toxic': ('toxin', 3)}
+TECHNIQUE_TAGS = {'stealth_rock': {'provides': ('wall',)}, 'rain_dance': {'provides': ('rain',)},
+                  'sunny_day': {'provides': ('sun',)}, 'roar': {'needs': ('wall',)},
+                  'earthquake': {'needs': ('wall',)}, 'thunder': {'needs': ('rain',)}}
+TECHNIQUE_NOTES = {'stealth_rock': '同时在目标身后立一格岩墙', 'roar': '击退被挡住时发生碰撞',
+                   'rain_dance': '任何学会的宝可梦都能当下雨的制造者', 'sunny_day': '任何学会的宝可梦都能当放晴的制造者'}
+
+
+def technique_view(key):
+    """arena_v4 extras of one teaching machine: keyword, marks, engine tags and one summary line."""
+    import arena_keywords as kw
+    word = TECHNIQUE_KEYWORDS.get(key)
+    if word is None:
+        return None
+    spec = kw.KEYWORDS[word]
+    axis = kw.AXES[spec['axis']]
+    tags = TECHNIQUE_TAGS.get(key, {})
+    parts = [f"携带者获得〔{spec['name']}〕词条（计入{axis['name']}流派，可参与反应）"]
+    if key in TECHNIQUE_MARKS:
+        mark, n = TECHNIQUE_MARKS[key]
+        parts.append(f"命中叠 {n} 层〔{kw.KEYWORDS[mark]['name']}〕")
+    for engine in tags.get('provides', ()):
+        parts.append(f"提供 · {ENGINES[engine]['provide']}")
+    for engine in tags.get('needs', ()):
+        parts.append(f"吃 · {ENGINES[engine]['name']}")
+    if key in TECHNIQUE_NOTES:
+        parts.append(TECHNIQUE_NOTES[key])
+    return {'keyword': word, 'keyword_name': spec['name'], 'axis': spec['axis'], 'axis_name': axis['name'],
+            'color': axis['color'], 'provides': [ENGINES[e]['provide'] for e in tags.get('provides', ())],
+            'needs': [ENGINES[e]['name'] for e in tags.get('needs', ())], 'link': '；'.join(parts) + '。'}
+
+
+def technique_hit(battle, unit, victim, key, t):
+    """Marks laid by a teaching-machine hit (arena_v4)."""
+    if not on(battle) or key not in TECHNIQUE_MARKS or not victim.alive or not unit.alive:
+        return 0
+    import arena_v3
+    mark, n = TECHNIQUE_MARKS[key]
+    return arena_v3.add_marks(battle, unit, victim, mark, n, t)
+
+
 def on(battle):
     return getattr(battle, 'ruleset', None) == 'arena_v4' and getattr(battle, 'keywords', False)
 
@@ -86,10 +139,38 @@ def tag_view(final, types=()):
             'needs': [{'id': k, 'name': ENGINES[k]['name'], 'text': ENGINES[k]['rule']} for k in row['needs']]}
 
 
+def roster_state(pieces):
+    """{engine: {'makers': n, 'users': n}} over (final, types, technique) rows (bots, hints)."""
+    out = {key: {'makers': 0, 'users': 0} for key in ENGINES}
+    for final, types, technique in pieces:
+        row = tags(final, types) if final is not None else {'provides': [], 'needs': []}
+        machine = TECHNIQUE_TAGS.get(technique, {})
+        for key in ENGINES:
+            if (key in row['provides'] and final not in ROUTE_ONLY) or key in machine.get('provides', ()):
+                out[key]['makers'] += 1
+            elif key in row['needs'] or key in machine.get('needs', ()):
+                out[key]['users'] += 1
+    return out
+
+
+def owned_rows(owned_pieces):
+    import arena_keywords as kw
+    rows = []
+    for owned in owned_pieces:
+        try:
+            final = kw.route_final(owned.piece.species_id, getattr(owned.piece, 'branch_id', None))
+        except KeyError:
+            final = None
+        rows.append((final, tuple(owned.piece.types), getattr(owned, 'technique', None)))
+    return rows
+
+
 def catalog():
     import arena_keywords as kw
+    import techniques
     from data import pokedex
     dex = pokedex()
+    names = {row['id']: row['name'] for row in techniques.catalog('arena_v4')}
     rows = []
     for key, spec in ENGINES.items():
         makers, users = [], []
@@ -101,7 +182,10 @@ def catalog():
                 makers.append(entry)
             if key in row['needs']:
                 users.append(entry)
-        rows.append({'id': key, **spec, 'makers': sorted(makers, key=lambda r: (r['cost'], r['final'])),
+        machines = {role: [names[k] for k, tag in TECHNIQUE_TAGS.items() if key in tag.get(role, ())]
+                    for role in ('provides', 'needs')}
+        rows.append({'id': key, **spec, 'maker_machines': machines['provides'], 'user_machines': machines['needs'],
+                     'makers': sorted(makers, key=lambda r: (r['cost'], r['final'])),
                      'users': sorted(users, key=lambda r: (r['cost'], r['final']))})
     return {'engines': rows, 'weather_rule': WEATHER_RULE}
 

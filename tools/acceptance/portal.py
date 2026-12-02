@@ -202,7 +202,7 @@ def catalog_view(demo, version='species_v1'):
                                   if covered < len(pokemon_views)
                                   else f"本版{len(pokemon_views)}位竞技精灵全部拥有特性，共{len(traits)}项特性；特性不会随机获得，始终跟随物种。"),
             },
-            'techniques': arena.technique_catalog(),
+            'techniques': arena.technique_catalog(ruleset),
             'items': item_views,
             'equipment_rules': {
                 'slots_per_pokemon': 1, 'duplicates_allowed': True,

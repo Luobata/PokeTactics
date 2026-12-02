@@ -2991,7 +2991,7 @@ def state_json(sess, lite=False) -> dict:
         st['items']['crafting_blocked'] = ['lucky_egg'] if lucky_capped else []
         st['techniques'] = [{**t, 'count': p.inventory.techniques[t['id']], 'eligible': [o.uid for o in p.all_pieces()
                                              if techniques_mod.compatible_species(o.piece.species_id, t['id'], ruleset=sess.ruleset)]}
-                            for t in arena_mod.technique_catalog()]
+                            for t in arena_mod.technique_catalog(sess.ruleset)]
         scout_opponent, scout_ghost = _scouting_opponent(sess)
         st['scouting'] = [{'seat': seat.seat, 'name': seat.name, 'human': seat is p,
                            'hp': max(0, seat.hp), 'level': seat.level, 'gold': seat.gold,

@@ -64,7 +64,7 @@ def play(seed, edition=None):
                         except KeyError:
                             final = None
                         units.append({'fam': getattr(o.piece, 'family_id', None), 'final': final, 'star': o.piece.star,
-                                      'cost': o.piece.tier,
+                                      'cost': o.piece.tier, 'technique': o.technique,
                                       'picks': [arena_keywords.option_by_id(k)['impl']
                                                 for k in (getattr(o, 'skill_mods', None) or ()) if ':' in k],
                                       'items': [k for k in (o.item, getattr(o, 'extra_item', None)) if k],

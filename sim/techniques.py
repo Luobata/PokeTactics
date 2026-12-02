@@ -102,6 +102,15 @@ def catalog(ruleset=BASE_RULESET):
     if ruleset in ('arena_v1', 'arena_v2', 'arena_v3', 'arena_v4'):
         rows = [{**row, 'description': _ARENA_CLASSIC_DESCRIPTIONS[row['id']]}
                 if row['id'] in _ARENA_CLASSIC_DESCRIPTIONS else row for row in rows]
+    if ruleset == 'arena_v4':
+        # docs/84 §10: machines carry a keyword, lay marks and can fill an engine role.
+        import arena_engines
+        linked = []
+        for row in rows:
+            extra = arena_engines.technique_view(row['id']) if row['id'] in ids else None
+            linked.append({**row, 'description': row['description'] + '【构筑】' + extra['link'], 'build': extra}
+                          if extra else row)
+        rows = linked
     return [{**row, 'learn_types': sorted(_TYPE_REQUIREMENTS[row['id']] or []),
              **({'extra_species': sorted(sid for sid, keys in _ARENA_EXTRA.items() if row['id'] in keys)}
                 if ruleset in ('arena_v1', 'arena_v2', 'arena_v3', 'arena_v4') else {}),

@@ -146,6 +146,11 @@ def prepare(battle):
             if item:
                 base = item[:-5] if item.endswith('_plus') else item
                 unit.kw_keys.update(k for k, _ in kw.ITEM_KEYWORDS.get(base, ()))
+        if battle.ruleset == 'arena_v4' and getattr(unit, 'technique', None):
+            import arena_engines
+            word = arena_engines.TECHNIQUE_KEYWORDS.get(unit.technique)
+            if word:
+                unit.kw_keys.add(word)       # teaching machines carry a keyword (docs/84 §10)
         if terrain in TERRAIN_KEYWORD and unit.pos in battle.terrain_cells.get(unit.team, ()):
             unit.kw_terrain = terrain
             unit.kw_keys.add(TERRAIN_KEYWORD[terrain])

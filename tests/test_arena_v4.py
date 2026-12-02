@@ -189,6 +189,85 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(run(), run())
 
 
+class TeachingLinkTest(unittest.TestCase):
+    """docs/84 §10: teaching machines carry a keyword, lay marks and fill engine roles."""
+
+    def duel(self, a, b, pa, pb, learned=None, ruleset='arena_v4'):
+        return combat.Battle(a, b, random.Random(1), layout='back', ruleset=ruleset, stat_mode='budget_v1',
+                             arena_teams=[[], []], positions_a=pa, positions_b=pb,
+                             arena_climate=[('calm', 0.)], learned_a=learned)
+
+    def test_machine_keyword_counts_in_battle_and_prep(self):
+        from shop import OwnedPiece
+        b = self.duel([piece(4, 2)], [piece(7, 2)], [(2, 4)], [(2, 1)], learned=['cut'])
+        self.assertIn('combo', b.units[0].kw_keys)
+        old = self.duel([piece(4, 2)], [piece(7, 2)], [(2, 4)], [(2, 1)], learned=['cut'], ruleset='arena_v3')
+        self.assertNotIn('combo', old.units[0].kw_keys)
+        owned = OwnedPiece(piece(4, 2), 2)
+        owned.technique = 'cut'
+        self.assertIn('combo', arena_session.piece_keywords(owned, 'arena_v4'))
+        self.assertNotIn('combo', arena_session.piece_keywords(owned, 'arena_v3'))
+
+    def test_machine_hits_lay_marks_and_stealth_rock_raises_a_wall(self):
+        import arena_engines
+        import arena_teaching
+        b = self.duel([piece(172, 2), piece(95, 2)], [piece(7, 2)], [(2, 3), (3, 3)], [(2, 2)],
+                      learned=['thunderbolt', 'stealth_rock'])
+        pikachu, onix, target = b.units
+        self.assertEqual(arena_engines.technique_hit(b, pikachu, target, 'thunderbolt', 0.), 2)
+        self.assertEqual(target.kw_marks['shock'], 2)
+        arena_teaching._stealth_rock_after_basic(b, onix, target, 0., 'stealth_rock')
+        self.assertTrue(arena_engines.pinned(b, target))
+
+    def test_catalog_explains_the_link_only_in_v4(self):
+        import techniques
+        v4 = {row['id']: row for row in techniques.catalog('arena_v4')}
+        v3 = {row['id']: row for row in techniques.catalog('arena_v3')}
+        self.assertEqual(set(v4), set(v3))
+        for key, row in v4.items():
+            self.assertIn('【构筑】', row['description'], key)
+            self.assertIn(row['build']['keyword'], kw.KEYWORDS, key)
+            self.assertNotIn('build', v3[key])
+        self.assertEqual(v4['stealth_rock']['build']['provides'], ['岩墙'])
+        self.assertEqual(v4['rain_dance']['build']['provides'], ['下雨'])
+        self.assertEqual(v4['roar']['build']['needs'], ['撞墙'])
+
+    def test_bots_value_the_missing_half_of_an_engine(self):
+        from shop import OwnedPiece
+        # 怪力, 水箭龟 and 波士可多拉 lines all cash in walls; nobody raises one.
+        board = [OwnedPiece(piece(66, 2), 1), OwnedPiece(piece(7, 2), 2), OwnedPiece(piece(304, 2), 1)]
+        ctx = arena.teaching_context(board, 'arena_v4')
+        self.assertEqual(ctx['engines']['wall'], {'makers': 0, 'users': 3})
+        value, reasons = arena.teaching_fit(ctx, board[2], 'stealth_rock')
+        self.assertGreaterEqual(value, 5)
+        self.assertTrue(any('制造者' in r for r in reasons), reasons)
+        board[2].technique = 'stealth_rock'
+        self.assertEqual(arena.teaching_context(board, 'arena_v4')['engines']['wall']['makers'], 1)
+        self.assertIsNone(arena.teaching_context(board, 'arena_v3')['engines'])
+
+    def test_bots_assemble_engines_during_a_game(self):
+        import arena_engines
+        import demo
+        with patch.object(demo, '_autosave', lambda *a, **k: None) if hasattr(demo, '_autosave') else patch.object(arena, 'RULESET', arena.RULESET):
+            done = 0
+            for seed in (11, 12):
+                s = demo._new_session(seed, {'mode': 'arena'})
+                for _ in range(18):
+                    if s.phase == 'over':
+                        break
+                    if s.phase == 'battle':
+                        s.next_round()
+                    s.arena_augments_pending = []
+                    for row in s.arena_component_choices:
+                        if row['status'] == 'pending' and row['seat'] == 0:
+                            row.update(status='closed', closed_reason='test_skip')
+                    s.end_prep()
+                for bot in s.bots:
+                    state = arena_engines.roster_state(arena_engines.owned_rows(bot.board))
+                    done += any(v['makers'] >= 1 and v['users'] >= 2 for v in state.values())
+        self.assertGreaterEqual(done, 4, 'bots field a maker together with units that cash it in')
+
+
 class BattleScriptTest(unittest.TestCase):
     """The browser battle renderer needs a script for every arena edition.
 
