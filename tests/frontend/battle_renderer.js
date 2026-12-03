@@ -221,6 +221,23 @@ const cases = {
     assert.equal(labels.filter((text) => text === '冲锋号 +49').length, 1);
     assert.ok(labels.includes('跃进'), 'move effects show the label without a zero value');
     assert.equal(list.items.filter((it) => it.op === 'cell').length, 2, 'terrain cells are tinted');
+    // docs/86 stage: themed cells, rock walls as pillars that close on their own cell, collision impacts.
+    assert.equal(plan.terrainId, 'mana_spring');
+    assert.ok(list.items.filter((it) => it.op === 'cell').every((it) => it.terrain === 'mana_spring'));
+    const walls = JSON.parse(JSON.stringify(copy));
+    walls.events.push([t, t, 'field_effect', a, b, 'rock_wall', 'place', {cells: [[1, 2]], duration: 10, expires_at: t + 10}]);
+    walls.events.push([t, t, 'field_effect', a, b, 'rock_wall', 'place', {cells: [[4, 2]], duration: 10, expires_at: t + 10}]);
+    walls.events.push([t + 1, t + 1, 'field_effect', a, a, 'rock_wall', 'expire', {cells: [[1, 2]], reason: 'broken'}]);
+    walls.events.push([t + 0.5, t + 0.5, 'effect', a, b, 'engine_collision_wall', {source: 'engine', team: 0, kind: 'damage', label: '撞墙', value: 30}]);
+    walls.events.sort((x, y) => x[0] - y[0]);
+    const wplan = R.compile(walls, R.mergePacks(packs));
+    const pillars = wplan.decals.filter((d) => d.key === 'rock_wall');
+    assert.deepEqual(pillars.map((d) => d.shape), ['pillar', 'pillar']);
+    assert.equal(pillars.find((d) => d.cell[0] === 1).end, t + 1, 'a broken wall closes on its own cell');
+    assert.equal(pillars.find((d) => d.cell[0] === 4).end, Math.min(wplan.duration, t + 10));
+    assert.equal(wplan.impacts.length, 1);
+    const jolt = R.frame(wplan, R.toPlayback(wplan, t + 0.6)).items;
+    assert.ok(jolt.some((it) => it.op === 'particle' && it.kind === 'debris'), 'collision dust');
     assert.ok(plan.cameras.some((c) => c.kind === 'focus'), 'camera: focus payload is honoured');
     console.log('OK renderer unknown events');
   },

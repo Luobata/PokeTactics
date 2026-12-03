@@ -335,7 +335,7 @@
     const plan = { script, pack, units, order, rows, cols, duration, actions: [], hits: [], numbers: [], pops: [], style,
       pmd, pmdActions: (pmd && pmd.actions) || DEFAULT_PMD_ACTIONS,
       terrainCells: terrain && Array.isArray(terrain.cells) ? terrain.cells.filter((c) => Array.isArray(c) && c.length >= 2) : [],
-      terrainColor: terrainColor(terrain && terrain.id),
+      terrainColor: terrainColor(terrain && terrain.id), terrainId: (terrain && terrain.id) || "plain", impacts: [],
       chains: [], decals: [], cameras: [], banners: [], warp: null, weather: script.weather || [[0, null]] };
     const unitAt = (idx, t) => unitFoot(plan, units[idx], t);
 
@@ -689,12 +689,17 @@
       const cells = (payload && Array.isArray(payload.cells) && payload.cells.length) ? payload.cells
         : payload && Array.isArray(payload.target_pos) ? [payload.target_pos] : [];
       if (sub === "expire" || sub === "remove" || sub === "clear") {
+        if (key === "rock_wall") {
+          // walls carry a duration but can break early: close the one standing on that cell
+          for (const cell of cells) for (const d of open) if (d.key === key && d.cell[0] === cell[0] && d.cell[1] === cell[1] && (d.end == null || d.end > t)) d.end = t;
+          continue;
+        }
         for (const d of open) if (d.key === key && d.end == null && (tgt == null || d.unit === tgt || !d.unit)) d.end = t;
         continue;
       }
       const owner = plan.units[src];
       const type = /rock|spike|stone/.test(key) ? "ROCK" : /root|vine|grass/.test(key) ? "GRASS" : owner ? owner.type : "NORMAL";
-      const shape = type === "ROCK" ? "spikes" : type === "GRASS" ? "vines" : type === "POISON" ? "puddle" : "ring_decal";
+      const shape = key === "rock_wall" ? "pillar" : type === "ROCK" ? "spikes" : type === "GRASS" ? "vines" : type === "POISON" ? "puddle" : "ring_decal";
       for (const cell of cells) {
         const d = { t, key, unit: tgt, cell, type, shape, end: null, seed: hash(key, t, cell[0], cell[1]) };
         if (payload && typeof payload.duration === "number") d.end = t + payload.duration;
@@ -703,6 +708,8 @@
     }
     for (const d of open) if (d.end == null || d.end > plan.duration) d.end = plan.duration;
     plan.decals = open;
+    plan.impacts = (plan.script.events || []).filter((row) => row[2] === "effect" && typeof row[5] === "string" && row[5].startsWith("engine_collision"))
+      .map((row) => ({ t: row[0], unit: row[4], wall: row[5] === "engine_collision_wall" }));
   }
 
   /** Global warp: playback -> simulation time. Dwells (hitstop) and slow-mo
@@ -1261,6 +1268,10 @@
       if (weight < 0.12) continue;
       amp = Math.max(amp, ((sh.base || 1.5) + (sh.per_weight || 9) * weight) * (1 - age / (sh.decay || 0.3)));
     }
+    for (const hit of plan.impacts || []) {
+      const age = s - hit.t;
+      if (age >= 0 && age < 0.25) amp = Math.max(amp, (hit.wall ? 7 : 4) * (1 - age / 0.25));   // collision jolt
+    }
     amp = Math.min(amp, sh.max || 12);
     if (amp > 0.3) { cam.shakeX = Math.sin(p * 97.3) * amp; cam.shakeY = Math.cos(p * 83.1) * amp * 0.6; }
     return cam;
@@ -1273,7 +1284,31 @@
     const cam = cameraAt(plan, s, p);
     const weather = weatherAt(plan, s);
     items.push({ op: "bg", weather: weather.name });
-    for (const cell of plan.terrainCells) items.push({ op: "cell", col: cell[0], row: cell[1], color: plan.terrainColor, rows: plan.rows, cols: plan.cols, pulse: 0.5 + 0.5 * Math.sin(s * 2 + cell[0]), layer: 0 });
+    for (const cell of plan.terrainCells) items.push({ op: "cell", col: cell[0], row: cell[1], color: plan.terrainColor, rows: plan.rows, cols: plan.cols, pulse: 0.5 + 0.5 * Math.sin(s * 2 + cell[0]), terrain: plan.terrainId, layer: 0 });
+    if (/embers/.test(plan.terrainId)) {
+      // rising sparks over the lava cells
+      for (let i = 0; i < 18; i++) {
+        const cell = plan.terrainCells[i % Math.max(1, plan.terrainCells.length)];
+        if (!cell) break;
+        const life = 2.2, age = ((s + rand("sp", i) * life) % life) / life, pt = project(cell[0], cell[1], plan.rows, plan.cols);
+        items.push({ op: "glow", x: pt.x + (rand("spx", i) - 0.5) * 60 * pt.scale + Math.sin(s * 3 + i) * 4, y: pt.y - 20 * pt.scale - age * 70,
+          r: 3 + 2 * (1 - age), color: "#ffb060", alpha: 0.75 * (1 - age), layer: 3 });
+      }
+    }
+    // collisions (docs/84): a dust burst and shockwave where the target slammed into a wall / edge / unit
+    for (const hit of plan.impacts) {
+      const age = s - hit.t;
+      if (age < 0 || age > 0.7) continue;
+      const u = plan.units[hit.unit];
+      if (!u) continue;
+      const foot = unitFoot(plan, u, s), k = age / 0.7;
+      items.push({ op: "ellipse", x: foot.x, y: foot.y, rx: 18 + 46 * k, ry: 6 + 14 * k, color: hit.wall ? "#d8c8a8" : "#e8e0c8", alpha: 0.8 * (1 - k), width: 3, layer: 5 });
+      for (let i = 0; i < 10; i++) {
+        const ang = rand("im", hit.t, i) * Math.PI * 2, dist = (14 + 40 * rand("ir", hit.t, i)) * ease("easeOutQuad", k);
+        items.push({ op: "particle", kind: "debris", x: foot.x + Math.cos(ang) * dist, y: foot.y - 10 - Math.abs(Math.sin(ang)) * dist * 0.6 + 30 * k * k,
+          size: 3 + 2 * rand("is", i), color: hit.wall ? "#9a8a72" : "#b8ae96", alpha: 1 - k, rot: ang + k * 4, layer: 6 });
+      }
+    }
     // ground decals
     for (const d of plan.decals) {
       if (s < d.t || s > d.end + 0.4) continue;
@@ -1625,78 +1660,362 @@
     if (typeof OffscreenCanvas === "function") return new OffscreenCanvas(w, h);
     const c = document.createElement("canvas"); c.width = w; c.height = h; return c;
   }
-  const _bgCache = new Map();
-  function background(plan, weather) {
-    const key = (weather || "clear") + ":" + plan.rows;
-    if (_bgCache.has(key)) return _bgCache.get(key);
-    const c = makeCanvas(W, H), g = c.getContext("2d");
-    const sky = g.createLinearGradient(0, 0, 0, H);
-    const warm = weather === "sun";
-    sky.addColorStop(0, warm ? "#2f4a33" : weather === "rain" ? "#14262c" : weather === "storm" ? "#10161f"
-      : weather === "snow" ? "#2a3a44" : weather === "fog" ? "#2b3633" : weather === "aurora" ? "#121a2e" : weather === "sand" ? "#3a3420" : "#17332d");
-    sky.addColorStop(0.35, warm ? "#22392a" : "#112822");
-    sky.addColorStop(1, "#0b1d1b");
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    // canopy silhouettes
-    for (let i = 0; i < 46; i++) {
-      const x = rand("tree", i) * 1100 - 70, y = 30 + rand("ty", i) * 110, r = 26 + rand("tr", i) * 52;
-      g.fillStyle = `rgba(${28 + i % 3 * 5},${62 + i % 4 * 4},${46 + i % 3 * 3},0.9)`;
-      g.beginPath(); g.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2); g.fill();
+  // ------------------------------------------------------------------ stage (docs/86)
+  // Realistic per-terrain stage: sky and distant scenery, an apron of ground around a
+  // stone-curbed board, textured tiles and the terrain cells painted in their own material.
+  // Everything is procedural and cached per (terrain, weather, rows), so a frame only blits it.
+  const STAGES = {
+    plain: { title: "草原竞技场", sky: ["#7fa7c4", "#c9d8cf"], haze: "#b9c9bf", ridge: ["#6f8794", "#58705f"],
+      trees: "#2f4a2c", ground: [92, 122, 64], apron: [70, 92, 52], tile: "grass", curb: [128, 120, 104], light: 1 },
+    highland: { title: "高地竞技场", sky: ["#86a9c9", "#dfe2d6"], haze: "#c8cdc4", ridge: ["#7d8691", "#666d70"],
+      trees: "#3c4a3a", ground: [118, 118, 86], apron: [96, 94, 72], tile: "drygrass", curb: [134, 128, 116], light: 1,
+      special: "dais" },
+    embers: { title: "余烬火山", sky: ["#1c0d0b", "#5a2414"], haze: "#6a2c1a", ridge: ["#2a1512", "#1d100e"],
+      trees: null, ground: [66, 56, 52], apron: [44, 37, 35], tile: "basalt", curb: [70, 62, 58], light: 0.72,
+      special: "lava", volcano: true },
+    swamp: { title: "泥沼湿地", sky: ["#5e716c", "#9aa79a"], haze: "#9aa69a", ridge: ["#56665f", "#46564c"],
+      trees: "#26352a", ground: [74, 86, 56], apron: [56, 66, 44], tile: "moss", curb: [96, 96, 84], light: 0.86,
+      special: "water", mist: true },
+    brambles: { title: "荆棘林地", sky: ["#4d6650", "#9db08f"], haze: "#8fa184", ridge: ["#4c5d48", "#3b4a37"],
+      trees: "#1f3020", ground: [78, 104, 56], apron: [58, 78, 42], tile: "grass", curb: [112, 104, 90], light: 0.9,
+      special: "thorns" },
+    sanctum: { title: "圣域神殿", sky: ["#a9bdd6", "#efe9da"], haze: "#e1ddd0", ridge: ["#9aa3ad", "#868d93"],
+      trees: null, ground: [170, 164, 150], apron: [132, 128, 116], tile: "marble", curb: [190, 182, 160], light: 1.06,
+      special: "holy", columns: true },
+    mana_spring: { title: "能量泉谷", sky: ["#26475a", "#7fa9a6"], haze: "#7ea3a0", ridge: ["#3a5862", "#2d4650"],
+      trees: "#1e3a35", ground: [70, 104, 80], apron: [52, 80, 62], tile: "moss", curb: [104, 112, 104], light: 0.9,
+      special: "spring", crystals: true },
+  };
+  const WEATHER_TINT = { rain: ["#24384a", 0.28], storm: ["#141c2a", 0.38], sun: ["#ffd98a", 0.12], sand: ["#c49a52", 0.22],
+    snow: ["#e8f0f8", 0.18], hail: ["#d8e6f4", 0.16], fog: ["#c9d2cf", 0.16], aurora: ["#28305a", 0.22], gale: ["#9fb0b8", 0.10] };
+  function stageOf(id) {
+    for (const key of Object.keys(STAGES)) if (id && String(id).includes(key)) return [key, STAGES[key]];
+    return ["plain", STAGES.plain];
+  }
+  const rgb = (c, k = 1, add = 0) => `rgb(${c.map((v) => Math.max(0, Math.min(255, Math.round(v * k + add)))).join(",")})`;
+
+  const _noise = new Map();
+  /** Tileable grayscale value noise (4 octaves), used as an overlay texture. */
+  function noiseCanvas(seed, size = 128, base = 4) {
+    const key = seed + ":" + size + ":" + base;
+    if (_noise.has(key)) return _noise.get(key);
+    const c = makeCanvas(size, size), g = c.getContext("2d");
+    const img = g.createImageData ? g.createImageData(size, size) : null;
+    if (!img || !img.data) { _noise.set(key, c); return c; }   // headless stub canvas: no texture
+    const d = img.data;
+    const lattice = (o, x, y, f) => rand(seed, o, ((x % f) + f) % f, ((y % f) + f) % f);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let v = 0, amp = 0.55, total = 0;
+      for (let o = 0; o < 4; o++) {
+        const f = base << o, fx = x / size * f, fy = y / size * f, ix = Math.floor(fx), iy = Math.floor(fy);
+        const tx = smooth(fx - ix), ty = smooth(fy - iy);
+        const a = lattice(o, ix, iy, f), b = lattice(o, ix + 1, iy, f), cc = lattice(o, ix, iy + 1, f), dd = lattice(o, ix + 1, iy + 1, f);
+        v += amp * lerp(lerp(a, b, tx), lerp(cc, dd, tx), ty); total += amp; amp *= 0.5;
+      }
+      const n = Math.round(v / total * 255), i = (y * size + x) * 4;
+      d[i] = d[i + 1] = d[i + 2] = n; d[i + 3] = 255;
     }
-    // light shafts
-    for (let i = 0; i < 4; i++) {
-      const x = 160 + i * 220 + rand("shaft", i) * 60;
-      const grad = g.createLinearGradient(x, 0, x + 80, H * 0.7);
-      grad.addColorStop(0, "rgba(255,248,210,0.07)"); grad.addColorStop(1, "rgba(255,248,210,0)");
-      g.fillStyle = grad; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 50, 0); g.lineTo(x + 170, H * 0.75); g.lineTo(x + 70, H * 0.75); g.fill();
-    }
-    const rows = plan.rows, cols = plan.cols;
-    // rim
-    const corners = [cellCorner(0, 0, rows, cols), cellCorner(cols, 0, rows, cols), cellCorner(cols, rows, rows, cols), cellCorner(0, rows, rows, cols)];
-    g.fillStyle = "#0d1a19"; g.beginPath(); corners.forEach(([x, y], i) => (i ? g.lineTo(x, y + 14) : g.moveTo(x, y + 14))); g.closePath(); g.fill();
-    g.lineJoin = "round";
-    g.strokeStyle = "#8a9a70"; g.lineWidth = 9; g.beginPath(); corners.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
-    g.strokeStyle = "#4e6850"; g.lineWidth = 5; g.stroke();
-    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-      const a = cellCorner(q, r, rows, cols), b = cellCorner(q + 1, r, rows, cols), cc = cellCorner(q + 1, r + 1, rows, cols), d = cellCorner(q, r + 1, rows, cols);
-      let base = (q + r) % 2 ? [74, 87, 72] : [80, 93, 76];
-      if (r < rows / 2) base = base.map((v, i) => v + [10, 2, 0][i]); else base = base.map((v, i) => v + [0, 4, 8][i]);
-      if (weather === "rain") base = [base[0] - 10, base[1] - 3, base[2] + 8];
-      else if (weather === "sand") base = [base[0] + 22, base[1] + 8, base[2] - 6];
-      else if (weather === "hail" || weather === "snow") base = [base[0] + 34, base[1] + 40, base[2] + 46];
-      else if (weather === "storm") base = [base[0] - 18, base[1] - 12, base[2] - 2];
-      else if (weather === "fog") base = [base[0] + 12, base[1] + 12, base[2] + 12];
-      else if (weather === "aurora") base = [base[0] - 8, base[1] - 4, base[2] + 14];
-      else if (weather === "sun") base = [base[0] + 14, base[1] + 10, base[2] - 2];
-      const depth = 0.86 + 0.14 * (r / rows);
-      g.fillStyle = `rgb(${base.map((v) => Math.round(v * depth)).join(",")})`;
-      g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...cc); g.lineTo(...d); g.closePath(); g.fill();
-      g.strokeStyle = "rgba(150,165,125,0.28)"; g.lineWidth = 1; g.stroke();
-      // grass tufts and pebbles (seeded)
-      const center = project(q, r, rows, cols);
-      for (let i = 0; i < 9; i++) {
-        const x = center.x + (rand("tuft", q, r, i) - 0.5) * 80 * center.scale, y = center.y - 20 * center.scale + (rand("tufy", q, r, i) - 0.5) * 34 * center.scale;
-        g.fillStyle = `rgba(${base[0] + 18},${base[1] + 20},${base[2] + 10},0.5)`;
-        g.fillRect(Math.round(x), Math.round(y), 2, 2);
+    g.putImageData(img, 0, 0);
+    _noise.set(key, c);
+    return c;
+  }
+  function quadPath(g, pts) { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); }
+  /** Overlay the noise texture inside the current clip (scale ~ perspective). */
+  function grain(g, seed, alpha, scale = 1, mode = "overlay", base = 4) {
+    const pattern = g.createPattern ? g.createPattern(noiseCanvas(seed, 128, base), "repeat") : null;
+    if (!pattern) return;
+    if (pattern && pattern.setTransform && typeof DOMMatrix === "function") pattern.setTransform(new DOMMatrix().scale(scale));
+    g.save(); g.globalCompositeOperation = mode; g.globalAlpha = alpha; g.fillStyle = pattern; g.fillRect(0, 0, W, H); g.restore();
+  }
+  function cellQuad(q, r, rows, cols) {
+    return [cellCorner(q, r, rows, cols), cellCorner(q + 1, r, rows, cols), cellCorner(q + 1, r + 1, rows, cols), cellCorner(q, r + 1, rows, cols)];
+  }
+  function boardEdgeX(y, side, rows, cols) {
+    // x of the board's left (side=-1) / right (side=1) edge at screen height y
+    const [x0, y0] = cellCorner(side < 0 ? 0 : cols, 0, rows, cols), [x1, y1] = cellCorner(side < 0 ? 0 : cols, rows, rows, cols);
+    return lerp(x0, x1, clamp01((y - y0) / (y1 - y0)));
+  }
+
+  function paintSky(g, st, key) {
+    const horizon = 168;
+    const sky = g.createLinearGradient(0, 0, 0, horizon);
+    sky.addColorStop(0, st.sky[0]); sky.addColorStop(1, st.sky[1]);
+    g.fillStyle = sky; g.fillRect(0, 0, W, horizon + 10);
+    if (st.volcano) {
+      // distant volcano with a glowing crater and an ash plume
+      g.fillStyle = "#170c0a"; quadPath(g, [[300, horizon], [430, 62], [500, 58], [640, horizon]]); g.fill();
+      const glow = g.createRadialGradient(466, 60, 2, 466, 60, 90);
+      glow.addColorStop(0, "rgba(255,140,60,0.75)"); glow.addColorStop(1, "rgba(255,90,30,0)");
+      g.fillStyle = glow; g.fillRect(360, 0, 220, 160);
+      for (let i = 0; i < 14; i++) {
+        g.fillStyle = `rgba(40,26,24,${0.18 + rand("ash", i) * 0.2})`;
+        g.beginPath(); g.ellipse(470 + (rand("ax", i) - 0.3) * 160 * (i / 14), 40 - i * 3, 30 + i * 6, 14 + i * 2, 0, 0, Math.PI * 2); g.fill();
       }
     }
-    // midline
-    const m0 = cellCorner(0, rows / 2, rows, cols), m1 = cellCorner(cols, rows / 2, rows, cols);
-    g.strokeStyle = "rgba(220,226,180,0.55)"; g.lineWidth = 2; g.setLineDash([10, 8]); g.beginPath(); g.moveTo(...m0); g.lineTo(...m1); g.stroke(); g.setLineDash([]);
-    // side tints
-    for (const [r0, r1, color] of [[0, rows / 2, "rgba(249,111,111,0.06)"], [rows / 2, rows, "rgba(87,193,247,0.06)"]]) {
-      const p0 = cellCorner(0, r0, rows, cols), p1 = cellCorner(cols, r0, rows, cols), p2 = cellCorner(cols, r1, rows, cols), p3 = cellCorner(0, r1, rows, cols);
-      g.fillStyle = color; g.beginPath(); g.moveTo(...p0); g.lineTo(...p1); g.lineTo(...p2); g.lineTo(...p3); g.closePath(); g.fill();
+    // two ridge lines with atmospheric haze
+    st.ridge.forEach((color, layer) => {
+      const base = horizon - 34 + layer * 18, amp = 26 - layer * 8;
+      g.fillStyle = color; g.beginPath(); g.moveTo(0, horizon + 10);
+      for (let x = 0; x <= W; x += 12) {
+        const y = base - amp * (0.5 + 0.5 * Math.sin(x / (90 + layer * 40) + layer * 2 + rand("rg", key, layer) * 6))
+          - amp * 0.6 * rand("rj", key, layer, Math.floor(x / 36));
+        g.lineTo(x, y);
+      }
+      g.lineTo(W, horizon + 10); g.closePath(); g.fill();
+      g.fillStyle = hexA(st.haze, 0.35 - layer * 0.12); g.fillRect(0, base - amp * 2, W, amp * 2 + 30);
+    });
+    if (st.columns) {
+      // a ruined colonnade on the horizon
+      for (let i = 0; i < 9; i++) {
+        const x = 70 + i * 104 + rand("col", i) * 20, h = 70 + rand("ch", i) * 30, w = 16;
+        const grad = g.createLinearGradient(x, 0, x + w, 0);
+        grad.addColorStop(0, "#efe9dc"); grad.addColorStop(0.6, "#c9c2b2"); grad.addColorStop(1, "#9c9586");
+        g.fillStyle = grad; g.fillRect(x, horizon - h, w, h);
+        g.fillStyle = "#ddd5c4"; g.fillRect(x - 4, horizon - h - 6, w + 8, 7);
+      }
     }
-    // vignette
-    const vg = g.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, H * 0.95);
-    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.45)");
+    if (st.trees) {
+      // treeline: layered conifers, darker toward the viewer
+      for (let layer = 0; layer < 2; layer++) {
+        for (let i = 0; i < 34; i++) {
+          const x = rand("tx", key, layer, i) * (W + 60) - 30, h = 34 + rand("th", key, layer, i) * 46 + layer * 12;
+          const y = horizon + 6 + layer * 6, w = h * 0.42;
+          const grad = g.createLinearGradient(x - w, 0, x + w, 0);
+          grad.addColorStop(0, rgb(hexRgb(st.trees), 0.8 + layer * 0.1, 8)); grad.addColorStop(1, rgb(hexRgb(st.trees), 0.55));
+          g.fillStyle = grad;
+          g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + w, y); g.lineTo(x - w, y); g.closePath(); g.fill();
+        }
+        g.fillStyle = hexA(st.haze, 0.18 - layer * 0.1); g.fillRect(0, horizon - 60, W, 80);
+      }
+    }
+    if (st.crystals) {
+      for (let i = 0; i < 7; i++) {
+        const x = 60 + rand("cx", i) * 840, h = 30 + rand("chh", i) * 40, y = horizon + 8;
+        const grad = g.createLinearGradient(x, y - h, x, y);
+        grad.addColorStop(0, "rgba(170,255,240,0.9)"); grad.addColorStop(1, "rgba(60,150,150,0.6)");
+        g.fillStyle = grad; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + 9, y); g.lineTo(x - 9, y); g.closePath(); g.fill();
+      }
+    }
+  }
+  function hexRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  function paintApron(g, st, key, rows, cols) {
+    // ground beyond the board, slightly out of focus, receding into haze
+    const top = 150;
+    const grad = g.createLinearGradient(0, 158, 0, H);
+    grad.addColorStop(0, rgb(st.apron, 0.78, 10)); grad.addColorStop(1, rgb(st.apron, 1.05));
+    g.fillStyle = grad; g.fillRect(0, 158, W, H - 158);
+    g.save(); g.beginPath(); g.rect(0, 158, W, H); g.clip();
+    grain(g, "apron" + key, 0.45, 1.6, "overlay", 3);
+    g.restore();
+    g.fillStyle = hexA(st.haze, 0.22); g.fillRect(0, 158, W, 30);
+    // props in the side wedges: rocks and shrubs
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 ? 1 : -1, y = top + 40 + rand("py", key, i) * (H - top - 60);
+      const edge = boardEdgeX(y, side, rows, cols);
+      const room = side < 0 ? edge - 24 : W - edge - 24;
+      if (room < 24) continue;
+      const x = side < 0 ? 12 + rand("px", key, i) * room : edge + 24 + rand("px", key, i) * room;
+      const s = (0.55 + 0.45 * (y - top) / (H - top)) * (14 + rand("ps", key, i) * 16);
+      if (st.special === "lava" || st.special === "holy" || rand("pk", key, i) < 0.45) paintRock(g, x, y, s, st);
+      else paintShrub(g, x, y, s, st);
+    }
+  }
+  function paintRock(g, x, y, s, st) {
+    g.fillStyle = "rgba(0,0,0,0.28)"; g.beginPath(); g.ellipse(x + s * 0.2, y + s * 0.15, s * 1.1, s * 0.35, 0, 0, Math.PI * 2); g.fill();
+    const base = st.special === "holy" ? [200, 194, 180] : st.special === "lava" ? [52, 44, 42] : [118, 112, 102];
+    const grad = g.createLinearGradient(x - s, y - s, x + s, y + s * 0.3);
+    grad.addColorStop(0, rgb(base, 1.25)); grad.addColorStop(1, rgb(base, 0.6));
+    g.fillStyle = grad; g.beginPath();
+    g.moveTo(x - s, y); g.quadraticCurveTo(x - s * 0.9, y - s * 0.8, x - s * 0.1, y - s * 0.9);
+    g.quadraticCurveTo(x + s * 0.8, y - s * 0.7, x + s, y); g.closePath(); g.fill();
+  }
+  function paintShrub(g, x, y, s, st) {
+    g.fillStyle = "rgba(0,0,0,0.25)"; g.beginPath(); g.ellipse(x, y + s * 0.1, s * 1.1, s * 0.32, 0, 0, Math.PI * 2); g.fill();
+    const base = hexRgb(st.trees || "#2f4a2c");
+    for (let i = 0; i < 6; i++) {
+      const ox = (rand("sh", x, i) - 0.5) * s * 1.4, oy = -rand("shy", x, i) * s * 0.8, r = s * (0.45 + rand("shr", x, i) * 0.3);
+      const grad = g.createRadialGradient(x + ox - r * 0.3, y + oy - r * 0.4, 1, x + ox, y + oy, r);
+      grad.addColorStop(0, rgb(base, 1.9, 10)); grad.addColorStop(1, rgb(base, 0.9));
+      g.fillStyle = grad; g.beginPath(); g.arc(x + ox, y + oy, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  function paintCurb(g, st, rows, cols) {
+    // a stone curb around the board: top band plus the front face under the near edge
+    const c = [cellCorner(0, 0, rows, cols), cellCorner(cols, 0, rows, cols), cellCorner(cols, rows, rows, cols), cellCorner(0, rows, rows, cols)];
+    const m = (p, k, dx, dy) => [p[0] + dx * k, p[1] + dy * k];
+    const outer = [m(c[0], 9, -1, -0.8), m(c[1], 9, 1, -0.8), m(c[2], 14, 1, 0.5), m(c[3], 14, -1, 0.5)];
+    g.save();
+    g.beginPath(); outer.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+    c.slice().reverse().forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+    const grad = g.createLinearGradient(0, 140, 0, H);
+    grad.addColorStop(0, rgb(st.curb, 0.82)); grad.addColorStop(1, rgb(st.curb, 1.08));
+    g.fillStyle = grad; g.fill("evenodd");
+    g.clip("evenodd"); grain(g, "curb", 0.5, 0.8, "overlay", 6);
+    // block joints along the curb
+    g.strokeStyle = "rgba(30,26,22,0.35)"; g.lineWidth = 1;
+    for (let i = 1; i < 12; i++) {
+      for (const [a, b, oa, ob] of [[c[0], c[1], outer[0], outer[1]], [c[3], c[2], outer[3], outer[2]]]) {
+        const k = i / 12; g.beginPath(); g.moveTo(lerp(a[0], b[0], k), lerp(a[1], b[1], k)); g.lineTo(lerp(oa[0], ob[0], k), lerp(oa[1], ob[1], k)); g.stroke();
+      }
+    }
+    g.restore();
+    // inner shadow cast by the curb onto the board
+    g.save(); quadPath(g, c); g.clip();
+    g.strokeStyle = "rgba(0,0,0,0.35)"; g.lineWidth = 10; g.filter = "blur(4px)"; quadPath(g, c); g.stroke(); g.filter = "none";
+    g.restore();
+    // team colour strips on the far (enemy) and near (ally) curb
+    g.lineWidth = 3;
+    g.strokeStyle = "rgba(226,92,86,0.85)"; g.beginPath(); g.moveTo(...m(c[0], 5, -1, -0.8)); g.lineTo(...m(c[1], 5, 1, -0.8)); g.stroke();
+    g.strokeStyle = "rgba(80,170,236,0.9)"; g.beginPath(); g.moveTo(...m(c[3], 8, -1, 0.5)); g.lineTo(...m(c[2], 8, 1, 0.5)); g.stroke();
+  }
+
+  function paintTile(g, st, key, q, r, rows, cols) {
+    const quad = cellQuad(q, r, rows, cols), center = project(q, r, rows, cols), sc = center.scale;
+    const vary = 0.92 + 0.16 * rand("tv", key, q, r);
+    const depth = 0.84 + 0.2 * (r / rows);
+    g.save(); quadPath(g, quad); g.clip();
+    g.fillStyle = rgb(st.ground, vary * depth * st.light); g.fillRect(0, 0, W, H);
+    grain(g, "tile" + key + st.tile, st.tile === "marble" ? 0.28 : 0.55, 0.55 + 0.5 * sc, "overlay", st.tile === "basalt" ? 8 : 5);
+    const cx = center.x, cy = center.y - 18 * sc, spanX = 80 * sc, spanY = 34 * sc;
+    if (st.tile === "grass" || st.tile === "drygrass" || st.tile === "moss") {
+      const n = st.tile === "moss" ? 30 : 70;
+      for (let i = 0; i < n; i++) {
+        const x = cx + (rand("gb", key, q, r, i) - 0.5) * spanX * 1.3, y = cy + (rand("gy", key, q, r, i) - 0.5) * spanY * 1.5;
+        const h = (2.5 + rand("gh", q, r, i) * 4) * sc, lean = (rand("gl", q, r, i) - 0.5) * 3 * sc;
+        const light = rand("gc", q, r, i) < 0.5;
+        g.strokeStyle = light ? rgb(st.ground, 1.35 * depth, 8) : rgb(st.ground, 0.62 * depth);
+        g.lineWidth = Math.max(0.8, sc); g.beginPath(); g.moveTo(x, y); g.lineTo(x + lean, y - h); g.stroke();
+      }
+    } else if (st.tile === "marble") {
+      g.strokeStyle = "rgba(120,110,95,0.18)"; g.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        g.beginPath(); let x = cx - spanX * 0.6, y = cy + (rand("mv", q, r, i) - 0.5) * spanY;
+        g.moveTo(x, y); for (let j = 0; j < 5; j++) { x += spanX * 0.25; y += (rand("mj", q, r, i, j) - 0.5) * 10 * sc; g.lineTo(x, y); } g.stroke();
+      }
+    } else if (st.tile === "basalt") {
+      g.strokeStyle = "rgba(10,8,8,0.45)"; g.lineWidth = Math.max(1, sc);
+      for (let i = 0; i < 2; i++) {
+        g.beginPath(); let x = cx + (rand("bx", q, r, i) - 0.5) * spanX, y = cy - spanY * 0.6;
+        g.moveTo(x, y); for (let j = 0; j < 4; j++) { x += (rand("bj", q, r, i, j) - 0.5) * 18 * sc; y += spanY * 0.35; g.lineTo(x, y); } g.stroke();
+      }
+    }
+    // bevel: light catches the far edge, the near edge falls into shade
+    const lg = g.createLinearGradient(0, quad[0][1], 0, quad[2][1]);
+    lg.addColorStop(0, "rgba(255,255,240,0.10)"); lg.addColorStop(0.5, "rgba(0,0,0,0)"); lg.addColorStop(1, "rgba(0,0,0,0.16)");
+    g.fillStyle = lg; g.fillRect(0, 0, W, H);
+    g.restore();
+    g.strokeStyle = "rgba(20,24,16,0.30)"; g.lineWidth = 1; quadPath(g, quad); g.stroke();
+  }
+
+  function paintSpecial(g, st, cells, rows, cols) {
+    for (const cell of cells) {
+      const [q, r] = cell, quad = cellQuad(q, r, rows, cols), center = project(q, r, rows, cols), sc = center.scale;
+      const cx = center.x, cy = center.y - 18 * sc;
+      if (st.special === "dais") {
+        // raised stone dais: lifted top face and a shaded front face
+        const lift = 9 * sc, top = quad.map(([x, y]) => [x, y - lift]);
+        g.fillStyle = "rgba(40,36,30,0.9)"; quadPath(g, [top[3], top[2], quad[2], quad[3]]); g.fill();
+        g.save(); quadPath(g, top); g.clip();
+        const grad = g.createLinearGradient(0, top[0][1], 0, top[2][1]);
+        grad.addColorStop(0, "#a49c8a"); grad.addColorStop(1, "#7e7666");
+        g.fillStyle = grad; g.fillRect(0, 0, W, H); grain(g, "dais", 0.6, 0.7, "overlay", 7);
+        g.strokeStyle = "rgba(40,34,28,0.35)"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(lerp(top[0][0], top[1][0], 0.5), lerp(top[0][1], top[1][1], 0.5)); g.lineTo(lerp(top[3][0], top[2][0], 0.5), lerp(top[3][1], top[2][1], 0.5)); g.stroke();
+        g.restore();
+        g.strokeStyle = "rgba(230,224,206,0.5)"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(...top[0]); g.lineTo(...top[1]); g.stroke();
+      } else if (st.special === "lava") {
+        // cooled crust with a branching network of glowing fissures
+        g.save(); quadPath(g, quad); g.clip();
+        g.fillStyle = "rgba(24,12,10,0.5)"; g.fillRect(0, 0, W, H);
+        const heat = g.createRadialGradient(cx, cy, 2, cx, cy, 52 * sc);
+        heat.addColorStop(0, "rgba(255,96,30,0.22)"); heat.addColorStop(1, "rgba(255,60,20,0)");
+        g.fillStyle = heat; g.fillRect(0, 0, W, H);
+        g.lineCap = "round"; g.lineJoin = "round";
+        const crack = (x, y, ang, len, depth, id) => {
+          const pts = [[x, y]];
+          for (let j = 0; j < 4; j++) {
+            ang += (rand("la", q, r, id, j) - 0.5) * 1.1;
+            x += Math.cos(ang) * len * sc / 4; y += Math.sin(ang) * len * sc * 0.42 / 4; pts.push([x, y]);
+          }
+          for (const [w, color] of [[5 * sc, "rgba(255,80,20,0.22)"], [1.8 * sc, "rgba(255,140,50,0.85)"], [0.7 * sc, "rgba(255,226,150,0.9)"]]) {
+            g.strokeStyle = color; g.lineWidth = Math.max(0.6, w * (depth ? 0.6 : 1));
+            g.beginPath(); pts.forEach(([px, py], k) => (k ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke();
+          }
+          if (!depth) { const mid = pts[2]; crack(mid[0], mid[1], ang + (rand("lb", q, r, id) < 0.5 ? 1.2 : -1.2), len * 0.5, 1, id + 7); }
+        };
+        crack(cx - 36 * sc, cy + (rand("ly", q, r) - 0.5) * 18 * sc, (rand("lt", q, r) - 0.5) * 0.8, 78, 0, 1);
+        if (rand("l2", q, r) < 0.6) crack(cx + (rand("lx", q, r) - 0.5) * 30 * sc, cy - 16 * sc, 1.2 + (rand("lu", q, r) - 0.5), 40, 0, 2);
+        g.restore();
+      } else if (st.special === "water") {
+        g.save(); quadPath(g, quad); g.clip();
+        const grad = g.createLinearGradient(0, quad[0][1], 0, quad[2][1]);
+        grad.addColorStop(0, "rgba(96,118,112,0.95)"); grad.addColorStop(0.35, "rgba(44,62,58,0.95)"); grad.addColorStop(1, "rgba(26,38,34,0.96)");
+        g.fillStyle = grad; g.fillRect(0, 0, W, H);
+        g.strokeStyle = "rgba(200,220,210,0.20)"; g.lineWidth = 1.2;
+        for (let i = 0; i < 5; i++) { const y = cy + (rand("wv", q, r, i) - 0.5) * 30 * sc; g.beginPath(); g.moveTo(cx - 34 * sc, y); g.lineTo(cx + 34 * sc, y + 2 * sc); g.stroke(); }
+        g.fillStyle = "rgba(90,110,60,0.8)";
+        for (let i = 0; i < 5; i++) { g.beginPath(); g.ellipse(cx + (rand("lp", q, r, i) - 0.5) * 70 * sc, cy + (rand("lq", q, r, i) - 0.5) * 30 * sc, 5 * sc, 2.2 * sc, 0, 0, Math.PI * 2); g.fill(); }
+        g.restore();
+      } else if (st.special === "thorns") {
+        g.strokeStyle = "rgba(70,46,30,0.95)"; g.lineWidth = Math.max(1, 1.4 * sc);
+        for (let i = 0; i < 5; i++) {
+          const x = cx + (rand("tb", q, r, i) - 0.5) * 70 * sc, y = cy + (rand("tc", q, r, i) - 0.3) * 26 * sc;
+          paintShrub(g, x, y + 4 * sc, 7 * sc, { trees: "#25391f" });
+          g.beginPath(); g.moveTo(x - 9 * sc, y); g.quadraticCurveTo(x, y - 12 * sc, x + 10 * sc, y - 2 * sc); g.stroke();
+        }
+      } else if (st.special === "holy") {
+        g.save(); quadPath(g, quad); g.clip();
+        g.fillStyle = "rgba(248,244,230,0.55)"; g.fillRect(0, 0, W, H);
+        g.restore();
+        g.strokeStyle = "rgba(214,176,92,0.85)"; g.lineWidth = 1.4;
+        const inset = quad.map(([x, y]) => [lerp(x, cx, 0.18), lerp(y, cy + 10 * sc, 0.18)]);
+        quadPath(g, inset); g.stroke();
+      } else if (st.special === "spring") {
+        g.save(); quadPath(g, quad); g.clip();
+        const grad = g.createRadialGradient(cx, cy, 2, cx, cy, 60 * sc);
+        grad.addColorStop(0, "rgba(170,255,245,0.95)"); grad.addColorStop(0.5, "rgba(60,180,190,0.85)"); grad.addColorStop(1, "rgba(30,90,100,0.9)");
+        g.fillStyle = grad; g.fillRect(0, 0, W, H);
+        g.restore();
+        g.strokeStyle = "rgba(120,110,90,0.8)"; g.lineWidth = 2; quadPath(g, quad); g.stroke();
+      }
+    }
+  }
+
+  const _bgCache = new Map();
+  function background(plan, weather) {
+    const [key, st] = stageOf(plan.terrainId);
+    const cacheKey = key + ":" + (weather || "clear") + ":" + plan.rows + ":" + plan.terrainCells.length;
+    if (_bgCache.has(cacheKey)) return _bgCache.get(cacheKey);
+    const c = makeCanvas(W, H), g = c.getContext("2d");
+    const rows = plan.rows, cols = plan.cols;
+    paintSky(g, st, key);
+    paintApron(g, st, key, rows, cols);
+    for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) paintTile(g, st, key, q, r, rows, cols);
+    if (st.special) paintSpecial(g, st, plan.terrainCells, rows, cols);
+    paintCurb(g, st, rows, cols);
+    // midline: a faint chalk line between the halves
+    const m0 = cellCorner(0, rows / 2, rows, cols), m1 = cellCorner(cols, rows / 2, rows, cols);
+    g.strokeStyle = "rgba(236,232,206,0.38)"; g.lineWidth = 2; g.setLineDash([12, 9]); g.beginPath(); g.moveTo(...m0); g.lineTo(...m1); g.stroke(); g.setLineDash([]);
+    if (st.mist) { const mg = g.createLinearGradient(0, 140, 0, 330); mg.addColorStop(0, "rgba(200,212,204,0.30)"); mg.addColorStop(1, "rgba(200,212,204,0)"); g.fillStyle = mg; g.fillRect(0, 140, W, 190); }
+    const tint = WEATHER_TINT[weather];
+    if (tint) { g.fillStyle = hexA(tint[0], tint[1]); g.globalCompositeOperation = weather === "sun" ? "soft-light" : "source-over"; g.fillRect(0, 0, W, H); g.globalCompositeOperation = "source-over"; }
+    if (weather === "snow" || weather === "hail") { g.fillStyle = "rgba(240,246,252,0.22)"; g.fillRect(0, 150, W, H - 150); }
+    // key light from the upper left and a soft vignette
+    const kl = g.createLinearGradient(0, 0, W, H);
+    kl.addColorStop(0, "rgba(255,248,226,0.10)"); kl.addColorStop(1, "rgba(0,0,0,0.12)");
+    g.fillStyle = kl; g.fillRect(0, 0, W, H);
+    const vg = g.createRadialGradient(W / 2, H * 0.58, H * 0.4, W / 2, H * 0.58, H * 0.98);
+    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.42)");
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
-    g.fillStyle = "rgba(243,244,218,0.85)"; g.font = "600 15px 'PingFang SC', system-ui, sans-serif"; g.textAlign = "center";
-    g.fillText("森林竞技场", W / 2, 24);
-    g.fillStyle = "rgba(249,111,111,0.75)"; g.font = "600 12px 'PingFang SC', system-ui, sans-serif"; g.fillText("敌方", 40, 182);
-    g.fillStyle = "rgba(87,193,247,0.8)"; g.fillText("我方", W - 40, H - 40);
-    _bgCache.set(key, c);
+    g.font = "600 15px 'PingFang SC', system-ui, sans-serif"; g.textAlign = "center";
+    g.lineWidth = 3; g.strokeStyle = "rgba(10,14,12,0.55)"; g.strokeText(st.title, W / 2, 24);
+    g.fillStyle = "rgba(246,244,226,0.92)"; g.fillText(st.title, W / 2, 24);
+    g.font = "600 12px 'PingFang SC', system-ui, sans-serif";
+    g.strokeText("敌方", 40, 182); g.fillStyle = "rgba(255,130,124,0.92)"; g.fillText("敌方", 40, 182);
+    g.strokeText("我方", W - 40, H - 40); g.fillStyle = "rgba(120,196,250,0.95)"; g.fillText("我方", W - 40, H - 40);
+    _bgCache.set(cacheKey, c);
     return c;
   }
 
@@ -1746,8 +2065,14 @@
           const a = cellCorner(it.col, it.row, it.rows, it.cols), b = cellCorner(it.col + 1, it.row, it.rows, it.cols);
           const c = cellCorner(it.col + 1, it.row + 1, it.rows, it.cols), d = cellCorner(it.col, it.row + 1, it.rows, it.cols);
           ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c); ctx.lineTo(...d); ctx.closePath();
-          ctx.fillStyle = hexA(it.color, 0.16 + 0.06 * it.pulse); ctx.fill();
-          ctx.strokeStyle = hexA(it.color, 0.55); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+          // The material is painted into the stage; here only a light animated touch keeps the area legible.
+          const live = it.terrain && /embers|mana_spring|sanctum/.test(it.terrain);
+          if (live) {
+            ctx.globalCompositeOperation = "lighter";
+            ctx.fillStyle = hexA(it.color, 0.05 + 0.08 * it.pulse); ctx.fill();
+            ctx.globalCompositeOperation = "source-over";
+          }
+          ctx.strokeStyle = hexA(it.color, 0.22 + 0.12 * it.pulse); ctx.lineWidth = 1.2; ctx.stroke();
           break;
         }
         case "fx": drawFx(ctx, it); break;
@@ -2369,6 +2694,26 @@
     if (a <= 0.01) return;
     ctx.save(); ctx.globalAlpha = clamp01(a);
     switch (it.shape) {
+      case "pillar": {
+        // a standing rock wall: shaded front face, lit top, cracks (docs/84)
+        const w = it.size * 0.95, h = S * 1.25, x0 = it.x - w / 2, y0 = it.y + it.size * 0.12, top = it.size * 0.26;
+        ctx.fillStyle = "rgba(10,8,6,0.4)"; ctx.beginPath(); ctx.ellipse(it.x, y0 + 2, w * 0.68, it.size * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+        const fg = ctx.createLinearGradient(x0, 0, x0 + w, 0);
+        fg.addColorStop(0, "#8d8272"); fg.addColorStop(0.45, "#6f6556"); fg.addColorStop(1, "#4a4238");
+        ctx.fillStyle = fg; ctx.beginPath();
+        ctx.moveTo(x0, y0); ctx.lineTo(x0 + w * 0.04, y0 - h); ctx.lineTo(x0 + w * 0.96, y0 - h); ctx.lineTo(x0 + w, y0); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#b4a892"; ctx.beginPath();
+        ctx.moveTo(x0 + w * 0.04, y0 - h); ctx.lineTo(x0 + w * 0.18, y0 - h - top); ctx.lineTo(x0 + w * 0.82, y0 - h - top); ctx.lineTo(x0 + w * 0.96, y0 - h); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(30,24,18,0.55)"; ctx.lineWidth = 1.2;
+        for (let i = 0; i < 3; i++) {
+          let cx = x0 + w * (0.2 + 0.3 * i + 0.1 * rand(it.seed, i)), cy = y0 - h * (0.15 + 0.5 * rand(it.seed, i, 1));
+          ctx.beginPath(); ctx.moveTo(cx, cy);
+          for (let j = 0; j < 3; j++) { cx += (rand(it.seed, i, j, 2) - 0.5) * w * 0.25; cy -= h * 0.14; ctx.lineTo(cx, cy); }
+          ctx.stroke();
+        }
+        ctx.strokeStyle = "rgba(220,210,190,0.35)"; ctx.beginPath(); ctx.moveTo(x0 + w * 0.05, y0 - h); ctx.lineTo(x0 + w * 0.95, y0 - h); ctx.stroke();
+        break;
+      }
       case "spikes": {
         const n = it.count || 6;
         ctx.fillStyle = "rgba(20,16,10,0.35)"; ctx.beginPath(); ctx.ellipse(it.x, it.y, it.size * 0.9, it.size * 0.3, 0, 0, Math.PI * 2); ctx.fill();
@@ -2760,6 +3105,8 @@
       this.script = script;
       this.pack = pack ? (pack.clips ? pack : mergePacks(pack)) : (this.pack || mergePacks(null));
       this.plan = compile(script, this.pack, { style: this.style, pmd: this.pmd });
+      // Paint every stage variant this battle will show up front, so a weather change never stalls a frame.
+      for (const [, w] of this.plan.weather) background(this.plan, w);
       this.plan.boxes = this.boxes ||= {};
       this.ready = this._loadImages();
     }

@@ -2417,7 +2417,7 @@
     ctx.textAlign = "center";
     ctx.fillStyle = "#d9e5ce";
     ctx.font = "600 26px sans-serif";
-    ctx.fillText(playback.n ? "森林竞技场" : "本轮战果已保存", canvas.width / 2, canvas.height / 2 - 12);
+    ctx.fillText(playback.n ? "竞技场" : "本轮战果已保存", canvas.width / 2, canvas.height / 2 - 12);
     ctx.fillStyle = "#82978f";
     ctx.font = "15px sans-serif";
     ctx.fillText(playback.n ? "伙伴们即将登场" : "下一轮，继续冒险", canvas.width / 2, canvas.height / 2 + 23);
