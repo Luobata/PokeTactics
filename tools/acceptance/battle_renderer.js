@@ -1358,6 +1358,8 @@
     }
     // weather overlay
     if (weather.name) items.push({ op: "weather", name: weather.name, p, since: weather.since, s, layer: 8 });
+    if (weather.name) items.push({ op: "weatherGround", name: weather.name, p, since: weather.since, s, rows: plan.rows, cols: plan.cols, layer: 1 });
+    items.push({ op: "ambient", terrain: plan.terrainId, weather: weather.name, cells: plan.terrainCells, rows: plan.rows, cols: plan.cols, p, s, layer: 7 });
     // HUD: bars (screen-registered but following the bodies)
     for (const body of bodies) {
       const { unit, b } = body;
@@ -2117,6 +2119,8 @@
           break;
         }
         case "weather": drawWeather(ctx, it); break;
+        case "weatherGround": drawWeatherGround(ctx, it); break;
+        case "ambient": drawAmbient(ctx, it); break;
         case "flash": ctx.fillStyle = hexA(it.color, it.alpha); ctx.fillRect(0, 0, W, H); break;
         case "bolt": drawBolt(ctx, it); break;
         case "bar": drawBar(ctx, cam, it); break;
@@ -2806,53 +2810,223 @@
     glowDot(ctx, it.bx, it.by, it.width * 2.5, pal[1], 0.8 * it.alpha);
   }
 
+  // ------------------------------------------------------------------ weather on the ground + ambient life (docs/86 §6)
+  /** World-space weather on the board: rain ripples, settling snow, hail bounces, a heat glow in sun. */
+  let _softDot = null;
+  function softDot() {
+    if (_softDot) return _softDot;
+    const c = makeCanvas(32, 32), g = c.getContext("2d");
+    if (g.createRadialGradient) {
+      const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+    }
+    return (_softDot = c);
+  }
+  function drawWeatherGround(ctx, it) {
+    const t = it.p, rows = it.rows, cols = it.cols, fade = clamp01((it.s - it.since) / 0.8);
+    if (fade <= 0) return;
+    const quad = [cellCorner(0, 0, rows, cols), cellCorner(cols, 0, rows, cols), cellCorner(cols, rows, rows, cols), cellCorner(0, rows, rows, cols)];
+    ctx.save(); ctx.globalAlpha = fade;
+    if (it.name === "rain" || it.name === "storm") {
+      // a wet sheen and ripples popping on random cells
+      ctx.save(); quadPath(ctx, quad); ctx.clip();
+      const sheen = ctx.createLinearGradient(0, quad[0][1], 0, quad[2][1]);
+      sheen.addColorStop(0, "rgba(170,196,220,0.14)"); sheen.addColorStop(1, "rgba(60,80,100,0.10)");
+      ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H); ctx.restore();
+      ctx.lineWidth = 1;
+      const n = it.name === "storm" ? 34 : 22;
+      for (let i = 0; i < n; i++) {
+        const period = 0.7 + rand("rp", i) * 0.5, k = ((t + rand("ro", i) * period) % period) / period;
+        const slot = Math.floor((t + rand("ro", i) * period) / period);
+        const pt = project(rand("rc", i, slot) * cols - 0.5, rand("rr", i, slot) * rows - 0.5, rows, cols);
+        ctx.strokeStyle = `rgba(210,228,240,${0.5 * (1 - k)})`;
+        ctx.beginPath(); ctx.ellipse(pt.x, pt.y - 4, (2 + 11 * k) * pt.scale, (1 + 3.6 * k) * pt.scale, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    } else if (it.name === "snow" || it.name === "hail") {
+      // snow settles over ~20 s; hail pellets bounce once where they land
+      const settle = clamp01((it.s - it.since) / 20) * (it.name === "snow" ? 0.34 : 0.16);
+      ctx.save(); quadPath(ctx, quad); ctx.clip();
+      ctx.fillStyle = `rgba(240,246,252,${settle})`; ctx.fillRect(0, 0, W, H); ctx.restore();
+      if (it.name === "hail") {
+        for (let i = 0; i < 18; i++) {
+          const period = 0.55 + rand("hp", i) * 0.3, k = ((t + rand("ho", i) * period) % period) / period;
+          const slot = Math.floor((t + rand("ho", i) * period) / period);
+          const pt = project(rand("hc", i, slot) * cols - 0.5, rand("hr", i, slot) * rows - 0.5, rows, cols);
+          const hop = Math.sin(Math.PI * k) * 10 * pt.scale;
+          ctx.fillStyle = `rgba(245,250,255,${0.9 * (1 - k)})`; ctx.beginPath(); ctx.arc(pt.x, pt.y - 6 - hop, 1.8 * pt.scale, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else if (it.name === "sun") {
+      ctx.save(); quadPath(ctx, quad); ctx.clip();
+      const glow = ctx.createLinearGradient(W, 0, 0, H);
+      glow.addColorStop(0, `rgba(255,226,150,${0.10 + 0.03 * Math.sin(t * 0.7)})`); glow.addColorStop(1, "rgba(255,226,150,0)");
+      ctx.globalCompositeOperation = "soft-light"; ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H); ctx.restore();
+    } else if (it.name === "sand") {
+      // low dust skating across the floor
+      for (let i = 0; i < 5; i++) {
+        const y = lerp(quad[0][1], quad[2][1], (i + 0.5) / 5), x = ((rand("sgx", i) * (W + 500) + t * (160 + i * 30)) % (W + 500)) - 250;
+        const g = ctx.createRadialGradient(x, y, 10, x, y, 200);
+        g.addColorStop(0, "rgba(220,184,120,0.22)"); g.addColorStop(1, "rgba(220,184,120,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 220, 26, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Terrain ambience: fireflies, drifting leaves, rising spring sparkles, dust motes in shafts of light. */
+  function drawAmbient(ctx, it) {
+    const t = it.p, key = stageOf(it.terrain)[0], wet = it.weather === "rain" || it.weather === "storm";
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    if ((key === "brambles" || key === "swamp" || key === "mana_spring") && !wet && it.weather !== "snow") {
+      for (let i = 0; i < 16; i++) {
+        const x = 60 + rand("ffx", key, i) * (W - 120) + Math.sin(t * 0.7 + i * 2.1) * 26, y = 200 + rand("ffy", key, i) * 380 + Math.cos(t * 0.9 + i) * 16;
+        const blink = Math.max(0, Math.sin(t * (1.2 + rand("ffb", i)) + i * 3.3));
+        if (blink < 0.15) continue;
+        const color = key === "mana_spring" ? "150,255,235" : "214,255,140";
+        const g = ctx.createRadialGradient(x, y, 0, x, y, 7);
+        g.addColorStop(0, `rgba(${color},${0.8 * blink})`); g.addColorStop(1, `rgba(${color},0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (key === "mana_spring") {
+      for (const cell of it.cells || []) for (let i = 0; i < 3; i++) {
+        const life = 1.8, age = ((t + rand("ms", cell[0], cell[1], i) * life) % life) / life, pt = project(cell[0], cell[1], it.rows, it.cols);
+        ctx.fillStyle = `rgba(170,255,240,${0.7 * (1 - age)})`;
+        ctx.beginPath(); ctx.arc(pt.x + (rand("msx", cell[0], cell[1], i) - 0.5) * 50 * pt.scale, pt.y - 14 * pt.scale - age * 50, 1.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (key === "sanctum") {
+      for (let i = 0; i < 24; i++) {
+        const x = (rand("smx", i) * W + Math.sin(t * 0.3 + i) * 20) % W, y = 160 + (rand("smy", i) * 420 - t * (6 + rand("sms", i) * 6) + 420) % 420;
+        ctx.fillStyle = `rgba(255,248,224,${0.3 + 0.3 * Math.abs(Math.sin(t + i))})`; ctx.fillRect(x, y, 1.6, 1.6);
+      }
+    }
+    ctx.globalCompositeOperation = "source-over";
+    if ((key === "plain" || key === "brambles" || key === "highland") && it.weather !== "snow") {
+      // a few leaves tumbling across the stage
+      for (let i = 0; i < 7; i++) {
+        const span = W + 200, x = ((rand("lfx", key, i) * span + t * (40 + i * 6)) % span) - 100, y = 170 + rand("lfy", key, i) * 400 + Math.sin(t * 1.4 + i) * 24;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(t * 1.6 + i); ctx.scale(1, 0.4 + 0.6 * Math.abs(Math.sin(t * 2 + i)));
+        ctx.fillStyle = key === "highland" ? "rgba(176,150,90,0.8)" : "rgba(120,150,70,0.85)";
+        ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 2, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawWeather(ctx, it) {
     const t = it.p;
     const fadeIn = clamp01((it.s - it.since) / 0.6);
     ctx.save(); ctx.globalAlpha = fadeIn;
-    if (it.name === "rain") {
-      ctx.strokeStyle = "rgba(170,210,240,0.35)"; ctx.lineWidth = 1.2;
-      for (let i = 0; i < 70; i++) {
-        const x = (rand("rx", i) * (W + 200) + t * 260) % (W + 200) - 100, y = (rand("ry", i) * H + t * 900) % H;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 18); ctx.stroke();
+    if (it.name === "rain" || it.name === "storm") {
+      // two depth layers of rain: faint far streaks, longer near streaks; storms add lightning
+      const storm = it.name === "storm";
+      ctx.fillStyle = storm ? "rgba(10,14,30,0.24)" : "rgba(30,52,78,0.14)"; ctx.fillRect(0, 0, W, H);
+      const layers = storm ? [[90, 0.20, 1, 10, 1100], [70, 0.42, 1.6, 26, 1500]] : [[80, 0.16, 0.9, 8, 760], [46, 0.34, 1.4, 20, 1050]];
+      layers.forEach(([n, a, lw, len, speed], layer) => {
+        ctx.strokeStyle = `rgba(185,212,236,${a})`; ctx.lineWidth = lw; ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = (rand("rx", layer, i) * (W + 240) + t * speed * 0.28) % (W + 240) - 120;
+          const y = (rand("ry", layer, i) * (H + 40) + t * speed) % (H + 40) - 20;
+          ctx.moveTo(x, y); ctx.lineTo(x - len * 0.3, y + len);
+        }
+        ctx.stroke();
+      });
+      const mist = ctx.createLinearGradient(0, 120, 0, 260);
+      mist.addColorStop(0, "rgba(160,180,196,0.16)"); mist.addColorStop(1, "rgba(160,180,196,0)");
+      ctx.fillStyle = mist; ctx.fillRect(0, 120, W, 140);
+      if (storm) {
+        const period = 2.9, cycle = (t % period) / period, strike = Math.floor(t / period);
+        if (cycle < 0.06) {
+          const k = cycle / 0.06;
+          ctx.fillStyle = `rgba(220,230,255,${0.3 * (1 - k)})`; ctx.fillRect(0, 0, W, H);
+          // a branching bolt in the sky behind the board
+          let x = 120 + rand("bolt", strike) * 720, y = 0;
+          ctx.strokeStyle = `rgba(235,240,255,${0.9 * (1 - k)})`; ctx.lineWidth = 2.4; ctx.shadowColor = "rgba(170,190,255,0.9)"; ctx.shadowBlur = 14;
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 0; j < 9; j++) {
+            x += (rand("bj", strike, j) - 0.5) * 46; y += 18 + rand("bk", strike, j) * 6; ctx.lineTo(x, y);
+            if (j === 3 || j === 6) { const bx = x, by = y; ctx.moveTo(bx, by); ctx.lineTo(bx + (rand("bb", strike, j) - 0.5) * 70, by + 30); ctx.moveTo(x, y); }
+          }
+          ctx.stroke(); ctx.shadowBlur = 0;
+        }
       }
-      ctx.fillStyle = "rgba(40,70,100,0.12)"; ctx.fillRect(0, 0, W, H);
     } else if (it.name === "sun") {
-      const g = ctx.createRadialGradient(W * 0.85, -40, 10, W * 0.85, -40, 520);
-      g.addColorStop(0, "rgba(255,236,170,0.35)"); g.addColorStop(1, "rgba(255,236,170,0)");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      // slow-moving god rays from the upper right, warm bloom and floating dust motes
+      const bloom = ctx.createRadialGradient(W * 0.86, -30, 10, W * 0.86, -30, 560);
+      bloom.addColorStop(0, "rgba(255,238,180,0.38)"); bloom.addColorStop(0.4, "rgba(255,226,160,0.12)"); bloom.addColorStop(1, "rgba(255,226,160,0)");
+      ctx.fillStyle = bloom; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 6; i++) {
+        const sway = Math.sin(t * 0.25 + i * 1.7) * 0.05, ang = 2.05 + i * 0.13 + sway, len = 900;
+        const x0 = W * 0.86, y0 = -30, a = 0.05 + 0.03 * Math.sin(t * 0.6 + i * 2.3);
+        const ray = ctx.createLinearGradient(x0, y0, x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
+        ray.addColorStop(0, `rgba(255,236,190,${a})`); ray.addColorStop(1, "rgba(255,236,190,0)");
+        ctx.fillStyle = ray; ctx.beginPath(); ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 + Math.cos(ang - 0.035) * len, y0 + Math.sin(ang - 0.035) * len);
+        ctx.lineTo(x0 + Math.cos(ang + 0.035) * len, y0 + Math.sin(ang + 0.035) * len); ctx.closePath(); ctx.fill();
+      }
+      for (let i = 0; i < 36; i++) {
+        const x = (rand("mtx", i) * W + Math.sin(t * 0.5 + i) * 30 + t * 6) % W, y = (rand("mty", i) * H * 0.9 + Math.cos(t * 0.4 + i) * 20 + H) % H;
+        const a = 0.25 + 0.3 * Math.abs(Math.sin(t * 0.8 + i * 1.3));
+        ctx.fillStyle = `rgba(255,244,210,${a})`; ctx.beginPath(); ctx.arc(x, y, 1 + rand("mtr", i) * 1.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
     } else if (it.name === "sand") {
-      ctx.fillStyle = "rgba(200,160,90,0.12)"; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = "rgba(230,200,140,0.5)";
-      for (let i = 0; i < 90; i++) { const x = (rand("sx", i) * W + t * 340) % W, y = rand("sy", i) * H + Math.sin(t * 3 + i) * 6; ctx.fillRect(x, y, 3, 1.5); }
+      // drifting dust banks over a fine grit layer; the far side fades into the haze
+      ctx.fillStyle = "rgba(196,152,84,0.14)"; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 7; i++) {
+        const x = ((rand("sbx", i) * (W + 600) + t * (90 + i * 14)) % (W + 600)) - 300, y = 120 + rand("sby", i) * (H - 140);
+        const g = ctx.createRadialGradient(x, y, 20, x, y, 280);
+        g.addColorStop(0, "rgba(214,174,108,0.30)"); g.addColorStop(1, "rgba(214,174,108,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 300, 110, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(236,206,150,0.45)"; ctx.lineWidth = 1; ctx.beginPath();
+      for (let i = 0; i < 120; i++) {
+        const x = (rand("sx", i) * (W + 100) + t * (360 + rand("sv", i) * 200)) % (W + 100) - 50, y = rand("sy", i) * H + Math.sin(t * 3 + i) * 6;
+        ctx.moveTo(x, y); ctx.lineTo(x + 5 + rand("sl", i) * 6, y + 0.8);
+      }
+      ctx.stroke();
+      const far = ctx.createLinearGradient(0, 0, 0, 300);
+      far.addColorStop(0, "rgba(200,160,100,0.30)"); far.addColorStop(1, "rgba(200,160,100,0)");
+      ctx.fillStyle = far; ctx.fillRect(0, 0, W, 300);
     } else if (it.name === "hail") {
-      ctx.fillStyle = "rgba(235,245,255,0.8)";
-      for (let i = 0; i < 50; i++) { const x = (rand("hx", i) * W + t * 60) % W, y = (rand("hy", i) * H + t * 520) % H; ctx.fillRect(x, y, 3, 3); }
       ctx.fillStyle = "rgba(200,225,255,0.08)"; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 60; i++) {
+        const x = (rand("hx", i) * W + t * 60) % W, y = (rand("hy", i) * H + t * (520 + rand("hv", i) * 200)) % H, r = 1.4 + rand("hr", i) * 1.6;
+        const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+        g.addColorStop(0, "rgba(255,255,255,0.95)"); g.addColorStop(1, "rgba(200,220,240,0.7)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
     } else if (it.name === "snow") {
+      // three depths: small slow far flakes, mid flakes, and a few large soft flakes close to the lens
       ctx.fillStyle = "rgba(210,232,255,0.10)"; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 110; i++) {
-        const r = 1.2 + rand("snr", i) * 2.6, sp = 40 + rand("sns", i) * 70;
-        const x = (rand("snx", i) * W + Math.sin(t * 1.3 + i) * 18 + t * 25) % W, y = (rand("sny", i) * H + t * sp) % H;
-        ctx.fillStyle = `rgba(250,252,255,${0.55 + rand("sna", i) * 0.4})`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      }
-    } else if (it.name === "storm") {
-      ctx.fillStyle = "rgba(10,14,30,0.22)"; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = "rgba(160,190,230,0.38)"; ctx.lineWidth = 1.3;
-      for (let i = 0; i < 90; i++) {
-        const x = (rand("stx", i) * (W + 260) + t * 420) % (W + 260) - 130, y = (rand("sty", i) * H + t * 1200) % H;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10, y + 22); ctx.stroke();
-      }
-      const cycle = (t * 0.37) % 1;
-      if (cycle < 0.04) { ctx.fillStyle = `rgba(220,230,255,${0.25 * (1 - cycle / 0.04)})`; ctx.fillRect(0, 0, W, H); }
+      [[90, 0.9, 30, 0.55], [60, 2.0, 55, 0.75], [10, 6, 90, 0.28]].forEach(([n, size, speed, alpha], layer) => {
+        for (let i = 0; i < n; i++) {
+          const r = size * (0.7 + rand("snr", layer, i) * 0.6);
+          const x = (rand("snx", layer, i) * W + Math.sin(t * (0.8 + layer * 0.3) + i) * (10 + layer * 12) + t * (10 + layer * 8)) % W;
+          const y = (rand("sny", layer, i) * (H + 20) + t * speed * (0.8 + rand("sns", layer, i) * 0.4)) % (H + 20) - 10;
+          if (layer === 2) {
+            ctx.globalAlpha = fadeIn * alpha; ctx.drawImage(softDot(), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = fadeIn;
+            continue;
+          }
+          ctx.fillStyle = `rgba(250,252,255,${alpha * (0.7 + rand("sna", layer, i) * 0.3)})`;
+          ctx.fillRect(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4);
+        }
+      });
     } else if (it.name === "fog") {
-      for (let i = 0; i < 9; i++) {
-        const x = ((rand("fgx", i) * (W + 400) + t * (14 + i * 3)) % (W + 400)) - 200, y = 60 + rand("fgy", i) * (H - 80);
-        const g = ctx.createRadialGradient(x, y, 10, x, y, 260);
-        g.addColorStop(0, "rgba(225,232,228,0.28)"); g.addColorStop(1, "rgba(225,232,228,0)");
-        ctx.fillStyle = g; ctx.fillRect(x - 260, y - 260, 520, 520);
+      // rolling banks that hug the ground, denser toward the far side
+      for (let i = 0; i < 12; i++) {
+        const lane = i % 3, x = ((rand("fgx", i) * (W + 600) + t * (10 + lane * 6 + i)) % (W + 600)) - 300;
+        const y = 180 + lane * 150 + Math.sin(t * 0.3 + i) * 12;
+        const g = ctx.createRadialGradient(x, y, 20, x, y, 300);
+        g.addColorStop(0, `rgba(222,230,226,${0.30 - lane * 0.06})`); g.addColorStop(1, "rgba(222,230,226,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 340, 90, 0, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.fillStyle = "rgba(210,218,214,0.10)"; ctx.fillRect(0, 0, W, H);
+      const far = ctx.createLinearGradient(0, 100, 0, 340);
+      far.addColorStop(0, "rgba(214,222,218,0.34)"); far.addColorStop(1, "rgba(214,222,218,0)");
+      ctx.fillStyle = far; ctx.fillRect(0, 100, W, 240);
     } else if (it.name === "gale") {
       ctx.lineCap = "round";
       for (let i = 0; i < 26; i++) {

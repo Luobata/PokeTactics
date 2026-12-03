@@ -238,6 +238,11 @@ const cases = {
     assert.equal(wplan.impacts.length, 1);
     const jolt = R.frame(wplan, R.toPlayback(wplan, t + 0.6)).items;
     assert.ok(jolt.some((it) => it.op === 'particle' && it.kind === 'debris'), 'collision dust');
+    // docs/86 §6: weather on the ground and terrain ambience are drawn in world space
+    const wet = JSON.parse(JSON.stringify(copy)); wet.weather = [[0, 'rain']];
+    const wplan2 = R.compile(wet, R.mergePacks(packs)), witems = R.frame(wplan2, R.toPlayback(wplan2, t)).items;
+    assert.ok(witems.some((it) => it.op === 'weatherGround' && it.name === 'rain' && it.layer < 8));
+    assert.ok(witems.some((it) => it.op === 'ambient' && it.terrain === 'mana_spring' && it.layer < 8));
     assert.ok(plan.cameras.some((c) => c.kind === 'focus'), 'camera: focus payload is honoured');
     console.log('OK renderer unknown events');
   },
