@@ -250,6 +250,18 @@ const cases = {
     assert.deepEqual(splan.moments.map((m) => m.tpl).sort(), ['burst', 'shatter'], 'one visual per burst of identical events');
     const mitems = R.frame(splan, R.toPlayback(splan, t + 0.2)).items.filter((it) => it.op === 'moment');
     assert.deepEqual(mitems.map((it) => it.tpl).sort(), ['burst', 'shatter']);
+    // docs/87 §3: a 3★ ultimate gets the gold pillar / shockwave and a starred banner; lower stars do not
+    const ult = plan.actions.find((x) => x.ult && !x.secondary && !x.terrain);
+    if (ult) {
+      const three = JSON.parse(JSON.stringify(copy)), one = JSON.parse(JSON.stringify(copy));
+      three.units.find((u) => u.idx === ult.actor).star = 3; one.units.find((u) => u.idx === ult.actor).star = 1;
+      const p3 = R.compile(three, R.mergePacks(packs)), p1 = R.compile(one, R.mergePacks(packs));
+      const at = (pl, tt) => R.frame(pl, R.toPlayback(pl, tt)).items;
+      assert.ok(at(p3, ult.impact + 0.1).some((it) => it.op === 'starcast'), '3★ impact shockwave');
+      assert.ok(!at(p1, ult.impact + 0.1).some((it) => it.op === 'starcast'));
+      const b3 = p3.banners.find((bn) => bn.unit === ult.actor);
+      if (b3) assert.equal(b3.star, 3);
+    }
     // docs/86 §6: weather on the ground and terrain ambience are drawn in world space
     const wet = JSON.parse(JSON.stringify(copy)); wet.weather = [[0, 'rain']];
     const wplan2 = R.compile(wet, R.mergePacks(packs)), witems = R.frame(wplan2, R.toPlayback(wplan2, t)).items;

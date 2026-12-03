@@ -803,8 +803,9 @@
         const gap = last ? a.start - last.t : 99;
         const banner = (!ultSeen.has(a.actor) && gap > 1.2) || gap > 4.5;
         ultSeen.add(a.actor);
-        if (banner) plan.banners.push({ t: a.start, unit: a.actor, name: a.skill?.name || "", type: a.type, team: plan.units[a.actor].team, dur: screen.ult?.banner_s ?? 0.9 });
-        cams.push({ t0: a.start, t1: a.impact + 0.3, kind: "ult", prio: 2, focus: [a.actor, a.target], zoom: banner ? (screen.ult?.zoom ?? 1.08) : 1.04, dim: banner ? (screen.ult?.dim ?? 0.4) : 0.22, dimFrom: a.release - 0.12, dimTo: a.impact + 0.22 });
+        const star3 = (plan.units[a.actor].star || 1) >= 3;
+        if (banner) plan.banners.push({ t: a.start, unit: a.actor, name: a.skill?.name || "", type: a.type, team: plan.units[a.actor].team, dur: screen.ult?.banner_s ?? 0.9, star: plan.units[a.actor].star || 1 });
+        cams.push({ t0: a.start, t1: a.impact + 0.3, kind: "ult", prio: 2, focus: [a.actor, a.target], zoom: (banner ? (screen.ult?.zoom ?? 1.08) : 1.04) * (star3 ? 1.04 : 1), dim: banner ? (screen.ult?.dim ?? 0.4) : 0.22, dimFrom: a.release - 0.12, dimTo: a.impact + 0.22 });
       }
       if (a.ko) {
         const d = plan.units[a.target].death;
@@ -1342,6 +1343,7 @@
     for (const a of plan.actions) {
       if (s < a.start - 0.05 || s > Math.max(a.end, a.lastOutcome || 0) + 2.6) continue;
       emitAction(plan, a, s, p, items, vfx);
+      starCastItems(plan, a, s, items);
     }
     // bodies
     const bodies = [];
@@ -1451,7 +1453,7 @@
     for (const bn of plan.banners) {
       const age = s - bn.t;
       if (age < 0 || age > bn.dur) continue;
-      items.push({ op: "banner", unit: bn.unit, name: bn.name, type: bn.type, team: bn.team, k: age / bn.dur, pal: paletteOf(plan, bn.type, bn.type), layer: 11 });
+      items.push({ op: "banner", unit: bn.unit, name: bn.name, type: bn.type, team: bn.team, star: bn.star || 1, k: age / bn.dur, pal: paletteOf(plan, bn.type, bn.type), layer: 11 });
     }
     // global flashes
     for (const hs of plan.hitstops || []) {
@@ -1544,6 +1546,52 @@
 
   /** Recipe layers of one action -> vfx items (pure). Layers with `on` are
    *  instanced once per cause-linked outcome (cast_index / action_index). */
+  const STAR_FX = { 1: 1, 2: 1.12, 3: 1.38 };
+  /** 3★ ultimates: a gold light pillar with orbiting stars while charging, a gold shockwave on impact. */
+  function starCastItems(plan, a, s, items) {
+    const actor = plan.units[a.actor], target = plan.units[a.target];
+    if (!actor || !target || (actor.star || 1) < 3 || !a.ult || a.secondary || a.terrain) return;
+    if (s >= a.start - 0.05 && s <= a.impact + 0.1) {
+      const f = unitFoot(plan, actor, s), k = clamp01((s - a.start) / Math.max(0.2, a.impact - a.start));
+      items.push({ op: "starcast", phase: "charge", x: f.x, y: f.y, scale: f.scale || 1, k, s, layer: 5 });
+    }
+    if (s >= a.impact && s <= a.impact + 0.55) {
+      const f = unitFoot(plan, target, a.impact);
+      items.push({ op: "starcast", phase: "impact", x: f.x, y: f.y, scale: f.scale || 1, k: (s - a.impact) / 0.55, s, layer: 5 });
+    }
+  }
+  function drawStarCast(ctx, it) {
+    const sc = it.scale, gold = "#ffd45a";
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    if (it.phase === "charge") {
+      const a = Math.min(1, it.k * 2) * (it.k > 0.9 ? (1 - it.k) * 10 : 1);
+      const g = ctx.createLinearGradient(it.x, it.y - 150 * sc, it.x, it.y);
+      g.addColorStop(0, hexA(gold, 0)); g.addColorStop(1, hexA(gold, 0.65 * a));
+      ctx.fillStyle = g; ctx.fillRect(it.x - 28 * sc, it.y - 170 * sc, 56 * sc, 170 * sc);
+      ctx.fillStyle = hexA("#fff2b8", 0.5 * a); ctx.fillRect(it.x - 6 * sc, it.y - 170 * sc, 12 * sc, 170 * sc);
+      ctx.strokeStyle = hexA(gold, 0.8 * a); ctx.lineWidth = 2.5 * sc;
+      ctx.beginPath(); ctx.ellipse(it.x, it.y, 34 * sc, 12 * sc, 0, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        const ang = it.s * 4 + i * Math.PI * 2 / 3, x = it.x + Math.cos(ang) * 34 * sc, y = it.y - 30 * sc + Math.sin(ang) * 12 * sc;
+        drawStarGlyph(ctx, x, y, 6 * sc, hexA("#fff2b8", a));
+      }
+    } else {
+      const k = ease("easeOutQuad", it.k), r = (20 + 90 * k) * sc;
+      ctx.strokeStyle = hexA(gold, 0.9 * (1 - it.k)); ctx.lineWidth = 4 * sc * (1 - it.k * 0.6);
+      ctx.beginPath(); ctx.ellipse(it.x, it.y, r, r * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(it.x, it.y, r * 0.65, r * 0.24, 0, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const ang = i / 8 * Math.PI * 2, d = r * 0.9;
+        drawStarGlyph(ctx, it.x + Math.cos(ang) * d, it.y + Math.sin(ang) * d * 0.36 - 10 * sc * k, 4 * sc, hexA("#fff2b8", 1 - it.k));
+      }
+    }
+    ctx.restore();
+  }
+  function drawStarGlyph(ctx, x, y, r, color) {
+    ctx.fillStyle = color; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const ang = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); }
+    ctx.closePath(); ctx.fill();
+  }
   function emitAction(plan, a, s, p, items, out) {
     const recipe = resolveRecipe(plan.pack, a.recipe);
     const actor = plan.units[a.actor], target = plan.units[a.target];
@@ -1571,7 +1619,9 @@
         if (age < 0 || age > dur) continue;
         const k = age / Math.max(1e-3, dur);
         const pal = paletteOf(plan, layer.palette, a.type);
-        const size = (layer.size || 30) * (isSecondary ? 0.6 : 1) * (a.ko ? 1.15 : 1) * (inst.o ? 0.85 : 1);
+        // docs/87 §3: ultimates grow with the caster's star level
+        const starFx = a.ult && !isSecondary ? (STAR_FX[actor.star] || 1) : 1;
+        const size = (layer.size || 30) * (isSecondary ? 0.6 : 1) * (a.ko ? 1.15 : 1) * (inst.o ? 0.85 : 1) * starFx;
         const seed = inst.seed;
         const hitAt = inst.o ? inst.t0 : a.impact;
         const S = () => center(inst.from, Math.min(s, hitAt), 0.5);
@@ -1619,7 +1669,7 @@
             }
             if (!inst.o && !Number.isFinite(dir) || (Math.abs(c.x - S().x) < 1 && Math.abs(c.y - S().y) < 1)) dir = actor.team ? Math.PI / 2 : -Math.PI / 2;
             out.push({ op: "fx", shape: layer.shape, x: c.x, y: c.y, size: size * c.scale, k: ease(layer.curve || "easeOutQuad", k), raw: k, pal, seed, dir,
-              count: Math.round((layer.count || 10) * (isSecondary ? 0.5 : 1) * (a.crit || a.ko ? 1.4 : 1)), particle: particleOf(plan, layer, a), material: materialOf(plan, a.type), layer: 6 });
+              count: Math.round((layer.count || 10) * (isSecondary ? 0.5 : 1) * (a.crit || a.ko ? 1.4 : 1) * (starFx >= 1.3 ? 1.5 : 1)), particle: particleOf(plan, layer, a), material: materialOf(plan, a.type), layer: 6 });
             break;
           }
           case "ground": {
@@ -2143,6 +2193,7 @@
         case "weatherGround": drawWeatherGround(ctx, it); break;
         case "ambient": drawAmbient(ctx, it); break;
         case "moment": drawMoment(ctx, it); break;
+        case "starcast": drawStarCast(ctx, it); break;
         case "flash": ctx.fillStyle = hexA(it.color, it.alpha); ctx.fillRect(0, 0, W, H); break;
         case "bolt": drawBolt(ctx, it); break;
         case "bar": drawBar(ctx, cam, it); break;
@@ -3382,6 +3433,13 @@
     const portrait = unit.pmd && unit.pmd.portrait ? images[((plan.pmd && plan.pmd.base) || "/pmd/") + unit.pmd.portrait] : null;
     const img = portrait || images[unit.sprite];
     const px = ally ? 210 : W - 210;
+    if ((it.star || 1) >= 3) {
+      // 3★: gold glow behind the card and three stars above it
+      const g = ctx.createRadialGradient(px, y + h / 2, 10, px, y + h / 2, 110);
+      g.addColorStop(0, "rgba(255,214,90,0.55)"); g.addColorStop(1, "rgba(255,214,90,0)");
+      ctx.fillStyle = g; ctx.fillRect(px - 110, y - 40, 220, h + 80);
+      for (let i = 0; i < 3; i++) drawStarGlyph(ctx, px + (i - 1) * 24, y - 34, 10, "#ffd45a");
+    }
     if (portrait && (portrait.naturalWidth || portrait.width)) {
       // PMD 40x40 portrait: an integer-scaled framed card (no mirroring; the
       // portrait art faces the viewer).
