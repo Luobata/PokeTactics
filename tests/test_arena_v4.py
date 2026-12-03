@@ -302,6 +302,19 @@ class RetuneTest(unittest.TestCase):
         self.assertIn(f"+{round(eng.RAIN_HASTE * 100)}%", eng.ENGINES['rain']['rule'])
 
 
+class PacingTest(unittest.TestCase):
+    """docs/87: arena_v4 units start with some energy; earlier editions start at 0."""
+
+    def test_start_energy(self):
+        def first(ruleset):
+            return combat.Battle([piece(4, 2)], [piece(7, 2)], random.Random(1), layout='back', ruleset=ruleset,
+                                 stat_mode='budget_v1', arena_teams=[[], []], positions_a=[(2, 4)],
+                                 positions_b=[(2, 1)]).units[0].energy
+        self.assertEqual(first('arena_v4'), combat.V4_START_ENERGY)
+        self.assertGreater(combat.V4_START_ENERGY, 0)
+        self.assertEqual(first('arena_v3'), 0)
+
+
 class BattleScriptTest(unittest.TestCase):
     """The browser battle renderer needs a script for every arena edition.
 

@@ -91,6 +91,9 @@ ROWS_ALLY = (2, 3)    # 己方战场行；"back" 从 r=3 后排起填
 
 # arena_v4 role multipliers (docs/83): recalibrated so the three roles average out
 # in the randomized lab (sim/keyword_lab.py --ruleset arena_v4).
+# arena_v4 opening energy (docs/87): units start part-charged so the first ultimates land
+# a few seconds in and most units get to cast at least once.
+V4_START_ENERGY = 35
 ROLE_V4 = {
     'attack': {'atk': 1.15, 'hp': 1.05, 'dr': 0.},
     'defense': {'atk': .85, 'hp': 1.05, 'dr': .07},
@@ -519,6 +522,8 @@ class Battle:
             hp_mult *= 1 + .01 * research.get('sustain', 0)
             atk_mult *= 1 + .01 * research.get('assault', 0)
             unit.energy = min(ENERGY_MAX, unit.energy + research.get('tempo', 0))
+            if v4 and V4_START_ENERGY:
+                unit.energy = min(ENERGY_MAX, unit.energy + V4_START_ENERGY)
             unit.max_hp = max(1, int(unit.max_hp * hp_mult))
             unit.hp = unit.max_hp
             unit.attack = max(1, int(unit.attack * atk_mult))
