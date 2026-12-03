@@ -343,6 +343,15 @@ class BattleScriptTest(unittest.TestCase):
                                                 log_formatter=demo._fmt_event)
             self.assertEqual(battle_script.validate_script(script), [], ruleset)
 
+    def test_every_signature_and_reaction_has_a_moment(self):
+        import arena_signatures as sg
+        import battle_script
+        keys = [f'sig:{f}' for f in sg.SIGNATURES] + [f'reaction_{r}' for r in kw.REACTIONS]
+        specs = battle_script.moment_specs(keys)
+        self.assertEqual(set(specs), set(keys))
+        self.assertTrue(all(row['color'].startswith('#') and row['name'] for row in specs.values()))
+        self.assertGreaterEqual(len({row['template'] for row in specs.values()}), 10)
+
     def test_engine_battle_script_has_walls_and_weather(self):
         import battle_script
         import demo

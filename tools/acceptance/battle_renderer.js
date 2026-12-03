@@ -708,6 +708,16 @@
     }
     for (const d of open) if (d.end == null || d.end > plan.duration) d.end = plan.duration;
     plan.decals = open;
+    const specs = plan.script.moments || {}, seen = new Map();
+    plan.moments = [];
+    for (const row of plan.script.events || []) {
+      if (row[2] !== "effect" || !specs[row[5]]) continue;
+      const last = seen.get(row[5]);
+      if (last != null && row[0] - last < 0.2) continue;      // one visual per burst of identical events
+      seen.set(row[5], row[0]);
+      const spec = specs[row[5]];
+      plan.moments.push({ t: row[0], src: row[3], tgt: row[4], tpl: spec.template, color: spec.color, kind: spec.kind });
+    }
     plan.impacts = (plan.script.events || []).filter((row) => row[2] === "effect" && typeof row[5] === "string" && row[5].startsWith("engine_collision"))
       .map((row) => ({ t: row[0], unit: row[4], wall: row[5] === "engine_collision_wall" }));
   }
@@ -1294,6 +1304,17 @@
         items.push({ op: "glow", x: pt.x + (rand("spx", i) - 0.5) * 60 * pt.scale + Math.sin(s * 3 + i) * 4, y: pt.y - 20 * pt.scale - age * 70,
           r: 3 + 2 * (1 - age), color: "#ffb060", alpha: 0.75 * (1 - age), layer: 3 });
       }
+    }
+    // signature / reaction moments (docs/87 §2)
+    for (const m of plan.moments || []) {
+      const dur = MOMENT_SECONDS[m.tpl] || 0.8, age = s - m.t;
+      if (age < 0 || age > dur) continue;
+      const src = plan.units[m.src], tgt = plan.units[m.tgt] || src;
+      if (!src && !tgt) continue;
+      const A = bodyCenter(plan, src || tgt, s, 0.45), B = bodyCenter(plan, tgt || src, s, 0.45);
+      const foot = unitFoot(plan, tgt || src, s);
+      items.push({ op: "moment", tpl: m.tpl, color: m.color, kind: m.kind, k: age / dur, ax: A.x, ay: A.y, bx: B.x, by: B.y,
+        scale: (foot.scale || 1) * 1.25, seed: hash(m.t, m.src, m.tgt), layer: 6 });
     }
     // collisions (docs/84): a dust burst and shockwave where the target slammed into a wall / edge / unit
     for (const hit of plan.impacts) {
@@ -2121,6 +2142,7 @@
         case "weather": drawWeather(ctx, it); break;
         case "weatherGround": drawWeatherGround(ctx, it); break;
         case "ambient": drawAmbient(ctx, it); break;
+        case "moment": drawMoment(ctx, it); break;
         case "flash": ctx.fillStyle = hexA(it.color, it.alpha); ctx.fillRect(0, 0, W, H); break;
         case "bolt": drawBolt(ctx, it); break;
         case "bar": drawBar(ctx, cam, it); break;
@@ -2808,6 +2830,197 @@
     }
     ctx.restore();
     glowDot(ctx, it.bx, it.by, it.width * 2.5, pal[1], 0.8 * it.alpha);
+  }
+
+  // ------------------------------------------------------------------ signature moments (docs/87 §2)
+  // A signature mechanic or reaction firing gets its own short visual, chosen by what it does.
+  const MOMENT_SECONDS = { burst: 0.7, sigil: 0.8, execute: 0.6, ward: 0.9, bloom: 0.9, surge: 0.8, drain: 0.8,
+    chain: 0.8, quake: 0.7, dash: 0.5, steam: 1.0, shatter: 0.7, overload: 0.7 };
+  function drawMoment(ctx, it) {
+    const { k, color, ax, ay, bx, by } = it, sc = it.scale || 1, fade = 1 - k;
+    const seed = it.seed;
+    ctx.save();
+    // a flash at the owner ties the effect to the Pokémon whose signature fired
+    if (it.kind === "signature" && k < 0.35) {
+      const g = ctx.createRadialGradient(ax, ay, 0, ax, ay, 34 * sc);
+      g.addColorStop(0, hexA(color, 0.55 * (1 - k / 0.35))); g.addColorStop(1, hexA(color, 0));
+      ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ax, ay, 34 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+    }
+    const footY = by + 22 * sc;
+    switch (it.tpl) {
+      case "burst": {
+        ctx.globalCompositeOperation = "lighter";
+        const r = (14 + 58 * ease("easeOutQuad", k)) * sc;
+        const g = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+        g.addColorStop(0, hexA("#fff4d8", 0.8 * fade)); g.addColorStop(0.35, hexA(color, 0.6 * fade)); g.addColorStop(1, hexA(color, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = hexA(color, 0.9 * fade); ctx.lineWidth = 3 * sc;
+        ctx.beginPath(); ctx.ellipse(bx, footY, r * 1.1, r * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 12; i++) {
+          const a = rand(seed, i) * Math.PI * 2, d = r * (0.6 + 0.6 * rand(seed, i, 1));
+          ctx.fillStyle = hexA(i % 3 ? color : "#fff4d8", fade);
+          ctx.fillRect(bx + Math.cos(a) * d - 1.5, by + Math.sin(a) * d * 0.7 - 1.5, 3 * sc, 3 * sc);
+        }
+        break;
+      }
+      case "sigil": {
+        // a rotating rune ring under the target, a mark glyph rising from it
+        const r = 30 * sc * (0.6 + 0.4 * ease("easeOutBack", Math.min(1, k * 2)));
+        ctx.save(); ctx.translate(bx, footY); ctx.scale(1, 0.38); ctx.rotate(k * 2.4);
+        ctx.strokeStyle = hexA(color, 0.9 * fade); ctx.lineWidth = 2.4 * sc;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 6; i++) {
+          const a = i / 6 * Math.PI * 2;
+          ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72); ctx.lineTo(Math.cos(a + 0.5) * r, Math.sin(a + 0.5) * r); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.globalCompositeOperation = "lighter";
+        const y = by - 10 * sc - 30 * sc * k;
+        ctx.fillStyle = hexA(color, 0.85 * fade); ctx.beginPath();
+        ctx.moveTo(bx, y - 9 * sc); ctx.lineTo(bx + 6 * sc, y); ctx.lineTo(bx, y + 9 * sc); ctx.lineTo(bx - 6 * sc, y); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case "execute": {
+        // two crossing red slashes and a brief darkening around the target
+        const g = ctx.createRadialGradient(bx, by, 10, bx, by, 80 * sc);
+        g.addColorStop(0, hexA("#000000", 0)); g.addColorStop(1, hexA("#000000", 0.35 * fade));
+        ctx.fillStyle = g; ctx.fillRect(bx - 80 * sc, by - 80 * sc, 160 * sc, 160 * sc);
+        ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+        for (const [dir, delay] of [[1, 0], [-1, 0.18]]) {
+          const q = clamp01((k - delay) / 0.3);
+          if (q <= 0) continue;
+          const len = 46 * sc;
+          ctx.strokeStyle = hexA(color, (1 - Math.max(0, k - delay - 0.3) * 1.6)); ctx.lineWidth = 5 * sc * (1 - q * 0.5);
+          ctx.beginPath(); ctx.moveTo(bx - len * dir, by - len); ctx.lineTo(bx - len * dir + 2 * len * dir * q, by - len + 2 * len * q); ctx.stroke();
+        }
+        break;
+      }
+      case "ward": {
+        // a hex shield that snaps up around the recipient and fades
+        const r = 34 * sc * (0.7 + 0.3 * ease("easeOutBack", Math.min(1, k * 3)));
+        ctx.globalCompositeOperation = "lighter";
+        const g = ctx.createRadialGradient(bx, by, r * 0.4, bx, by, r);
+        g.addColorStop(0, hexA(color, 0)); g.addColorStop(1, hexA(color, 0.4 * fade));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = hexA(color, 0.8 * fade); ctx.lineWidth = 1.4;
+        for (let i = 0; i < 6; i++) {
+          const a = i / 6 * Math.PI * 2 + 0.3;
+          ctx.beginPath(); ctx.moveTo(bx + Math.cos(a) * r, by + Math.sin(a) * r); ctx.lineTo(bx + Math.cos(a + Math.PI / 3) * r, by + Math.sin(a + Math.PI / 3) * r); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a) * r, by + Math.sin(a) * r); ctx.globalAlpha = 0.35; ctx.stroke(); ctx.globalAlpha = 1;
+        }
+        break;
+      }
+      case "bloom": {
+        // petals and light rising around the patient
+        ctx.globalCompositeOperation = "lighter";
+        const g = ctx.createRadialGradient(bx, footY, 0, bx, footY, 40 * sc);
+        g.addColorStop(0, hexA(color, 0.5 * fade)); g.addColorStop(1, hexA(color, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(bx, footY, 40 * sc, 14 * sc, 0, 0, Math.PI * 2); ctx.fill();
+        for (let i = 0; i < 10; i++) {
+          const a = rand(seed, i) * Math.PI * 2, rise = (20 + 40 * rand(seed, i, 1)) * ease("easeOutQuad", k) * sc;
+          const x = bx + Math.cos(a + k * 2) * 20 * sc, y = footY - rise;
+          ctx.fillStyle = hexA(i % 2 ? color : "#f4ffe8", fade);
+          ctx.beginPath(); ctx.ellipse(x, y, 3.2 * sc, 1.6 * sc, a + k * 3, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case "surge": {
+        // energy spiralling up into the unit
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < 14; i++) {
+          const ph = (k * 1.6 + i / 14) % 1, a = i * 2.4 + k * 8, r = 26 * sc * (1 - ph);
+          const x = bx + Math.cos(a) * r, y = footY - ph * 56 * sc;
+          ctx.fillStyle = hexA(color, (1 - ph) * fade); ctx.beginPath(); ctx.arc(x, y, 2.4 * sc, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = hexA(color, 0.7 * fade); ctx.lineWidth = 2 * sc;
+        ctx.beginPath(); ctx.ellipse(bx, footY, 26 * sc * (1 - k * 0.4), 9 * sc, 0, 0, Math.PI * 2); ctx.stroke();
+        break;
+      }
+      case "drain": {
+        // motes pulled from the target back to the owner
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < 12; i++) {
+          const q = clamp01(k * 1.4 - i * 0.04), bend = Math.sin(q * Math.PI) * (rand(seed, i) - 0.5) * 70 * sc;
+          const x = lerp(bx, ax, ease("easeInQuad", q)), y = lerp(by, ay, ease("easeInQuad", q)) - bend;
+          ctx.fillStyle = hexA(color, (q > 0 && q < 1 ? 0.9 : 0) * fade); ctx.beginPath(); ctx.arc(x, y, 2.6 * sc, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case "chain": {
+        // a linked chain whipping from the owner to the target, then binding it
+        const q = ease("easeOutQuad", Math.min(1, k * 2.2));
+        const ex = lerp(ax, bx, q), ey = lerp(ay, by, q);
+        ctx.strokeStyle = hexA(color, 0.95 * fade); ctx.lineWidth = 3 * sc;
+        const links = 9;
+        for (let i = 0; i < links; i++) {
+          const t0 = i / links, x = lerp(ax, ex, t0), y = lerp(ay, ey, t0) - Math.sin(t0 * Math.PI) * 14 * sc * (1 - q);
+          ctx.beginPath(); ctx.ellipse(x, y, 4 * sc, 2.4 * sc, Math.atan2(ey - ay, ex - ax) + (i % 2 ? Math.PI / 2 : 0), 0, Math.PI * 2); ctx.stroke();
+        }
+        if (k > 0.45) {
+          const b = (k - 0.45) / 0.55;
+          ctx.beginPath(); ctx.ellipse(bx, by + 6 * sc, 24 * sc, 9 * sc, 0, 0, Math.PI * 2 * Math.min(1, b * 2)); ctx.stroke();
+        }
+        break;
+      }
+      case "quake": {
+        // cracks spreading from the target's feet and a ground ring
+        ctx.strokeStyle = hexA(color, 0.9 * fade); ctx.lineWidth = 2 * sc; ctx.lineCap = "round";
+        const reach = 50 * sc * ease("easeOutQuad", Math.min(1, k * 1.8));
+        for (let i = 0; i < 7; i++) {
+          let a = rand(seed, i) * Math.PI * 2, x = bx, y = footY;
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 1; j <= 3; j++) { a += (rand(seed, i, j) - 0.5) * 0.8; x = bx + Math.cos(a) * reach * j / 3; y = footY + Math.sin(a) * reach * 0.36 * j / 3; ctx.lineTo(x, y); }
+          ctx.stroke();
+        }
+        ctx.beginPath(); ctx.ellipse(bx, footY, reach * 1.2, reach * 0.42, 0, 0, Math.PI * 2); ctx.globalAlpha = 0.5 * fade; ctx.stroke();
+        break;
+      }
+      case "dash": {
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < 4; i++) {
+          const q = clamp01(k * 1.5 - i * 0.12);
+          ctx.fillStyle = hexA(color, 0.35 * (1 - q)); ctx.beginPath(); ctx.ellipse(lerp(ax, bx, q), lerp(ay, by, q), 14 * sc, 8 * sc, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case "steam": {
+        // white billows lifting off the target
+        for (let i = 0; i < 9; i++) {
+          const rise = (10 + 50 * k) * sc * (0.6 + 0.6 * rand(seed, i)), x = bx + (rand(seed, i, 1) - 0.5) * 50 * sc, r = (10 + 16 * k) * sc;
+          const g = ctx.createRadialGradient(x, by - rise, 0, x, by - rise, r);
+          g.addColorStop(0, hexA(color, 0.55 * fade)); g.addColorStop(1, hexA(color, 0));
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, by - rise, r, 0, Math.PI * 2); ctx.fill();
+        }
+        break;
+      }
+      case "shatter": {
+        // ice shards flying out with a cold flash
+        ctx.globalCompositeOperation = "lighter";
+        if (k < 0.25) { ctx.fillStyle = hexA("#ffffff", 0.5 * (1 - k / 0.25)); ctx.beginPath(); ctx.arc(bx, by, 30 * sc, 0, Math.PI * 2); ctx.fill(); }
+        for (let i = 0; i < 12; i++) {
+          const a = rand(seed, i) * Math.PI * 2, d = (8 + 60 * rand(seed, i, 1)) * ease("easeOutQuad", k) * sc, x = bx + Math.cos(a) * d, y = by + Math.sin(a) * d * 0.7 + 30 * k * k * sc;
+          ctx.fillStyle = hexA(color, fade); ctx.save(); ctx.translate(x, y); ctx.rotate(a + k * 5);
+          ctx.beginPath(); ctx.moveTo(0, -6 * sc); ctx.lineTo(2.4 * sc, 0); ctx.lineTo(0, 6 * sc); ctx.lineTo(-2.4 * sc, 0); ctx.closePath(); ctx.fill(); ctx.restore();
+        }
+        break;
+      }
+      case "overload": {
+        // jagged arcs crackling around the target
+        ctx.globalCompositeOperation = "lighter"; ctx.lineWidth = 2 * sc; ctx.shadowColor = color; ctx.shadowBlur = 10;
+        const flick = Math.floor(k * 10);
+        for (let i = 0; i < 5; i++) {
+          let a = rand(seed, i, flick) * Math.PI * 2, x = bx, y = by;
+          ctx.strokeStyle = hexA(i % 2 ? color : "#ffffff", fade); ctx.beginPath(); ctx.moveTo(x, y);
+          for (let j = 0; j < 4; j++) { a += (rand(seed, i, j, flick) - 0.5) * 1.4; x += Math.cos(a) * 12 * sc; y += Math.sin(a) * 9 * sc; ctx.lineTo(x, y); }
+          ctx.stroke();
+        }
+        ctx.shadowBlur = 0;
+        break;
+      }
+    }
+    ctx.restore();
   }
 
   // ------------------------------------------------------------------ weather on the ground + ambient life (docs/86 §6)

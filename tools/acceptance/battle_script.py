@@ -368,6 +368,9 @@ def build_script(anim, *, source=None, log_formatter=None, playback_meta=None, b
         'result': {'winner': json_safe(end[2]) if end else None,
                    't': _r(end[0]) if end else duration},
     }
+    moments = moment_specs({ev[4] for ev in events if ev[1] == 'effect' and len(ev) > 4})
+    if moments:
+        script['moments'] = moments
     if playback_meta is not None:
         script['playback_meta'] = json_safe(playback_meta)
     return script
@@ -422,6 +425,53 @@ def validate_script(script) -> list:
             break
         previous = row[0]
     return problems
+
+
+# ---------------------------------------------------------------- 招牌时刻 (docs/87 §2)
+# Signature mechanics and reactions get a visual template; the renderer draws it where the
+# effect fires.  The template follows what the mechanic does (its first effect primitive).
+MOMENT_TEMPLATE = {
+    'marks': 'sigil', 'expose': 'sigil', 'daunt': 'sigil', 'status': 'sigil',
+    'dmg': 'burst', 'dmg_if_controlled': 'burst', 'detonate': 'burst', 'ignite': 'burst', 'multihit': 'burst',
+    'pierce': 'burst', 'execute': 'execute', 'reap': 'execute',
+    'shield': 'ward', 'reflect': 'ward', 'dr': 'ward', 'ctrl_immune': 'ward', 'multiscale': 'ward', 'guard_ally': 'ward',
+    'heal': 'bloom', 'cleanse': 'bloom',
+    'energy': 'surge', 'haste': 'surge', 'next_bonus': 'surge', 'echo': 'surge', 'echo_next': 'surge',
+    'kill_stack': 'surge', 'ramp': 'surge',
+    'drain': 'drain', 'root': 'chain', 'root_extend': 'chain', 'taunt': 'chain', 'pull': 'chain', 'beacon': 'chain',
+    'hunt': 'chain', 'push': 'quake', 'stun': 'quake', 'spikes': 'quake', 'leap': 'dash',
+}
+MARK_COLORS = {'burn': '#ff8a3c', 'toxin': '#b56ae0', 'shock': '#ffd84a', 'frost': '#86dcff'}
+REACTION_MOMENTS = {'blaze_toxin': ('burst', '#ff6a3c'), 'steam': ('steam', '#eef4f2'), 'shatter': ('shatter', '#a8e8ff'),
+                    'overload': ('overload', '#ffe066'), 'execution': ('execute', '#ff4a4a'),
+                    'spike_trap': ('quake', '#c0a47a'), 'resonance': ('surge', '#ffd86a'),
+                    'shield_bash': ('ward', '#8fd8ff'), 'tidal': ('bloom', '#6ad0ff'), 'venom_flurry': ('sigil', '#b56ae0')}
+
+
+def moment_specs(keys):
+    """{effect key: {'template', 'color', 'name', 'kind'}} for signature (sig:N) and reaction keys."""
+    out = {}
+    for key in keys:
+        if not isinstance(key, str):
+            continue
+        if key.startswith('sig:'):
+            try:
+                import arena_keywords as kw
+                import arena_signatures as sg
+                spec = sg.SIGNATURES[int(key[4:])]
+            except (KeyError, ValueError, ImportError):
+                continue
+            kinds = [fx[0] for fx in spec['fx']]
+            template = next((MOMENT_TEMPLATE[k] for k in kinds if k in MOMENT_TEMPLATE), 'burst')
+            first = spec['fx'][0]
+            color = (MARK_COLORS.get(first[1]) if first[0] == 'marks' else None) or \
+                kw.AXES[kw.KEYWORDS[spec['keyword']]['axis']]['color']
+            out[key] = {'template': template, 'color': color, 'name': spec['name'], 'kind': 'signature'}
+        elif key.startswith('reaction_') and key[9:] in REACTION_MOMENTS:
+            import arena_keywords as kw
+            template, color = REACTION_MOMENTS[key[9:]]
+            out[key] = {'template': template, 'color': color, 'name': kw.REACTIONS[key[9:]]['name'], 'kind': 'reaction'}
+    return out
 
 
 # ---------------------------------------------------------------- 端点辅助

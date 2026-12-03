@@ -238,6 +238,18 @@ const cases = {
     assert.equal(wplan.impacts.length, 1);
     const jolt = R.frame(wplan, R.toPlayback(wplan, t + 0.6)).items;
     assert.ok(jolt.some((it) => it.op === 'particle' && it.kind === 'debris'), 'collision dust');
+    // docs/87 §2: signature / reaction moments get a template visual where they fire
+    const sig = JSON.parse(JSON.stringify(copy));
+    sig.moments = {'sig:6': {template: 'burst', color: '#ff8a3c', name: '烈焰之翼', kind: 'signature'},
+                   'reaction_shatter': {template: 'shatter', color: '#a8e8ff', name: '碎冰', kind: 'reaction'}};
+    sig.events.push([t, t, 'effect', a, b, 'sig:6', {source: 'keyword', team: 0, kind: 'damage', label: '烈焰之翼', value: 20}]);
+    sig.events.push([t + 0.05, t + 0.05, 'effect', a, b, 'sig:6', {source: 'keyword', team: 0, kind: 'damage', label: '烈焰之翼', value: 20}]);
+    sig.events.push([t, t, 'effect', a, b, 'reaction_shatter', {source: 'reaction', team: 0, kind: 'damage', label: '碎冰', value: 30}]);
+    sig.events.sort((x, y) => x[0] - y[0]);
+    const splan = R.compile(sig, R.mergePacks(packs));
+    assert.deepEqual(splan.moments.map((m) => m.tpl).sort(), ['burst', 'shatter'], 'one visual per burst of identical events');
+    const mitems = R.frame(splan, R.toPlayback(splan, t + 0.2)).items.filter((it) => it.op === 'moment');
+    assert.deepEqual(mitems.map((it) => it.tpl).sort(), ['burst', 'shatter']);
     // docs/86 §6: weather on the ground and terrain ambience are drawn in world space
     const wet = JSON.parse(JSON.stringify(copy)); wet.weather = [[0, 'rain']];
     const wplan2 = R.compile(wet, R.mergePacks(packs)), witems = R.frame(wplan2, R.toPlayback(wplan2, t)).items;
