@@ -60,6 +60,10 @@ def after_native_cast(battle, unit, t, cast_index):
     item = FINISHED.get(getattr(unit, 'item_key', None), {})
     extension = item.get('weather_extension', 0.) if item.get('weather_kind') == kind else 0.
     duration = WINDOW_SECONDS + extension
+    if getattr(battle, 'ruleset', None) == 'arena_v4':
+        # docs/84 §11: machine weather lasts as long as a maker's, so a machine is a stand-in, not an upgrade.
+        from arena_engines import SUN_SECONDS, WEATHER_SECONDS
+        duration = (SUN_SECONDS if kind == 'sun' else WEATHER_SECONDS) + extension
     effective_at = round((math.floor((t + EPS) / TICK) + 1) * TICK, 10)
     request = {'source_idx': unit.idx, 'team': unit.team, 'weather': kind,
                'duration': duration, 'effective_at': effective_at,

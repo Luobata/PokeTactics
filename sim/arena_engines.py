@@ -3,7 +3,7 @@
 First version: 撞墙 (rock walls + collisions), 雨天 and 晴天 (weather windows made by
 native casts, attribute gains for matching types).
 
-* Walls: a maker's native hit (and every third basic hit) raises a rock wall next to its
+* Walls: a maker's native hit (and every second basic hit) raises a rock wall next to its
   target, behind it when that cell is free.  Walls block movement and knockback for both
   teams.  Impact units deal more damage to enemies standing next to a wall (贴墙), and a
   knockback stopped by a wall, the board edge or another unit is a collision: damage + stun.
@@ -18,12 +18,14 @@ EPS = 1e-9
 
 # ------------------------------------------------------------------ data
 WALL_SECONDS, WALL_HITS, WALL_COOLDOWN, WALLS_PER_TEAM = 10., 2, 0., 3
-PINNED_BONUS = .50          # impact units vs enemies next to a wall
-WALL_BASICS = 3             # makers also raise a wall on every third basic hit
+PINNED_BONUS = .70          # impact units vs enemies next to a wall
+WALL_BASICS = 2             # makers also raise a wall on every second basic hit
 COLLISION = {'wall': (.18, 1.), 'edge': (.06, .4), 'unit': (.06, .4)}   # max-HP fraction, stun seconds
 COLLISION_COOLDOWN = 2.     # per target
 WEATHER_SECONDS, WEATHER_PROTECT, AFTERGLOW = 6., 4., 2.
-RAIN_HASTE, SUN_HASTE = .20, .20
+SUN_SECONDS = 9.                  # sun makers' window (rain makers use WEATHER_SECONDS)
+RAIN_HASTE, SUN_HASTE = .20, .35
+RAIN_MARKS, SUN_MARKS = 1, 2      # extra shock (electric, rain) / burn (fire, sun) stacks per application
 
 # final species -> what its native skill provides
 WALL_MAKERS = (76, 208, 248)          # 隆隆岩, 大钢蛇, 班基拉斯
@@ -33,19 +35,19 @@ ROUTE_ONLY = {9: 'trait_rain_dish'}   # makers that need a route grant (piece.v4
 
 ENGINES = {
     'wall': {'name': '撞墙', 'provide': '岩墙', 'need': '击退',
-             'rule': '贴墙：敌人与岩墙相邻时，带〔冲击〕词条的单位对它伤害 +50%。'
+             'rule': '贴墙：敌人与岩墙相邻时，带〔冲击〕词条的单位对它伤害 +70%。'
                      '击退被岩墙、边界或单位挡住时发生碰撞：岩墙 18% 最大生命伤害并眩晕 1 秒，'
                      '边界或单位 6% 并眩晕 0.4 秒（同一目标 2 秒一次）。岩墙持续 10 秒，被撞 2 次后碎裂，双方都能利用。',
-             'make': '本命命中或每第 3 次普攻命中：在目标身后（被占则在侧面）立一格岩墙，每队最多 3 格',
+             'make': '本命命中或每第 2 次普攻命中：在目标身后（被占则在侧面）立一格岩墙，每队最多 3 格',
              'counter': '不要背靠岩墙或队友站位；远离边路；厚底靴免疫碰撞伤害'},
     'rain': {'name': '雨天', 'provide': '下雨', 'need': '水 / 电系',
              'rule': '雨天（全场共享）：水系攻速 +20%，远程水系射程 +1；电系施加的〔感电〕+1 层。'
                      '另有水、电系伤害 +10%，火系 −8%，水系每 5 秒回复 3% 生命。',
              'make': '施放本命后下雨 6 秒', 'counter': '放晴抢天气；对手的水、电系同样受益'},
     'sun': {'name': '晴天', 'provide': '放晴', 'need': '草 / 火系',
-            'rule': '晴天（全场共享）：草系攻速 +20%；火系施加的〔灼烧〕+1 层。'
+            'rule': '晴天（全场共享）：草系攻速 +35%；火系施加的〔灼烧〕+2 层。'
                     '另有火、草系伤害 +10%，水系 −8%，草系每 5 秒获得 15 能量。',
-            'make': '施放本命后放晴 6 秒', 'counter': '求雨抢天气；对手的草、火系同样受益'},
+            'make': '施放本命后放晴 9 秒', 'counter': '求雨抢天气；对手的草、火系同样受益'},
 }
 WEATHER_RULE = ('天气全场共享。新天气生效后的前 4 秒不会被相反天气覆盖（对方的请求顺延）；'
                 '相同天气会延长时间；天气结束后属性增益再保留 2 秒。')
@@ -328,10 +330,10 @@ def extra_marks(battle, source, key, t):
     types = _types(source)
     if key == 'shock' and 'ELECTRIC' in types and weather_on(battle, 'rain', t):
         battle.fx.ledger.add(source.team, 'engine', 'rain_shock', triggers=1)
-        return 1
+        return RAIN_MARKS
     if key == 'burn' and 'FIRE' in types and weather_on(battle, 'sun', t):
         battle.fx.ledger.add(source.team, 'engine', 'sun_burn', triggers=1)
-        return 1
+        return SUN_MARKS
     return 0
 
 
@@ -348,7 +350,8 @@ def _on_cast(battle, unit, t, cast_index=None, **_):
     if kind is None or not unit.alive or not _maker_ok(unit, final):
         return
     from arena_weather import request
-    if request(battle, unit, kind, WEATHER_SECONDS, t, cast_index, reason='engine_maker'):
+    if request(battle, unit, kind, SUN_SECONDS if kind == 'sun' else WEATHER_SECONDS, t, cast_index,
+               reason='engine_maker'):
         battle.fx.ledger.add(unit.team, 'engine', kind + '_make', triggers=1)
 
 
@@ -361,7 +364,7 @@ def _on_primary(battle, unit, target, t, cast_index=None, lost_hp=0, **_):
 
 
 def _on_basic(battle, unit, target, t, actual_hp=0, **_):
-    # Native casts are rare (about one per battle), so makers also raise a wall on every third basic hit.
+    # Native casts are rare (about one per battle), so makers also raise a wall on every second basic hit.
     if (_final(unit) not in WALL_MAKERS or getattr(unit.piece, 'engine_off', False) or not unit.alive
             or target is None or not target.alive or target.team == unit.team or actual_hp <= 0):
         return

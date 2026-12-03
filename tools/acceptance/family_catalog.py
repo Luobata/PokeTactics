@@ -90,7 +90,7 @@ def glossary():
                              sub=sum(1 for f in members if kw.FAMILY_AXES[f][1] == key)))
         axes.append(dict(id=axis, name=spec['name'], color=spec['color'], brief=spec['brief'], keywords=keys,
                          resonance=[dict(count=n, effect=text)
-                                    for n, text in zip(kw.RESONANCE_THRESHOLDS, kw.RESONANCE[axis])]))
+                                    for n, text in zip(kw.RESONANCE_THRESHOLDS, kw.resonance_for(PANEL_RULESET)[axis])]))
     reactions = [dict(id=rid, name=r['name'], keys=[_chip(k) for k in r['keys']], need=r['need'],
                       effect=r['effect']) for rid, r in kw.REACTIONS.items()]
     plans = []

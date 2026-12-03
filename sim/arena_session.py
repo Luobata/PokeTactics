@@ -554,7 +554,7 @@ def keywords_view(session, seen=()):
         tier = kw.resonance_levels({axis: counts[axis]})[axis]
         axes.append({'id': axis, 'name': spec['name'], 'color': spec['color'], 'brief': spec['brief'],
                      'count': counts[axis], 'tier': tier, 'thresholds': list(kw.RESONANCE_THRESHOLDS),
-                     'effects': list(kw.RESONANCE[axis]),
+                     'effects': list(kw.resonance_for(session.ruleset)[axis]),
                      'keywords': [{'id': k, 'name': kw.KEYWORDS[k]['name'], 'on_board': k in present}
                                   for k in kw.AXIS_KEYWORDS[axis]]})
     reactions = []

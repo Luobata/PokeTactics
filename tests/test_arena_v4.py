@@ -268,6 +268,40 @@ class TeachingLinkTest(unittest.TestCase):
         self.assertGreaterEqual(done, 4, 'bots field a maker together with units that cash it in')
 
 
+class RetuneTest(unittest.TestCase):
+    """docs/84 §11: engine payoffs, machine weather length and resonance (arena_v4 only)."""
+
+    def test_machine_weather_matches_the_makers(self):
+        import arena_engines
+        import arena_weather
+        b = combat.Battle([piece(7, 2)], [piece(1, 2)], random.Random(1), layout='back', ruleset='arena_v4',
+                          stat_mode='budget_v1', arena_teams=[[], []], positions_a=[(2, 4)], positions_b=[(2, 1)],
+                          arena_climate=[('calm', 0.)], learned_a=['rain_dance'])
+        unit = b.units[0]
+        b.events.append((0., 'cast', unit.idx, b.units[1].idx, 'arena_' + unit.ult_arch))
+        self.assertTrue(arena_weather.after_native_cast(b, unit, 0., len(b.events) - 1))
+        self.assertEqual(b._arena_weather_requests[-1]['duration'], arena_engines.WEATHER_SECONDS)
+        import techniques
+        rows = {r['id']: r for r in techniques.catalog('arena_v4')}
+        self.assertIn(f"{arena_engines.WEATHER_SECONDS:g}秒", rows['rain_dance']['description'])
+        self.assertIn(f"{arena_engines.SUN_SECONDS:g}秒", rows['sunny_day']['description'])
+        self.assertIn('12秒', {r['id']: r for r in techniques.catalog('arena_v3')}['rain_dance']['description'])
+
+    def test_resonance_text_follows_the_edition(self):
+        self.assertIn('+15%', kw.resonance_for('arena_v4')['suppression'][0])
+        self.assertIn('+8%', kw.resonance_for('arena_v3')['suppression'][0])
+        self.assertIs(kw.resonance_for('arena_v3'), kw.RESONANCE)
+
+    def test_engine_rule_text_matches_constants(self):
+        import arena_engines as eng
+        self.assertIn(f"+{round(eng.PINNED_BONUS * 100)}%", eng.ENGINES['wall']['rule'])
+        self.assertIn(f"第 {eng.WALL_BASICS} 次普攻", eng.ENGINES['wall']['make'])
+        self.assertIn(f"+{round(eng.SUN_HASTE * 100)}%", eng.ENGINES['sun']['rule'])
+        self.assertIn(f"+{eng.SUN_MARKS} 层", eng.ENGINES['sun']['rule'])
+        self.assertIn(f"{eng.SUN_SECONDS:g} 秒", eng.ENGINES['sun']['make'])
+        self.assertIn(f"+{round(eng.RAIN_HASTE * 100)}%", eng.ENGINES['rain']['rule'])
+
+
 class BattleScriptTest(unittest.TestCase):
     """The browser battle renderer needs a script for every arena edition.
 

@@ -751,8 +751,14 @@ def _attacker_side(battle, source, target, actual_hp, t, move, basic):
                 _book(battle, source, nxt[0], 'control.keystone', t, 'debuff', 1)
         if tier(battle, source.team, 'suppression') >= 2 and not vulnerable(target, t) \
                 and _ready(source, ('sup4', tid), t, 4.):
-            _vulnerate(battle, source, target, .12, 3., t)
+            _vulnerate(battle, source, target, .15 if battle.ruleset == 'arena_v4' else .12, 3., t)
             battle.fx.ledger.add(source.team, 'axis', 'axis_suppression_4', triggers=1)
+    elif (battle.ruleset == 'arena_v4' and target.kw_daunt_until > t + EPS
+          and tier(battle, source.team, 'suppression') >= 2 and not vulnerable(target, t)
+          and _ready(source, ('sup4', tid), t, 4.)):
+        # arena_v4: a daunted enemy counts too (docs/84 §11).
+        _vulnerate(battle, source, target, .15, 3., t)
+        battle.fx.ledger.add(source.team, 'axis', 'axis_suppression_4', triggers=1)
     if (battle.arena_terrain == 'embers' and source.kw_terrain == 'embers' and target.alive
             and _ready(source, ('embers', tid), t, 2.)):
         if add_marks(battle, source, target, 'burn', 1, t):
@@ -1186,10 +1192,11 @@ def damage_factors(battle, attacker, target, move, t):
     elif (exposed or ctrl) and tier(battle, team, 'suppression') >= 3:
         rows.append((team, 'reaction', 'execution', 1.25))
     member = attacker.kw_keys
+    v4 = battle.ruleset == 'arena_v4'      # docs/84 §11 retune
     if (exposed or ctrl) and tier(battle, team, 'suppression') >= 1 and _on_axis(member, 'suppression'):
-        rows.append((team, 'axis', 'axis_suppression_2', 1.08))
+        rows.append((team, 'axis', 'axis_suppression_2', 1.15 if v4 else 1.08))
     if (tier(battle, team, 'offense') >= 2 and _on_axis(member, 'offense') and target.hp < target.max_hp * .5):
-        rows.append((team, 'axis', 'axis_offense_4', 1.12))
+        rows.append((team, 'axis', 'axis_offense_4', 1.08 if v4 else 1.12))
     return rows
 
 

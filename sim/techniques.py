@@ -108,7 +108,11 @@ def catalog(ruleset=BASE_RULESET):
         linked = []
         for row in rows:
             extra = arena_engines.technique_view(row['id']) if row['id'] in ids else None
-            linked.append({**row, 'description': row['description'] + '【构筑】' + extra['link'], 'build': extra}
+            text = row['description']
+            if row['id'] in ('rain_dance', 'sunny_day'):
+                seconds = arena_engines.SUN_SECONDS if row['id'] == 'sunny_day' else arena_engines.WEATHER_SECONDS
+                text = text.replace('12秒', f'{seconds:g}秒')
+            linked.append({**row, 'description': text + '【构筑】' + extra['link'], 'build': extra}
                           if extra else row)
         rows = linked
     return [{**row, 'learn_types': sorted(_TYPE_REQUIREMENTS[row['id']] or []),

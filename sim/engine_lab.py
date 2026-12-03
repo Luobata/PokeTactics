@@ -19,9 +19,12 @@ if str(SIM) not in sys.path:
     sys.path.insert(0, str(SIM))
 
 
-def _init():
+def _init(overrides=()):
     import keyword_lab
     keyword_lab.RULESET = 'arena_v4'
+    import arena_engines
+    for key, value in overrides:          # --set NAME=VALUE sweeps (module constants of arena_engines)
+        setattr(arena_engines, key, type(getattr(arena_engines, key))(value))
 
 
 def _rosters():
@@ -82,12 +85,14 @@ def main(argv=None):
     ap.add_argument('--workers', type=int, default=8)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--engine', help='only this engine (wall / rain / sun)')
+    ap.add_argument('--set', action='append', default=[], help='override an arena_engines constant, NAME=VALUE')
     args = ap.parse_args(argv)
-    _init()
+    overrides = tuple(tuple(item.split('=', 1)) for item in args.set)
+    _init(overrides)
     import arena_engines as eng
     keys = [args.engine] if args.engine else list(eng.ENGINES)
     jobs = [(args.seed + i, key) for key in keys for i in range(args.battles)]
-    with Pool(args.workers, initializer=_init) as pool:
+    with Pool(args.workers, initializer=_init, initargs=(overrides,)) as pool:
         rows = pool.map(play, jobs, chunksize=max(1, len(jobs) // (args.workers * 8)))
     print('引擎    制造者开  制造者关   差值   ±95%   每场触发')
     for key in keys:

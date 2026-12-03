@@ -273,6 +273,21 @@ RESONANCE = {
     'offense': ('成员攻速 +10%；每第 4 次普攻追打 50%', '击倒后 2 格内队友 3 秒攻速 +30%；成员对半血以下目标直接伤害 +12%',
                 '成员的追打、溅射、回响每 2 次按自身属性叠 1 层异常'),
 }
+# arena_v4 resonance retune (docs/84 §11): suppression 2 / 4 were a net loss, offense 4 too strong.
+RESONANCE_V4 = {
+    **RESONANCE,
+    'suppression': ('成员施加的破绽、威压 +1 秒；成员对受控或带破绽的目标伤害 +15%',
+                    '成员命中受控或被威压、且无破绽的敌人时，施加 15% 破绽 3 秒',
+                    '处刑只需破绽或受控之一，加成 +25%'),
+    'offense': ('成员攻速 +10%；每第 4 次普攻追打 50%', '击倒后 2 格内队友 3 秒攻速 +30%；成员对半血以下目标直接伤害 +8%',
+                '成员的追打、溅射、回响每 2 次按自身属性叠 1 层异常'),
+}
+
+
+def resonance_for(ruleset):
+    return RESONANCE_V4 if ruleset == 'arena_v4' else RESONANCE
+
+
 # Item resonance tags (arena_item_synergy.TAG_ORDER) fold into axes.
 ITEM_TAG_AXIS = {'status': 'affliction', 'impact': 'position', 'arcane': 'tempo',
                  'guard': 'guard', 'strike': 'offense'}
