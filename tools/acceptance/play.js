@@ -1568,9 +1568,23 @@
       const detail = $("scout-unit-detail");
       detail?.focus({preventScroll: true});
       if (detail && panel.classList.contains("docked") && !window.matchMedia("(max-width: 1199px)").matches) panel.scrollTop = Math.max(0, detail.offsetTop - 92);
+      else if (detail && panel.classList.contains("docked") && revealScoutDetail(panel, detail)) { /* narrow sheet scrolled */ }
       else detail?.scrollIntoView({block: panel.classList.contains("docked") ? "start" : "nearest", behavior: "instant"});
     }
     else panel.scrollTop = 0;
+  }
+  // Narrow screens (phone / tablet sheet): the docked panel is its own scroller with sticky
+  // tools on top. Bring the tapped unit's detail right under the tools (docs/85 P1-M2).
+  function revealScoutDetail(panel, detail) {
+    const style = getComputedStyle(panel);
+    if (!/(auto|scroll)/.test(style.overflowY) || panel.scrollHeight <= panel.clientHeight + 1) return false;
+    const top = () => panel.getBoundingClientRect().top + panel.clientTop;
+    panel.scrollTop = Math.max(0, panel.scrollTop + detail.getBoundingClientRect().top - top());
+    // Scrolled that far the tools are stuck; their bottom edge is what covers the detail.
+    const tools = panel.querySelector(".scout-workspace-tools");
+    const cover = tools && getComputedStyle(tools).position === "sticky" ? tools.getBoundingClientRect().bottom : top();
+    panel.scrollTop = Math.max(0, panel.scrollTop - (cover + 8 - detail.getBoundingClientRect().top));
+    return true;
   }
   function openEnemyPiece(loc, returnFocus) {
     if (!state?.opponent) return;

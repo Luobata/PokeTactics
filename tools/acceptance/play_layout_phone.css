@@ -263,7 +263,15 @@
   z-index: var(--z-scout-docked, 42);
   border-radius: 18px 18px 0 0;
   padding: 14px 12px;
+  /* The dialog UA height:fit-content and the desktop sticky rule's align-self:start make
+     a fixed box content-tall: it ignores bottom, overflows to y=0 and never scrolls.
+     Stretch between top/bottom so the sheet is its own scroller (docs/85 P1-M2). */
+  height: auto;
+  align-self: stretch;
 }
+/* The sheet is the scroller and the site nav is hidden: the sticky tools pin to its top
+   edge instead of the desktop nav height (play.css top:72px covered the title, P2-M3). */
+.stage-ui.layout-phone dialog.scout-modal.docked .scout-workspace-tools { top: 0; }
 
 /* draft as a bottom sheet */
 .stage-ui.layout-phone .draft-overlay { place-items: end stretch; padding: 0; }
@@ -550,6 +558,10 @@
   }
   .stage-ui .battle-footer-actions .primary-button,
   .stage-ui .battle-footer-actions .text-button { min-height: 44px; }
+  /* One scroller: the dialog. The event list grows with the dialog instead of scrolling
+     inside it; the footer is the dialog's last in-flow child, so scrolled to the end the
+     last event sits right above it, never under it (docs/85 P1-M1). */
+  .stage-ui .battle-modal .battle-events { max-height: none; overflow: visible; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .stage-ui .battle-modal.modal {
@@ -564,4 +576,5 @@
   .stage-ui .battle-modal-heading,
   .stage-ui .battle-scoreboard { display: none; }
   .stage-ui .battle-screen canvas { max-height: calc(100dvh - 120px); width: auto; max-width: 100%; margin: 0 auto; display: block; }
+  .stage-ui .battle-modal .battle-events { max-height: none; overflow: visible; }
 }

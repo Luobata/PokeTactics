@@ -188,6 +188,29 @@ async function phone(browser, sid, viewport) {
   assert.ok(swallowed.clicked && swallowed.panel === 'bonds', `${tag}: the next tap after a cancelled long press works (${JSON.stringify(swallowed)})`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).userSelect), 'none', `${tag}: no text selection on long press`);
 
+  // Battle replay (docs/85 P1-M1): the dialog is the only scroller; scrolled to the end, the
+  // last 战场实况 row sits above the sticky footer instead of under it.
+  const replay = await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const dialog = document.getElementById('battle-dialog');
+    const box = document.getElementById('battle-events');
+    box.innerHTML = Array.from({length: 60}, (_, i) => `<div class="event past"><time>${i}.0s</time><span>事件 ${i}</span></div>`).join('');
+    dialog.showModal();
+    await frame();
+    const listScrolls = /(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 2;
+    const dialogScrolls = dialog.scrollHeight > dialog.clientHeight + 2;
+    dialog.scrollTop = dialog.scrollHeight;
+    await frame();
+    const last = box.lastElementChild.getBoundingClientRect();
+    const footer = dialog.querySelector('.battle-footer-actions').getBoundingClientRect();
+    dialog.close();
+    box.innerHTML = '';
+    return {listScrolls, dialogScrolls, lastBottom: last.bottom, footerTop: footer.top};
+  });
+  assert.ok(!replay.listScrolls, `${tag}: the event list does not scroll inside the replay dialog`);
+  assert.ok(replay.dialogScrolls, `${tag}: the replay dialog scrolls instead`);
+  assert.ok(replay.lastBottom <= replay.footerTop + 1, `${tag}: last event (bottom ${replay.lastBottom}) clears the footer (${replay.footerTop})`);
+
   assert.deepEqual(errors, [], `${tag}: no page errors`);
   await context.close();
 }

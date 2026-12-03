@@ -31,6 +31,7 @@
   const SIZES = ["peek", "half", "full"];
   const LANDSCAPE_QUERY = "(max-height: 520px) and (orientation: landscape)";
   const PHONE_QUERY = `(max-width: 760px), ${LANDSCAPE_QUERY}`;
+  const TABLET_PORTRAIT_QUERY = "(min-width: 761px) and (max-width: 960px) and (orientation: portrait)";
   const PREF_KEY = "poketactics.play.panel";
   const roleNames = {attack: "攻击型", defense: "防守型", support: "辅助型"};
 
@@ -86,8 +87,19 @@
     // display:none scroller ignores scrollTop and later restores its old offset.
     if (changed && $("drawer-body")) $("drawer-body").scrollTop = 0;
     if (options.focus) $("drawer-title")?.focus?.();
+    revealInlineDrawer(options);
     drawBoardCues();
     return true;
+  }
+
+  // Tablet portrait puts the drawer in a row under the board (play_layout.css, docs/85
+  // P1-T1). A panel the player asked for must not open out of sight below the fold.
+  function revealInlineDrawer(options) {
+    if (options.transient || !window.matchMedia?.(TABLET_PORTRAIT_QUERY)?.matches) return;
+    const drawer = $("stage-drawer");
+    const top = drawer?.getBoundingClientRect?.().top;
+    if (Number.isFinite(top) && typeof innerHeight === "number" && top > innerHeight - 240)
+      drawer.scrollIntoView?.({block: "start", behavior: "instant"});
   }
 
   function close() {

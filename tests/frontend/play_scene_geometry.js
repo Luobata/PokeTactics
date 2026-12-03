@@ -1,6 +1,7 @@
 /* Scene layout geometry (docs/68-scene-layout.md), measured in a real browser.
  * Rule: a panel opens right next to the dock button that opened it, and never
- * hides the board (or, in portrait, the board's own rows) it edits.
+ * hides the board (or, in portrait, the board's own rows) it edits. Tablet portrait
+ * and the scout-an-enemy checks come from docs/85 (P1-D1, P1-T1, P1-M2, P2-M3).
  * usage: node play_scene_geometry.js <base-url>   (needs the `playwright` package) */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -127,24 +128,109 @@ const checks = {
     assert.equal(full.size, 'full', `${tag}: the sheet still expands`);
     assert.ok(full.drawer.top < 120, `${tag}: expanded sheet covers most of the screen`);
   },
+  // Tablet portrait (docs/85 P1-T1): the drawer is a row under the board, never on top of
+  // the board, the HUD, 开始战斗 or the context bar — including on a first visit (shop open).
+  async tablet(page, tag) {
+    const first = await rects(page, 'shop');
+    assert.equal(first.panel, 'shop', `${tag}: a first visit still opens the shop`);
+    for (const panel of ['shop', 'bag', 'boost', 'journal']) {
+      const g = await openPanel(page, panel);
+      assert.match(g.classes, /layout-desktop/, tag);
+      assert.ok(g.drawer.top >= g.bench.bottom, `${tag} ${panel}: drawer (top ${g.drawer.top}) sits under the bench (${g.bench.bottom})`);
+      assert.ok(!overlaps(g.board, g.drawer) && !overlaps(g.fight, g.drawer), `${tag} ${panel}: drawer leaves board and fight visible`);
+      assert.ok(g.tileHit && g.fightHit, `${tag} ${panel}: board tile and 开始战斗 stay clickable`);
+    }
+    await openPanel(page, 'shop');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const hud = await page.evaluate(() => [...document.querySelectorAll('.stage-hud .hud-stat, .stage-hud .icon-button')]
+      .filter((el) => el.getClientRects().length).map((el) => {
+        const b = el.getBoundingClientRect();
+        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return {id: el.id || el.className, ok: Boolean(top && (el === top || el.contains(top)))};
+      }));
+    assert.ok(hud.length && hud.every((h) => h.ok), `${tag}: HUD stats and tools uncovered ${JSON.stringify(hud)}`);
+    // Select a shop card: the context bar's buttons are all clickable.
+    await page.locator('#shop [data-shop]').first().click();
+    await page.waitForSelector('#context-bar:not([hidden]) button');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const bar = await page.evaluate(() => [...document.querySelectorAll('#context-bar button')].filter((b) => b.getClientRects().length).map((el) => {
+      const b = el.getBoundingClientRect();
+      const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return {text: el.textContent.trim(), ok: Boolean(top && (el === top || el.contains(top)))};
+    }));
+    assert.ok(bar.length && bar.every((b) => b.ok), `${tag}: context bar buttons uncovered ${JSON.stringify(bar)}`);
+    await page.keyboard.press('Escape');
+  },
 };
+
+// Tapping an enemy unit (docs/85): wide screens keep the board and dock the scout panel in
+// the drawer column even when the drawer was closed (P1-D1); narrow sheets scroll the unit's
+// detail into view under the sticky tools and focus it (P1-M2), and those tools sit on the
+// sheet's own top edge, not under the hidden site nav (P2-M3).
+async function scoutEnemy(page, kind, tag) {
+  if (await page.locator('[data-close-panel]:visible').count()) await page.click('[data-close-panel]:visible');
+  await page.waitForFunction(() => !document.getElementById('stage-shell').getAttribute('data-panel'));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(120);
+  const enemy = page.locator('#enemy-board [data-enemy-loc]:has(img)').first();
+  assert.ok(await enemy.count(), `${tag}: the opponent shows units to scout`);
+  const y0 = await page.evaluate(() => scrollY);
+  await enemy.click();
+  await page.waitForSelector('#scout-dialog[open] #scout-unit-detail');
+  await page.waitForTimeout(150);
+  const g = await page.evaluate(() => {
+    const r = (el) => { const b = el.getBoundingClientRect(); return {left: b.left, top: b.top, right: b.right, bottom: b.bottom}; };
+    const panel = document.getElementById('scout-dialog');
+    const detail = document.getElementById('scout-unit-detail');
+    return {scrollY, panel: r(panel), board: r(document.getElementById('battlefield')), detail: r(detail),
+      tools: r(panel.querySelector('.scout-workspace-tools')), focused: document.activeElement === detail, vh: innerHeight,
+      scroller: panel.scrollHeight > panel.clientHeight && /(auto|scroll)/.test(getComputedStyle(panel).overflowY)};
+  });
+  if (kind === 'desktop') {
+    assert.ok(g.panel.left >= g.board.right - 1, `${tag}: scout docks right of the board (x ${g.panel.left} vs ${g.board.right})`);
+    assert.ok(g.panel.top < g.vh / 2, `${tag}: scout panel starts in the top half (${g.panel.top})`);
+    assert.equal(g.scrollY, y0, `${tag}: scouting does not scroll the page`);
+  } else {
+    assert.ok(g.scroller, `${tag}: the scout sheet is its own scroller`);
+    assert.ok(g.panel.bottom <= g.vh + 1, `${tag}: the scout sheet fits the viewport (bottom ${g.panel.bottom})`);
+    assert.ok(g.detail.top >= g.tools.bottom - 1, `${tag}: unit detail (top ${g.detail.top}) clears the sticky tools (${g.tools.bottom})`);
+    const visible = Math.min(g.detail.bottom, g.panel.bottom) - g.detail.top;
+    assert.ok(visible >= 160, `${tag}: ${Math.round(visible)}px of the unit detail visible`);
+    assert.ok(g.focused, `${tag}: the unit detail has focus`);
+    if (kind !== 'tablet') {
+      const title = await page.evaluate(() => {
+        const panel = document.getElementById('scout-dialog');
+        panel.scrollTop = 0;
+        const b = document.getElementById('scout-title').getBoundingClientRect();
+        const top = document.elementFromPoint(b.left + 20, b.top + b.height / 2);
+        return Boolean(top && top.closest('#scout-title'));
+      });
+      assert.ok(title, `${tag}: the scout title is not covered by the sticky tools`);
+    }
+  }
+  await page.click('#scout-close');
+  await page.waitForFunction(() => !document.getElementById('scout-dialog').open);
+}
 
 (async () => {
   const sid = await newGame();
   const browser = await launch();
   const errors = [];
   try {
-    for (const [width, height, kind] of [[1440, 900, 'desktop'], [1280, 720, 'desktop'], [844, 390, 'landscape'], [390, 844, 'portrait']]) {
+    for (const [width, height, kind] of [[1440, 900, 'desktop'], [1280, 720, 'desktop'], [820, 1180, 'tablet'], [844, 390, 'landscape'], [390, 844, 'portrait']]) {
       const page = await browser.newPage({viewport: {width, height}, hasTouch: kind !== 'desktop'});
       page.on('pageerror', (error) => errors.push(`${width}x${height}: ${error}`));
-      await page.addInitScript((slot) => {
+      // The tablet check is about a first visit: no saved panel, so the shop opens by default.
+      await page.addInitScript(([slot, firstVisit]) => {
         localStorage.setItem('poketactics.play.arena.slot', slot);
-        localStorage.setItem('poketactics.play.panel', 'closed');
-      }, sid);
+        if (firstVisit) localStorage.removeItem('poketactics.play.panel');
+        else localStorage.setItem('poketactics.play.panel', 'closed');
+      }, [sid, kind === 'tablet']);
       await page.goto(`${base}/play`);
       await page.waitForSelector('#ally-board [data-loc="g0,0"]');
       await page.waitForTimeout(300);
       await checks[kind](page, `${width}x${height}`);
+      await scoutEnemy(page, kind, `${width}x${height}`);
       await page.close();
     }
   } finally {

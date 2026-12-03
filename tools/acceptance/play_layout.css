@@ -1306,8 +1306,13 @@ body.portal-play.stage-ui .rail {
 .stage-ui .journal-actions { margin-top: 14px; }
 .stage-ui .stage-drawer .standings { max-height: none; }
 
-/* docked scout dialog takes the drawer slot so the board stays visible */
-.stage-ui .game-layout.scouting-open {
+/* docked scout dialog takes the drawer slot so the board stays visible.
+   `.stage-shell.scouting-open` ties the closed-drawer selector (`.stage-shell[data-panel=""]`,
+   0,4,0) and wins on source order, so scouting with the drawer closed still gets the
+   drawer column (docs/85 P1-D1). Same weight on purpose: the later tablet block and the
+   phone sheet (play_layout_phone.css) keep overriding it. */
+.stage-ui .game-layout.scouting-open,
+.stage-ui .game-layout.stage-shell.scouting-open {
   grid-template-columns: minmax(0, 1fr) var(--drawer-w) var(--dock-w);
   grid-template-areas: none;
 }
@@ -1422,21 +1427,50 @@ body.portal-play.stage-ui .rail {
 @media (min-width: 761px) and (max-width: 960px) {
   .stage-ui .game-layout.stage-shell,
   .stage-ui .game-layout.stage-shell[data-panel=""],
-  .stage-ui .game-layout.scouting-open {
+  .stage-ui .game-layout.scouting-open,
+  .stage-ui .game-layout.stage-shell.scouting-open {
     grid-template-columns: minmax(0, 1fr) var(--dock-w);
   }
   .stage-ui .stage-drawer,
   .stage-ui dialog.scout-modal.docked {
     position: fixed;
     top: calc(var(--nav-h) + 8px);
+    left: auto; /* the dialog UA inset-inline-start:0 would win over right */
     right: calc(14px + var(--dock-w) + var(--dock-gap));
     bottom: 8px;
     width: min(400px, 52vw);
     height: auto;
     max-height: none;
+    /* fixed + the desktop align-self:start = content-tall sheet that cannot scroll */
+    align-self: stretch;
     z-index: 35;
     box-shadow: -10px 0 30px #1b2c2440;
   }
+  /* the floating sheet is the scroller: tools pin to its top, not the nav height */
+  .stage-ui dialog.scout-modal.docked .scout-workspace-tools { top: 0; }
+}
+/* Tablet portrait (e.g. 820×1180): a floating drawer would cover two thirds of the
+   board, the gold HUD, 开始战斗 and the context bar, while the bottom of the screen
+   sits empty. The drawer becomes a full-width row under the board instead: nothing
+   can overlap, the panel fills the spare height and scrolls with the page (one
+   scroller, no inner scroll). Landscape 761–960 keeps the floating drawer (docs/85 P1-T1). */
+@media (min-width: 761px) and (max-width: 960px) and (orientation: portrait) {
+  .stage-ui .game-layout.stage-shell > .stage-drawer {
+    position: relative;
+    grid-column: 1;
+    grid-row: 2;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    width: auto;
+    height: auto;
+    max-height: none;
+    z-index: auto;
+    box-shadow: 0 8px 26px #22372e1f;
+    scroll-margin-top: calc(var(--nav-h) + 8px);
+  }
+  .stage-ui .game-layout.stage-shell > .stage-drawer .drawer-body { overflow: visible; }
+  .stage-ui .stage-drawer .shop-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
 
 /* Phone layout: play_layout_phone.css (moved out unchanged, docs/74). */
