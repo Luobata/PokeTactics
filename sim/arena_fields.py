@@ -55,8 +55,11 @@ def expire(battle, t):
                     battle._emit_state(target, t)
 
 
-def place_rocks(battle, unit, target, t, cast_index=None):
+def place_rocks(battle, unit, target, t, cast_index=None, max_cells=3):
     if not battle._arena_on or not unit.alive:
+        return None
+    limit = max(0, int(max_cells))
+    if limit <= 0:
         return None
     expire(battle, t)
     dx, dy = target.pos[0] - unit.pos[0], target.pos[1] - unit.pos[1]
@@ -66,7 +69,7 @@ def place_rocks(battle, unit, target, t, cast_index=None):
         (1 if dx > 0 else -1, 0), (0, -1 if unit.team == 0 else 1))
     cells = [target.pos] + [(target.pos[0] + x, target.pos[1] + y) for x, y in directions]
     cells = list(dict.fromkeys(cell for cell in cells
-                              if 0 <= cell[0] < battle.cols and 0 <= cell[1] < battle.rows))[:3]
+                              if 0 <= cell[0] < battle.cols and 0 <= cell[1] < battle.rows))[:limit]
     previous = [field for field in _fields(battle) if field['team'] == unit.team]
     refreshed = [cell for cell in cells if any(cell in field['cells'] for field in previous)]
     # Replacing the team's footprint preserves the three-cell cap. A refresh

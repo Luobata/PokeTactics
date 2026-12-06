@@ -137,24 +137,21 @@ class UnreadParamAuditTest(unittest.TestCase):
         self.assertEqual(set(c['reactions_fired']), set(kw.REACTIONS))
         self.assertEqual(c['signatures_fired_count'], len(sg.SIGNATURES))
 
-    def test_detects_field_link_and_field_deepen_cells(self):
-        # Required benchmark from report §4.3: 撒钉 cells=1 & 扩张 cells=3
-        sading = self.unread_map.get(('arena_keywords.TEMPLATES', 'field.link', 'cells'))
-        self.assertIsNotNone(sading, 'must report 撒钉 (field.link) cells=1 as unread')
-        self.assertEqual(sading['entry_name'], '撒钉')
-        self.assertEqual(sading['value'], 1)
-        self.assertTrue(sading['location'].startswith('sim/arena_keywords.py:'), sading['location'])
-
-        kuozhang = self.unread_map.get(('arena_keywords.TEMPLATES', 'field.deepen', 'cells'))
-        self.assertIsNotNone(kuozhang, 'must report 扩张 (field.deepen) cells=3 as unread')
-        self.assertEqual(kuozhang['entry_name'], '扩张')
-        self.assertEqual(kuozhang['value'], 3)
-        self.assertTrue(kuozhang['location'].startswith('sim/arena_keywords.py:'), kuozhang['location'])
+    def test_all_keyword_template_params_are_read(self):
+        # Route B step 2 prerequisite: all 72 TEMPLATES (100 params), including former
+        # benchmarks 撒钉 (field.link.cells) and 扩张 (field.deepen.cells), are now read.
+        self.assertNotIn(('arena_keywords.TEMPLATES', 'field.link', 'cells'), self.unread_map)
+        self.assertNotIn(('arena_keywords.TEMPLATES', 'field.deepen', 'cells'), self.unread_map)
+        tmpl_unread = [u for u in self.result['unread'] if u['source'] == 'arena_keywords.TEMPLATES']
+        self.assertEqual(tmpl_unread, [])
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 100)
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['read'], 100)
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['unread'], 0)
 
     def test_per_source_unread_counts_and_key_findings(self):
-        # arena_keywords: all 100 TEMPLATES params, 5/14 REACTIONS, 4 KEYWORDS.stack, 5 ZONES.cap, 20 INSPIRATION
+        # arena_keywords: 0/100 TEMPLATES, 5/14 REACTIONS, 4 KEYWORDS.stack, 5 ZONES.cap, 20 INSPIRATION
         self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 100)
-        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['unread'], 100)
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['unread'], 0)
 
         self.assertEqual(self.by_source['arena_keywords.REACTIONS']['declared'], 14)
         unread_rx = {
@@ -200,7 +197,8 @@ class UnreadParamAuditTest(unittest.TestCase):
         })
 
         # Fully-read content tables (0 unread)
-        for src in ('arena_depth.COMPONENT_STATS', 'arena_bonds.ELEMENT_TIERS',
+        for src in ('arena_keywords.TEMPLATES',
+                    'arena_depth.COMPONENT_STATS', 'arena_bonds.ELEMENT_TIERS',
                     'arena_bonds.TACTICS', 'arena.AUGMENTS',
                     'arena_traits.TRAITS', 'arena_traits._TACTICAL_DEFAULTS'):
             self.assertEqual(self.by_source[src]['unread'], 0, src)
@@ -211,10 +209,11 @@ class UnreadParamAuditTest(unittest.TestCase):
         self.assertIn(('arena_gen3.GEN3_TRAITS', '256:trait_blaze', 'fraction'), self.unread_map)
         self.assertEqual(self.by_source['arena_gen3.GEN3_TRAITS']['unread'], 1)
 
-        # Totals ratchet
+        # Totals ratchet (144 -> 44 after wiring all 100 TEMPLATES params)
         s = self.result['summary']
         self.assertEqual(s['total_declared'], 701)
-        self.assertEqual(s['total_unread'], 144)
+        self.assertEqual(s['total_read'], 657)
+        self.assertEqual(s['total_unread'], 44)
 
     def test_every_unread_entry_resolves_to_existing_file_and_line(self):
         for item in self.result['unread']:

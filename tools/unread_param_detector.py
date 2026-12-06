@@ -1120,11 +1120,30 @@ def render_markdown_report(result):
     s = result['summary']
     c = result['coverage']
     sig_t = result['signature_tuple_audit']
+    src_map = {row['source']: row for row in result['by_source']}
+    tmpl_row = src_map['arena_keywords.TEMPLATES']
+    tmpl_done = tmpl_row['unread'] == 0
+
+    subtitle = (
+        '> 2026-12-06 · 路线 B 第 2 步前置改造复核：72 条词条升星模板（`TEMPLATES`，100 参数）已全部改为读取参数表，战斗行为与改前 100% 等价'
+        if tmpl_done else
+        '> 2026-12-06 · 只做检测与报告，不修改任何游戏数值与规则（路线 B 第 1 步）'
+    )
+    benchmark_line = (
+        '- **标杆验证**：原标杆项 `field.link`（撒钉）与 `field.deepen`（扩张）的 `cells` 参数已由 `sim/arena_v3.py` 传入 `sim/arena_fields.py:place_rocks(..., max_cells=...)` 真实读取，**不再出现在未读清单中**；`arena_keywords.TEMPLATES` 全部 100 个参数未读数已从 `100 → 0`（详见 `reports/keyword-templates-params-2026-12-06.md`）。'
+        if tmpl_done else
+        '- **标杆验证**：明确检出 `field.link`（**撒钉 `cells`**，`sim/arena_keywords.py:416`）与 `field.deepen`（**扩张 `cells`**，`sim/arena_keywords.py:415`）。'
+    )
+    tmpl_arch_line = (
+        f'  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `{tmpl_row["declared"]}` 个声明参数 **0 个未读（100% 读取）**——`sim/arena_v3.py` 与 `sim/arena_fields.py` 均通过 `_tp()` 实时读取 `TEMPLATES` 参数表（表值与现网行为存在差异的条目已保持现网玩法并整理至 `reports/keyword-templates-params-2026-12-06.md` 待拍板）。'
+        if tmpl_done else
+        f'  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `{tmpl_row["declared"]}` 个声明参数有 `{tmpl_row["unread"]}` 个未被战斗规则读取。'
+    )
 
     lines = [
         '# PokeTactics 内容表未读参数检测报告',
         '',
-        '> 2026-12-06 · 只做检测与报告，不修改任何游戏数值与规则（路线 B 第 1 步）',
+        subtitle,
         f'> 运行样本：固定种子共 {s["battles"]} 场真实 `combat.Battle` 对局'
         f'（`arena_v3` 主批次 {s["main_v3_battles"]} 场，种子 `{s["seed_ranges"]["main_v3"][0]}..{s["seed_ranges"]["main_v3"][1]}`；'
         f'`arena_v4` {s["v4_battles"]} 场，种子 `{s["seed_ranges"]["v4"][0]}..{s["seed_ranges"]["v4"][1]}`；'
@@ -1136,9 +1155,9 @@ def render_markdown_report(result):
         f'- **声明参数总数**：`{s["total_declared"]}` 个（覆盖 {len(result["by_source"])} 类内容表）',
         f'- **已被规则代码读取**：`{s["total_read"]}` 个（`{100.0 * s["total_read"] / s["total_declared"]:.1f}%`）',
         f'- **从未被规则代码读取**：**`{s["total_unread"]}` 个（`{100.0 * s["total_unread"] / s["total_declared"]:.1f}%`）**',
-        '- **标杆验证**：明确检出 `field.link`（**撒钉 `cells=1`**，`sim/arena_keywords.py:416`）与 `field.deepen`（**扩张 `cells=3`**，`sim/arena_keywords.py:415`）。',
+        benchmark_line,
         '- **架构对比**：',
-        '  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `100` 个声明参数 **100% 未被战斗规则读取**——`sim/arena_v3.py` 全部以字面量硬编码实现。',
+        tmpl_arch_line,
         '  - `arena_signatures.SIGNATURES`（73 条 `_sig(...)`）采用声明式引擎执行，顶层 `201` 个玩法参数 **0 个未读（100% 读取）**；进一步对 `fx`/`cond` 元组元素插桩（共 '
         f'`{sig_t["declared"]}` 项）也仅有 `{len(sig_t["unread"])}` 项未读（见第 4 节）。',
         '  - `arena_keywords.REACTIONS` 有 `5/14` 参数未读；`KEYWORDS.stack`（`4/4`）、`ZONES.cap`（`5/5`）与 3★ 反应灵感 `params`（`20/20`）均未在战斗规则中读取。',
@@ -1210,13 +1229,13 @@ def render_markdown_report(result):
         grouped[item['source']].append(item)
 
     unread_notes = {
-        ('arena_keywords.TEMPLATES', 'field.link', 'cells'): '标杆项：`place_rocks` 固定铺最多 3 格（`sim/arena_fields.py:69`），不读 `cells=1`',
-        ('arena_keywords.TEMPLATES', 'field.deepen', 'cells'): '标杆项：`place_rocks` 固定铺最多 3 格（`sim/arena_fields.py:69`），不读 `cells=3`',
-        ('arena_keywords.REACTIONS', 'blaze_toxin', 'min'): '`arena_v3.py:418` 硬编码 `>= 3`（仅离线 `keyword_amplify.py:185` 读取）',
-        ('arena_keywords.REACTIONS', 'execution', 'bonus'): '`arena_v3.py:1191` 硬编码 `.40`（仅离线 `keyword_amplify.py:136` 读取）',
-        ('arena_keywords.REACTIONS', 'resonance', 'echo'): '`arena_v3.py:898` 硬编码 `.30`（仅离线 `keyword_amplify.py:223` 读取）',
-        ('arena_keywords.REACTIONS', 'spike_trap', 'mult'): '`arena_v3.py:481` 硬编码 `.05 * max_hp`，完全未使用 `mult=2.0`',
-        ('arena_keywords.REACTIONS', 'venom_flurry', 'stacks'): '`arena_v3.py:642` 硬编码 `1`（仅离线 `keyword_amplify.py:280` 读取）',
+        ('arena_keywords.TEMPLATES', 'field.link', 'cells'): '标杆项：`place_rocks` 未读 `cells`',
+        ('arena_keywords.TEMPLATES', 'field.deepen', 'cells'): '标杆项：`place_rocks` 未读 `cells`',
+        ('arena_keywords.REACTIONS', 'blaze_toxin', 'min'): '`arena_v3.py:447` 硬编码 `>= 3`（仅离线 `keyword_amplify.py:185` 读取）',
+        ('arena_keywords.REACTIONS', 'execution', 'bonus'): '`arena_v3.py:1269` 硬编码 `.40`（仅离线 `keyword_amplify.py:136` 读取）',
+        ('arena_keywords.REACTIONS', 'resonance', 'echo'): '`arena_v3.py:945` 硬编码 `.30`（仅离线 `keyword_amplify.py:223` 读取）',
+        ('arena_keywords.REACTIONS', 'spike_trap', 'mult'): '`arena_v3.py:510` 硬编码 `.05 * max_hp`，完全未使用 `mult=2.0`',
+        ('arena_keywords.REACTIONS', 'venom_flurry', 'stacks'): '`arena_v3.py:678` 硬编码 `1`（仅离线 `keyword_amplify.py:280` 读取）',
         ('items.FINISHED', 'clarity_charm', 'shield_duration'): '`arena_combinations.grant_shield` 硬编码 `3.` 秒（`sim/arena_combinations.py:133,141`）',
         ('items.FINISHED', 'metronome', 'max_stacks'): '`arena_offense.after_basic` 硬编码 `min(3, ...)`（`sim/arena_offense.py:90`）',
         ('items.FINISHED', 'metronome', 'duration'): '`arena_offense.after_basic` 硬编码 `4.` 秒（`sim/arena_offense.py:95,99`）',
@@ -1232,7 +1251,7 @@ def render_markdown_report(result):
         'arena_keywords.TEMPLATES': '`arena_v3.py` 全部以字面量硬编码，未读取 `_t(...)` 的 `params`',
         'arena_keywords.KEYWORDS': '`arena_v3.py` 另行定义 `MARK_CAP` / `BURN_WEAKEN` 等常量，不读 `KEYWORDS.stack`',
         'arena_keywords.ZONES': '战斗结算未施加乘区上限（仅离线模型 `keyword_amplify.py:140` 读取）',
-        'arena_keywords.INSPIRATION': '`arena_v3.py:442-443` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率',
+        'arena_keywords.INSPIRATION': '`arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率',
     }
 
     for src in SOURCE_ORDER:
