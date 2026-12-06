@@ -902,6 +902,23 @@ class Handler(SimpleHTTPRequestHandler):
                 "pool": studio_build_graph.export_build_pool(),
                 "presets": studio_build_graph.PRESET_BUILDS,
             }, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/fx-catalog":
+            import studio_specs
+            recipes = studio_specs.load_fx_catalog()
+            return self._json({
+                "ok": True,
+                "count": len(recipes),
+                "recipes": recipes,
+                "fx_studio_url": "http://127.0.0.1:4173",
+            }, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/fx-thumbnail":
+            import studio_specs
+            recipe_id = (qs.get("recipe", [""])[0] or "").strip()
+            el_type = (qs.get("type", ["FIRE"])[0] or "FIRE").strip().upper()
+            thumb_path = studio_specs.resolve_fx_thumbnail(recipe_id, el_type)
+            if thumb_path is None or not thumb_path.is_file():
+                return self._json({"ok": False, "error": f"未找到特效缩略图：{recipe_id}"}, 404)
+            return self._static_bytes(thumb_path.read_bytes(), "image/png", "public, max-age=3600")
         elif parsed.path == "/api/studio/proposals":
             import studio_specs
             return self._json({"ok": True, "proposals": studio_specs.list_proposals()}, 200, {"Cache-Control": "no-store"})

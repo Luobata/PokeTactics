@@ -1605,7 +1605,8 @@ def compile_signature(
 
     fx_tuples: list[tuple[Any, ...]] = []
     fx_recipes: list[str] = []
-    for eff in spec['effects']:
+    fx_by_effect: list[dict[str, Any]] = []
+    for idx, eff in enumerate(spec['effects']):
         ekey = eff['do']
         edef = EFFECTS[ekey]
         order = edef.get('param_order', ())
@@ -1615,6 +1616,12 @@ def compile_signature(
         fx_tuples.append((ekey, *vals))
         if eff.get('fx'):
             fx_recipes.append(eff['fx'])
+            fx_by_effect.append({
+                'index': idx,
+                'do': ekey,
+                'to': eff.get('to'),
+                'fx': eff['fx'],
+            })
 
     limits = spec.get('limits') or {}
     core_raw = spec.get('core')
@@ -1644,7 +1651,129 @@ def compile_signature(
     }
     if include_fx_meta and fx_recipes:
         compiled['fx_recipes'] = tuple(fx_recipes)
+        compiled['fx_by_effect'] = tuple(fx_by_effect)
     return compiled
+
+
+FX_THUMB_CACHE_DIR = ROOT / '.build' / 'studio' / 'fx-thumbnails'
+GAME_KIT_ROOT = Path('/data00/home/yaochenghao/luobata/game-kit')
+GAME_KIT_THUMBS_DIR = GAME_KIT_ROOT / 'data' / 'poketactics-fx' / 'thumbnails'
+
+
+def safe_fx_thumb_name(recipe_id: str) -> str:
+    return re.sub(r'[^A-Za-z0-9_.-]+', '_', recipe_id) + '.png'
+
+
+def load_fx_catalog() -> list[dict[str, Any]]:
+    """Return metadata for all local assets/vfx recipes (core + skills) with fx-preview thumbnail URLs."""
+    vfx_dir = ROOT / 'assets' / 'vfx'
+    packs: dict[str, dict[str, Any]] = {}
+    all_recipes: dict[str, dict[str, Any]] = {}
+    for pack_name in ('core', 'skills'):
+        fp = vfx_dir / f'{pack_name}.json'
+        if not fp.is_file():
+            continue
+        data = json.loads(fp.read_text(encoding='utf-8'))
+        packs[pack_name] = data
+        for rid, rspec in (data.get('recipes') or {}).items():
+            all_recipes[rid] = rspec
+
+    def _root_base(rid: str) -> str:
+        cur = rid
+        seen = set()
+        while cur in all_recipes and all_recipes[cur].get('extends') and cur not in seen:
+            seen.add(cur)
+            cur = all_recipes[cur]['extends']
+        return cur
+
+    rows: list[dict[str, Any]] = []
+    for pack_name in ('core', 'skills'):
+        data = packs.get(pack_name)
+        if not data:
+            continue
+        for rid, rspec in sorted((data.get('recipes') or {}).items()):
+            layers = list(rspec.get('layers') or []) + list(rspec.get('add') or [])
+            shapes = []
+            for lyr in layers:
+                sh = lyr.get('shape')
+                if sh and sh not in shapes:
+                    shapes.append(sh)
+            cat = 'category' if rid.startswith('cat.') else ('skill' if rid.startswith('skill.') else 'core')
+            base_id = _root_base(rid)
+            direct_thumb = GAME_KIT_THUMBS_DIR / safe_fx_thumb_name(rid)
+            base_thumb = GAME_KIT_THUMBS_DIR / safe_fx_thumb_name(base_id)
+            rows.append({
+                'id': rid,
+                'pack': pack_name,
+                'category': cat,
+                'extends': rspec.get('extends'),
+                'base': base_id,
+                'note': str(rspec.get('note') or ''),
+                'layers': len(layers),
+                'shapes': shapes[:4],
+                'thumb_url': f'/api/studio/fx-thumbnail?recipe={rid}',
+                'prebuilt': direct_thumb.is_file() or base_thumb.is_file(),
+            })
+    return rows
+
+
+def resolve_fx_thumbnail(recipe_id: str, element_type: str = 'FIRE', *, render_on_miss: bool = True) -> Path | None:
+    """Resolve or render a PixiJS v8 `fx-preview` PNG thumbnail strip for `recipe_id`."""
+    if not isinstance(recipe_id, str) or not re.match(r'^[A-Za-z0-9_.:-]{1,64}$', recipe_id):
+        return None
+    el = re.sub(r'[^A-Z]', '', str(element_type or 'FIRE').upper()) or 'FIRE'
+    fname = safe_fx_thumb_name(recipe_id)
+
+    # 1. Pre-rendered game-kit fx-preview thumbnail strip (instant!)
+    if el == 'FIRE':
+        prebuilt = GAME_KIT_THUMBS_DIR / fname
+        if prebuilt.is_file():
+            return prebuilt
+
+    # 2. Local server cache
+    type_dir = FX_THUMB_CACHE_DIR / el
+    cached = type_dir / fname
+    if cached.is_file():
+        return cached
+
+    # 3. Generate on-demand via game-kit fx-thumbnails (PixiJS v8 fx-preview)
+    if render_on_miss and (GAME_KIT_ROOT / 'tools' / 'fx-thumbnails.ts').is_file():
+        import subprocess
+        type_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            proc = subprocess.run(
+                [
+                    'npx', 'tsx', 'tools/fx-thumbnails.ts',
+                    '--recipes', recipe_id,
+                    '--type', el,
+                    '--out', str(type_dir),
+                ],
+                cwd=str(GAME_KIT_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            if proc.returncode == 0 and cached.is_file():
+                return cached
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # 4. Graceful fallback to inherited base prebuilt thumbnail
+    vfx_dir = ROOT / 'assets' / 'vfx'
+    recipes_map: dict[str, dict[str, Any]] = {}
+    for pname in ('core', 'skills'):
+        fp = vfx_dir / f'{pname}.json'
+        if fp.is_file():
+            recipes_map.update(json.loads(fp.read_text(encoding='utf-8')).get('recipes') or {})
+    cur = recipe_id
+    seen = set()
+    while cur in recipes_map and cur not in seen:
+        seen.add(cur)
+        cand = GAME_KIT_THUMBS_DIR / safe_fx_thumb_name(cur)
+        if cand.is_file():
+            return cand
+        cur = recipes_map[cur].get('extends') or ''
+    return None
 
 
 def spec_route_final(spec: dict[str, Any]) -> int:

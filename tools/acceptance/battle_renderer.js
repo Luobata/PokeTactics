@@ -716,7 +716,16 @@
       if (last != null && row[0] - last < 0.2) continue;      // one visual per burst of identical events
       seen.set(row[5], row[0]);
       const spec = specs[row[5]];
-      plan.moments.push({ t: row[0], src: row[3], tgt: row[4], tpl: spec.template, color: spec.color, kind: spec.kind });
+      const fxList = Array.isArray(spec.fx_recipes)
+        ? spec.fx_recipes.filter(Boolean)
+        : spec.fx ? [spec.fx] : [];
+      plan.moments.push({
+        t: row[0], src: row[3], tgt: row[4], tpl: spec.template, color: spec.color, kind: spec.kind,
+        fx: spec.fx || fxList[0] || null,
+        fx_recipes: fxList,
+        effect_fx: Array.isArray(spec.effect_fx) ? spec.effect_fx : [],
+        name: spec.name || "",
+      });
     }
     plan.impacts = (plan.script.events || []).filter((row) => row[2] === "effect" && typeof row[5] === "string" && row[5].startsWith("engine_collision"))
       .map((row) => ({ t: row[0], unit: row[4], wall: row[5] === "engine_collision_wall" }));
@@ -1306,17 +1315,59 @@
           r: 3 + 2 * (1 - age), color: "#ffb060", alpha: 0.75 * (1 - age), layer: 3 });
       }
     }
-    // signature / reaction moments (docs/87 §2)
-    for (const m of plan.moments || []) {
-      const dur = MOMENT_SECONDS[m.tpl] || 0.8, age = s - m.t;
-      if (age < 0 || age > dur) continue;
+    // signature / reaction moments (docs/87 §2 + Phase 3 per-effect VFX recipe playback)
+    const momentVfx = [];
+    const knownRecipes = (plan.pack && plan.pack.vfx && plan.pack.vfx.recipes) || {};
+    for (let mi = 0; mi < (plan.moments || []).length; mi++) {
+      const m = plan.moments[mi];
       const src = plan.units[m.src], tgt = plan.units[m.tgt] || src;
       if (!src && !tgt) continue;
+      const boundRecipes = (m.fx_recipes || []).filter((rid) => Boolean(rid && knownRecipes[rid]));
+      if (boundRecipes.length > 0) {
+        const actorUnit = src || tgt;
+        const targetUnit = tgt || src;
+        const elType = actorUnit.type || "NORMAL";
+        for (let rIdx = 0; rIdx < boundRecipes.length; rIdx++) {
+          const recipeId = boundRecipes[rIdx];
+          const t0 = m.t + rIdx * 0.14;
+          if (s < t0 - 0.15 || s > t0 + 0.95) continue;
+          const fam = pickFamily(plan.pack, { type: elType, recipeId, melee: Boolean(actorUnit.melee) });
+          const synth = {
+            i: 900000 + mi * 16 + rIdx,
+            actor: actorUnit.idx,
+            target: targetUnit.idx,
+            type: elType,
+            recipe: recipeId,
+            family: fam,
+            start: t0 - 0.12,
+            release: t0 - 0.05,
+            impact: t0,
+            end: t0 + 0.56,
+            isCast: true,
+            ult: false,
+            secondary: false,
+            terrain: false,
+            ko: false,
+            outcomes: [],
+          };
+          emitAction(plan, synth, s, p, items, momentVfx);
+        }
+        // Subtle caster flash ties the bound VFX recipe back to the signature owner
+        const age = s - m.t;
+        if (age >= 0 && age <= 0.35) {
+          const A = bodyCenter(plan, actorUnit, s, 0.45);
+          items.push({ op: "glow", x: A.x, y: A.y, r: 34 * (1 - age / 0.35) + 8, color: m.color || "#ffd84a", alpha: 0.55 * (1 - age / 0.35), layer: 6 });
+        }
+        continue;
+      }
+      const dur = MOMENT_SECONDS[m.tpl] || 0.8, age = s - m.t;
+      if (age < 0 || age > dur) continue;
       const A = bodyCenter(plan, src || tgt, s, 0.45), B = bodyCenter(plan, tgt || src, s, 0.45);
       const foot = unitFoot(plan, tgt || src, s);
       items.push({ op: "moment", tpl: m.tpl, color: m.color, kind: m.kind, k: age / dur, ax: A.x, ay: A.y, bx: B.x, by: B.y,
         scale: (foot.scale || 1) * 1.25, seed: hash(m.t, m.src, m.tgt), layer: 6 });
     }
+    for (const mv of momentVfx) items.push(mv);
     // collisions (docs/84): a dust burst and shockwave where the target slammed into a wall / edge / unit
     for (const hit of plan.impacts) {
       const age = s - hit.t;
