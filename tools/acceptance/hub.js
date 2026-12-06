@@ -517,6 +517,7 @@
       { href: '/animation-editor?mode=arena', name: '竞技动作编辑器', description: '当前战场双栏调参对照、逐帧定位与预设导入导出。', symbol: '↝' }
     ] },
     { id: 'simulation', name: '模拟与对战', note: '验证阵容，复现战斗', items: [
+      { href: '/studio', name: '玩法与构筑编辑器', description: '用积木改写 73 条专属机制，同种子原版/改版并排回放并定位触发与落空原因。', symbol: 'ST' },
       { href: '/scenarios?mode=arena', name: '竞技场景验收', description: '查看当前竞技的分件动作、岩钉击退、异常追击与治疗防守场景。', symbol: 'SC' },
       { href: '/match', name: '经典对局模拟', description: '经典规则的八人对局与战斗模拟。', symbol: 'VS' },
       { href: '/experiments', name: '经典对照实验台', description: '运行经典系统开关实验，读取已有规则验证结果。', symbol: 'EX' }

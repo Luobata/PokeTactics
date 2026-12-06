@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>玩法与构筑编辑器 · PokeTactics</title>
+  <link rel="stylesheet" href="/studio/assets/build_studio.css">
+  <script src="/play/assets/battle_renderer.js" defer></script>
+  <script src="/studio/assets/build_studio.js" defer></script>
+</head>
+<body>
+  <header class="st-top">
+    <div class="st-top-inner">
+      <div class="st-brand">
+        <span class="st-pixel" aria-hidden="true"></span>
+        <div>
+          <div class="st-eyebrow">POKETACTICS · GAMEPLAY &amp; BUILD STUDIO (PHASE 1)</div>
+          <strong>玩法与构筑编辑器</strong>
+        </div>
+      </div>
+      <nav class="st-nav" aria-label="相关入口">
+        <a href="/design">战术图鉴</a>
+        <a href="/animation-workbench">动画工作台</a>
+        <a href="/tools">工具箱</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="st-main">
+    <div class="st-banner">
+      <p id="st-status" class="st-status" role="status" aria-live="polite">正在加载 73 条专属机制与封闭积木词表…</p>
+    </div>
+
+    <div class="st-grid">
+      <!-- Left: Effect Builder -->
+      <section class="st-col" aria-label="机制积木编辑器">
+        <!-- 01. Picker + Live Card -->
+        <div class="st-panel">
+          <div class="st-panel-head">
+            <h2>01 / 选择专属机制</h2>
+            <small id="st-count">读取中…</small>
+          </div>
+          <div class="st-body st-picker-grid">
+            <div class="st-row-nowrap">
+              <input id="st-search" class="st-input st-grow" type="search" autocomplete="off" placeholder="搜索宝可梦 / 机制名 / 词条（如：怪力、墙角）" aria-label="搜索专属机制">
+              <button id="st-reset" class="st-btn sm" type="button" title="还原为 Python 里的原版机制">还原原版</button>
+            </div>
+            <select id="st-spec-select" class="st-select" aria-label="选择专属机制" disabled>
+              <option>正在加载 73 条专属机制…</option>
+            </select>
+            <div class="st-toolbar">
+              <button id="st-export-btn" class="st-btn sm" type="button" disabled>导出 JSON</button>
+              <button id="st-import-btn" class="st-btn sm" type="button">导入 JSON</button>
+              <input id="st-import-file" type="file" accept=".json,application/json" hidden>
+              <button id="st-proposals-btn" class="st-btn sm" type="button">提案草稿 (<span id="st-proposals-count">0</span>)</button>
+            </div>
+
+            <!-- Live card preview -->
+            <article id="st-card" class="st-card-preview" aria-label="实时卡面预览">
+              <div class="st-card-top">
+                <img id="st-sprite" class="st-sprite" alt="" src="">
+                <div class="st-card-meta">
+                  <div class="st-card-title">
+                    <strong id="st-card-owner">—</strong>
+                    <span id="st-card-cost" class="st-badge">—</span>
+                    <span id="st-card-keyword" class="st-badge">—</span>
+                    <span id="st-card-status" class="st-badge ok">可试玩</span>
+                  </div>
+                  <div class="st-row" style="margin-top:4px">
+                    <input id="st-name" class="st-input st-grow" type="text" maxlength="80" placeholder="机制名称" aria-label="机制名称">
+                  </div>
+                </div>
+              </div>
+              <div id="st-card-text" class="st-card-text">选择一条专属机制开始编辑。</div>
+              <div class="st-row" style="margin-bottom:6px">
+                <label class="st-check"><input id="st-auto-text" type="checkbox" checked> 自动拼卡面文案</label>
+                <span id="st-collision-badge" class="st-badge ok">未撞车</span>
+              </div>
+              <div id="st-override-wrap" hidden style="margin-bottom:8px">
+                <textarea id="st-override-text" class="st-textarea" placeholder="手写覆盖文案（数字变动时会自动提示核对）" aria-label="手写卡面文案"></textarea>
+              </div>
+              <p id="st-card-idea" class="st-card-idea"></p>
+              <div id="st-tokens" class="st-tokens"></div>
+              <div id="st-warnings" class="st-card-warnings"></div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 02. Building blocks form -->
+        <div class="st-panel">
+          <div class="st-panel-head">
+            <h2>02 / 积木拼装</h2>
+            <small>什么时候 → 如果 → 就 → 限制</small>
+          </div>
+          <div class="st-body">
+            <!-- Step 1: Trigger -->
+            <section class="st-step" aria-labelledby="st-trig-heading">
+              <div class="st-step-head">
+                <h3 id="st-trig-heading"><span class="st-step-num">1</span>什么时候（触发）</h3>
+                <small id="st-trig-desc"></small>
+              </div>
+              <div class="st-field">
+                <select id="st-trigger-select" class="st-select" aria-label="触发时机"></select>
+              </div>
+              <div id="st-trigger-params" class="st-params-grid" style="margin-top:8px"></div>
+            </section>
+
+            <!-- Step 2: Conditions (PROMINENT FIRST-CLASS BLOCK) -->
+            <section class="st-step st-step-cond" aria-labelledby="st-cond-heading">
+              <div class="st-step-head">
+                <h3 id="st-cond-heading"><span class="st-step-num">2</span>如果（条件块 · 联动核心）</h3>
+                <span class="st-badge warn">★ 稀有条件 = 配合乐趣</span>
+              </div>
+              <div id="st-cond-empty" class="st-cond-empty" hidden>
+                当前为无条件触发 —— 加上带 ★ 的稀有条件，可以和岩墙/控制队友打配合，并在靶场观察触发与落空！
+              </div>
+              <div id="st-cond-list" class="st-block-list"></div>
+              <div class="st-row-nowrap">
+                <select id="st-cond-add-select" class="st-select st-grow" aria-label="选择要添加的条件"></select>
+                <button id="st-cond-add-btn" class="st-btn gold" type="button">+ 添加条件</button>
+              </div>
+            </section>
+
+            <!-- Step 3: Effects -->
+            <section class="st-step" aria-labelledby="st-eff-heading">
+              <div class="st-step-head">
+                <h3 id="st-eff-heading"><span class="st-step-num">3</span>就（效果与目标）</h3>
+                <small>可留空或绑定 game-kit 特效配方 ID</small>
+              </div>
+              <div id="st-eff-list" class="st-block-list"></div>
+              <div class="st-row-nowrap">
+                <select id="st-eff-add-select" class="st-select st-grow" aria-label="选择要添加的效果"></select>
+                <button id="st-eff-add-btn" class="st-btn" type="button">+ 添加效果</button>
+              </div>
+              <datalist id="st-fx-datalist"></datalist>
+            </section>
+
+            <!-- Step 4: Limits + Idea -->
+            <section class="st-step" aria-labelledby="st-lim-heading">
+              <div class="st-step-head">
+                <h3 id="st-lim-heading"><span class="st-step-num">4</span>限制与构筑思路</h3>
+              </div>
+              <div class="st-limits-grid">
+                <label class="st-field">
+                  <span>冷却（秒）</span>
+                  <input id="st-cd" class="st-input" type="number" min="0" max="120" step="0.5" value="0">
+                </label>
+                <label class="st-field">
+                  <span>每战上限（空=∞）</span>
+                  <input id="st-uses" class="st-input" type="number" min="1" max="99" step="1" placeholder="不限">
+                </label>
+                <label class="st-check" style="padding-bottom:6px">
+                  <input id="st-per-target" type="checkbox"> 同目标独立冷却
+                </label>
+              </div>
+              <label class="st-field" style="margin-top:8px">
+                <span>构筑思路（一句话定位）</span>
+                <input id="st-idea" class="st-input" type="text" maxlength="240" placeholder="例如：配控制或岩墙队友，把敌人逼到墙角再擒拿">
+              </label>
+
+              <!-- Proposal builder for out-of-vocab ideas -->
+              <details id="st-proposal-details" class="st-proposal-box">
+                <summary>+ 想要词表外的新积木？记成「提案」（可出文案，暂不可试玩）</summary>
+                <div style="margin-top:8px;display:grid;gap:7px">
+                  <div class="st-params-grid">
+                    <label class="st-field">
+                      <span>积木类型</span>
+                      <select id="st-prop-kind" class="st-select">
+                        <option value="effect">新效果</option>
+                        <option value="condition">新条件</option>
+                        <option value="trigger">新触发</option>
+                      </select>
+                    </label>
+                    <label class="st-field">
+                      <span>英文代号</span>
+                      <input id="st-prop-key" class="st-input" placeholder="如 raise_wall">
+                    </label>
+                    <label class="st-field">
+                      <span>中文名称</span>
+                      <input id="st-prop-label" class="st-input" placeholder="如 立一格岩墙">
+                    </label>
+                  </div>
+                  <label class="st-field">
+                    <span>想法说明（给 Agent 实现用）</span>
+                    <input id="st-prop-desc" class="st-input" placeholder="描述你想在战斗里发生什么效果">
+                  </label>
+                  <div class="st-row">
+                    <button id="st-prop-add" class="st-btn sm" type="button">加入当前机制（转提案）</button>
+                    <button id="st-prop-save" class="st-btn sm gold" type="button" disabled>保存提案 JSON</button>
+                  </div>
+                </div>
+              </details>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Playtest Arena -->
+      <section class="st-col" aria-label="即时试玩靶场">
+        <!-- Controls + Replay -->
+        <div class="st-panel">
+          <div class="st-panel-head">
+            <h2>03 / 即时试玩靶场 · 原版 vs 改版对照</h2>
+            <small id="st-timing">同一种子确定性对照 · 不跑胜率</small>
+          </div>
+          <div class="st-body">
+            <div class="st-arena-controls">
+              <label class="st-field">
+                <span>对手场景（arena_v4）</span>
+                <select id="st-opponent" class="st-select"></select>
+              </label>
+              <label class="st-field">
+                <span>种子</span>
+                <input id="st-seed" class="st-input" type="number" min="0" max="4294967295" step="1" value="7">
+              </label>
+              <button id="st-run" class="st-btn primary" type="button" disabled>▶ 试玩对照</button>
+              <button id="st-run-3" class="st-btn" type="button" disabled title="使用 3 个不同种子各打一场，避免单场偶然性">换 3 种子各打一场</button>
+            </div>
+
+            <!-- Ally quick-add chips -->
+            <div class="st-allies-bar">
+              <div class="st-allies-label">
+                <span>我方搭档（点按增减队友，空选则自动配推荐搭档）</span>
+                <button id="st-clear-allies" class="st-btn sm" type="button">恢复默认搭档</button>
+              </div>
+              <div id="st-allies-chips" class="st-chip-group"></div>
+            </div>
+
+            <!-- Multi-seed switcher -->
+            <div id="st-seeds-bar" class="st-seeds-bar" hidden></div>
+
+            <!-- Mobile pane switcher -->
+            <div class="st-mobile-view-tabs" style="margin-top:10px" role="tablist" aria-label="回放视角切换">
+              <button type="button" class="st-btn sm active" data-mobile-tab="variant">看改版</button>
+              <button type="button" class="st-btn sm" data-mobile-tab="baseline">看原版</button>
+              <button type="button" class="st-btn sm" data-mobile-tab="both">双屏对照</button>
+            </div>
+
+            <!-- Side-by-side BattleRenderer canvases -->
+            <div id="st-replay-pair" class="st-replay-pair" data-mobile-view="variant" style="margin-top:10px">
+              <figure class="st-pane" data-pane="baseline">
+                <figcaption>
+                  <strong>A · 原版机制</strong>
+                  <span id="st-base-caption">点击「试玩对照」生成回放</span>
+                </figcaption>
+                <div class="st-screen">
+                  <canvas id="st-canvas-base" width="960" height="640" aria-label="原版机制战斗回放"></canvas>
+                  <div id="st-empty-base" class="st-screen-empty">点击「试玩对照」查看原版同种子战斗</div>
+                </div>
+              </figure>
+              <figure class="st-pane" data-pane="variant">
+                <figcaption>
+                  <strong>B · 当前改版</strong>
+                  <span id="st-var-caption">点击「试玩对照」生成回放</span>
+                </figcaption>
+                <div class="st-screen">
+                  <canvas id="st-canvas-var" width="960" height="640" aria-label="改版机制战斗回放"></canvas>
+                  <div id="st-empty-var" class="st-screen-empty">修改左侧积木后点击「试玩对照」即时查看效果</div>
+                </div>
+              </figure>
+            </div>
+
+            <!-- Unified transport -->
+            <div class="st-transport">
+              <div class="st-transport-row">
+                <div class="st-row">
+                  <button id="st-step-back" class="st-btn sm" type="button" disabled title="后退 0.1 秒">◀︎</button>
+                  <button id="st-play" class="st-btn sm primary" type="button" disabled>▶ 播放</button>
+                  <button id="st-step-fwd" class="st-btn sm" type="button" disabled title="前进 0.1 秒">▶︎</button>
+                  <select id="st-speed" class="st-select" style="width:auto;padding:4px 6px;font-size:12px" aria-label="播放倍速">
+                    <option value="0.25">0.25×</option>
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="2">2×</option>
+                  </select>
+                  <select id="st-style" class="st-select" style="width:auto;padding:4px 6px;font-size:12px" aria-label="精灵画风">
+                    <option value="pmd">PMD 动画</option>
+                    <option value="classic">经典</option>
+                  </select>
+                </div>
+                <div class="st-row">
+                  <button id="st-jump-fire" class="st-btn sm gold" type="button" disabled>⏭ 下一次触发</button>
+                  <button id="st-jump-miss" class="st-btn sm" type="button" disabled>⏭ 下一次落空</button>
+                </div>
+              </div>
+              <input id="st-seek" class="st-seek" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="回放时间轴">
+              <div class="st-transport-row">
+                <span id="st-clock" class="st-clock">0.00 s / 0.00 s</span>
+                <div id="st-features" class="st-feature-pills"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Single-battle highlights -->
+        <div class="st-panel">
+          <div class="st-panel-head">
+            <h2>04 / 本场高光对照（仅本场，无胜率统计）</h2>
+            <small id="st-hl-subtitle">原版 → 改版</small>
+          </div>
+          <div class="st-body">
+            <dl id="st-highlights" class="st-highlights">
+              <div class="st-hl-card"><dt>首次触发</dt><dd>—</dd></div>
+              <div class="st-hl-card"><dt>触发次数</dt><dd>—</dd></div>
+              <div class="st-hl-card"><dt>落空次数</dt><dd>—</dd></div>
+              <div class="st-hl-card"><dt>最大一击</dt><dd>—</dd></div>
+              <div class="st-hl-card"><dt>1秒连锁</dt><dd>—</dd></div>
+              <div class="st-hl-card"><dt>伤害占比</dt><dd>—</dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- Trigger & miss trace log -->
+        <div class="st-panel">
+          <div class="st-panel-head">
+            <h2>05 / 触发与落空原因日志</h2>
+            <small>点击任一行直接定位到该时刻画面</small>
+          </div>
+          <div class="st-body">
+            <div class="st-trace-controls">
+              <div class="st-row" role="tablist" aria-label="日志来源">
+                <button type="button" class="st-chip active" data-trace-side="variant">改版日志</button>
+                <button type="button" class="st-chip" data-trace-side="baseline">原版日志</button>
+                <button type="button" class="st-chip" data-trace-side="split">双栏对照</button>
+              </div>
+              <div class="st-row" role="group" aria-label="日志筛选">
+                <button type="button" class="st-chip active" data-trace-filter="focus">只看当前机制</button>
+                <button type="button" class="st-chip" data-trace-filter="all">全部单位</button>
+                <button type="button" class="st-chip" data-trace-filter="fired">只看 ✓ 触发</button>
+                <button type="button" class="st-chip" data-trace-filter="miss">只看 ✗ 落空</button>
+                <button type="button" class="st-chip" data-trace-filter="reaction">含 ✸ 反应</button>
+              </div>
+            </div>
+            <div id="st-trace-container">
+              <p style="font-size:12px;color:var(--muted)">点击「试玩对照」后，这里会逐次列出每次触发 ✓、落空 ✗（以及具体差了哪个条件）与连锁反应 ✸。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Export / Proposals Modal -->
+  <div id="st-modal" class="st-modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="st-modal-title">
+    <div class="st-modal">
+      <div class="st-panel-head">
+        <h2 id="st-modal-title">导出机制 JSON</h2>
+        <button id="st-modal-close" class="st-btn sm" type="button">关闭</button>
+      </div>
+      <div id="st-modal-body" class="st-body"></div>
+    </div>
+  </div>
+</body>
+</html>

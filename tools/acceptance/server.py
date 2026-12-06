@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -53,6 +54,7 @@ body{margin:0;background:#eeecdf;color:#29362e;font:14px/1.7 "PingFang SC",syste
 <a class="card" href="/animation-lab?mode=arena"><b>动作实验室 / 靶场</b><span>当前 48 种精灵，六类动作实时样片</span></a>
 <a class="card" href="/animation-editor?mode=arena"><b>动画编辑器</b><span>默认 / 调参对照，真实命中帧与生命快照</span></a>
 <a class="card" href="/animation-workbench"><b>战斗动画工作台</b><span>浏览器渲染器 · 多轨时间线、关键帧缓动、A/B 与单调度</span></a>
+<a class="card" href="/studio"><b>玩法与构筑编辑器</b><span>积木改专属机制 · 同种子原版对照回放与触发/落空日志</span></a>
 </div>
 <h2>检查重点</h2><ul><li>角色、原生技能和资源与试玩一致，一二世代共 48 种。</li>
 <li>怪力四臂、雷丘耳尾、巨钳螳螂双钳双翼，以及御三家已有分件动作；其余角色的覆盖按目录实际标注。</li>
@@ -649,8 +651,54 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _read_json_post(self, max_bytes: int = 128 * 1024):
+        if self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}", f"https://{self.headers.get('Host')}"):
+            return None, (403, {"ok": False, "error": "只允许同源本地页面提交"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None, (400, {"ok": False, "error": "无效请求长度"})
+        if not 0 < length <= max_bytes:
+            return None, (413, {"ok": False, "error": f"请求体必须非空且不超过 {max_bytes // 1024}KB"})
+        self.connection.settimeout(30)
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            return None, (400, {"ok": False, "error": "请求传输不完整"})
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            return None, (400, {"ok": False, "error": f"无效 JSON：{exc}"})
+        if not isinstance(data, dict):
+            return None, (400, {"ok": False, "error": "请求体必须为 JSON 对象"})
+        return data, None
+
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in ("/api/studio/validate", "/api/studio/playtest", "/api/studio/proposals"):
+            import playtest as playtest_mod
+            import studio_specs
+            data, err = self._read_json_post()
+            if err is not None:
+                return self._json(err[1], err[0], {"Cache-Control": "no-store"})
+            try:
+                if parsed.path == "/api/studio/validate":
+                    spec = data.get("spec", data)
+                    vocab = studio_specs.export_vocab()
+                    res = studio_specs.validate_spec(spec, vocab)
+                    res["handoff"] = studio_specs.agent_handoff_note(spec, vocab)
+                    return self._json({"ok": True, **res}, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/proposals":
+                    spec = data.get("spec", data)
+                    saved = studio_specs.save_proposal(spec)
+                    return self._json(saved, 200, {"Cache-Control": "no-store"})
+                # /api/studio/playtest — isolated child subprocess
+                result = playtest_mod.run_playtest(data)
+                status = 200 if result.get("ok") else 400
+                return self._json(result, status, {"Cache-Control": "no-store"})
+            except (ValueError, KeyError, TypeError) as exc:
+                return self._json({"ok": False, "error": str(exc)}, 400, {"Cache-Control": "no-store"})
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                return self._json({"ok": False, "error": f"试玩执行失败：{exc}"}, 500, {"Cache-Control": "no-store"})
         if parsed.path == "/api/animation/pack/save":
             return self._save_animation_pack()
         if parsed.path in ("/api/animation/preview", "/api/animation/preset/validate"):
@@ -817,6 +865,30 @@ class Handler(SimpleHTTPRequestHandler):
             self._play_asset("animation_editor.html", "text/html; charset=utf-8")
         elif parsed.path == "/animation-workbench":
             self._play_asset("animation_workbench.html", "text/html; charset=utf-8")
+        elif parsed.path.rstrip("/") in ("/studio", "/build-studio"):
+            self._play_asset("build_studio.html", "text/html; charset=utf-8")
+        elif parsed.path.startswith("/studio/assets/"):
+            studio_assets = {
+                "/studio/assets/build_studio.js": ("build_studio.js", "text/javascript; charset=utf-8"),
+                "/studio/assets/build_studio.css": ("build_studio.css", "text/css; charset=utf-8"),
+            }
+            asset = studio_assets.get(parsed.path)
+            if asset is None:
+                return self.send_error(404)
+            self._play_asset(*asset)
+        elif parsed.path == "/api/studio/vocab":
+            import studio_specs
+            return self._json(studio_specs.export_vocab(), 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/specs":
+            import playtest as playtest_mod
+            import studio_specs
+            payload = studio_specs.studio_catalog()
+            payload["opponents"] = list(playtest_mod.OPPONENTS.values())
+            payload["quick_allies"] = playtest_mod.QUICK_ALLIES
+            return self._json(payload, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/proposals":
+            import studio_specs
+            return self._json({"ok": True, "proposals": studio_specs.list_proposals()}, 200, {"Cache-Control": "no-store"})
         elif parsed.path == "/api/battle/script":
             # 浏览器战斗渲染：一场已提交战斗的事件流 + 时间轴 + 状态快照（docs/58）。
             import battle_script
