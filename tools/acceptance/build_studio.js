@@ -44,6 +44,8 @@
     entries: [],
     entriesById: {},
     fxRecipes: [],
+    fxCatalog: [],
+    fxStudioUrl: "http://127.0.0.1:4173",
     opponents: [],
     quickAllies: [],
     proposals: [],
@@ -603,23 +605,73 @@
         card.appendChild(pgrid);
       }
 
-      // Optional FX recipe ID field
+      // Phase 3: Effect-level FX recipe picker + fx-preview thumbnail + FX Studio jump
+      const fxBox = document.createElement("div");
+      fxBox.className = "st-fx-box";
       const fxRow = document.createElement("div");
       fxRow.className = "st-fx-row";
       const fxLbl = document.createElement("label");
       fxLbl.textContent = "✦ FX 配方";
       const fxInput = document.createElement("input");
       fxInput.setAttribute("list", "st-fx-datalist");
-      fxInput.placeholder = edef?.default_fx ? `默认 ${edef.default_fx}（可留空）` : "可选：输入 game-kit 特效配方 ID";
+      fxInput.placeholder = edef?.default_fx ? `默认 ${edef.default_fx}（可留空）` : "可选：绑定特效配方 ID";
       fxInput.value = eff.fx || "";
       fxInput.addEventListener("change", () => {
         const v = fxInput.value.trim();
         if (v) eff.fx = v;
         else delete eff.fx;
+        renderEditor();
         onSpecMutated();
       });
-      fxRow.append(fxLbl, fxInput);
-      card.appendChild(fxRow);
+
+      const pickBtn = document.createElement("button");
+      pickBtn.type = "button";
+      pickBtn.className = "st-btn sm gold st-fx-pick-btn";
+      pickBtn.dataset.fxPickIdx = String(idx);
+      pickBtn.textContent = "✦ 选配方";
+      pickBtn.addEventListener("click", () => openFxPickerModal(idx));
+
+      const activeFxId = eff.fx || edef?.default_fx || "cat.burst";
+      const studioLink = document.createElement("a");
+      studioLink.className = "st-btn sm st-fx-studio-btn";
+      studioLink.href = buildFxStudioDeepLink(activeFxId, idx);
+      studioLink.target = "_blank";
+      studioLink.rel = "noopener";
+      studioLink.textContent = "↗ FX Studio";
+      studioLink.title = `在 game-kit FX Studio 中预览或编辑 ${activeFxId}`;
+
+      fxRow.append(fxLbl, fxInput, pickBtn, studioLink);
+      if (eff.fx) {
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "st-btn sm";
+        clrBtn.textContent = "×";
+        clrBtn.title = "清除自定义 FX 绑定";
+        clrBtn.addEventListener("click", () => {
+          delete eff.fx;
+          renderEditor();
+          onSpecMutated();
+        });
+        fxRow.appendChild(clrBtn);
+      }
+      fxBox.appendChild(fxRow);
+
+      // Compact fx-preview thumbnail strip for bound (or default) recipe
+      const thumbRow = document.createElement("div");
+      thumbRow.className = "st-fx-thumb-row";
+      const thumbImg = document.createElement("img");
+      thumbImg.className = "st-fx-thumb-img";
+      thumbImg.loading = "lazy";
+      thumbImg.alt = `fx-preview ${activeFxId}`;
+      thumbImg.src = `/api/studio/fx-thumbnail?recipe=${encodeURIComponent(activeFxId)}`;
+      const thumbMeta = document.createElement("div");
+      thumbMeta.className = "st-fx-thumb-meta";
+      thumbMeta.innerHTML = eff.fx
+        ? `<strong>已绑定：${esc(eff.fx)}</strong><span>回放触发本效果时按此配方绽放（fx-preview 缩略图）</span>`
+        : `<strong>默认预览：${esc(activeFxId)}</strong><span>点击「选配方」更换，或跳转 FX Studio 微调后带回</span>`;
+      thumbRow.append(thumbImg, thumbMeta);
+      fxBox.appendChild(thumbRow);
+      card.appendChild(fxBox);
 
       effList.appendChild(card);
     });
@@ -805,8 +857,13 @@
       const uniq = [...new Set(af.weather_changes)].map((w) => WEATHER_ZH[w] || w).join(" → ");
       pills.push(`<span class="st-badge ok">天气：${esc(uniq)}</span>`);
     }
-    if (varScript?.moments?.[state.selectedId]?.fx) {
-      pills.push(`<span class="st-badge reaction">✦ FX ${esc(varScript.moments[state.selectedId].fx)}</span>`);
+    const momentSpec = varScript?.moments?.[state.selectedId];
+    if (momentSpec?.fx_recipes?.length) {
+      for (const rid of momentSpec.fx_recipes) {
+        pills.push(`<span class="st-badge reaction">✦ FX ${esc(rid)}</span>`);
+      }
+    } else if (momentSpec?.fx) {
+      pills.push(`<span class="st-badge reaction">✦ FX ${esc(momentSpec.fx)}</span>`);
     }
     $("st-features").innerHTML = pills.join("") || `<span class="st-badge">arena_v4 实时结算</span>`;
 
@@ -2192,21 +2249,146 @@
     });
   }
 
+  // ------------------------------------------------------------------ Phase 3: Effect-level FX Picker & FX Studio Bridge
+  function currentOwnerElementType() {
+    const entry = state.entriesById[state.selectedId];
+    return (entry?.types && entry.types[0]) || "FIRE";
+  }
+
+  function buildFxStudioDeepLink(recipeId, effectIndex) {
+    const base = (state.fxStudioUrl || "http://127.0.0.1:4173").replace(/\/+$/, "");
+    const params = new URLSearchParams();
+    if (recipeId) params.set("recipe", recipeId);
+    params.set("type", currentOwnerElementType());
+    params.set("picker", "1");
+    params.set("slot", String(effectIndex));
+    params.set("returnTo", location.href);
+    return `${base}/?${params.toString()}`;
+  }
+
+  function applySelectedFxToEffect(effectIndex, recipeId) {
+    if (!state.spec || !Array.isArray(state.spec.effects)) return;
+    const eff = state.spec.effects[effectIndex];
+    if (!eff) return;
+    eff.fx = recipeId;
+    renderEditor();
+    onSpecMutated();
+    setStatus(`已为第 ${effectIndex + 1} 个效果绑定特效配方「${recipeId}」，点「试玩对照」即可在靶场回放中看到。`, "ok");
+  }
+
+  function openFxPickerModal(effectIndex) {
+    if (!state.spec || !state.spec.effects?.[effectIndex]) return;
+    const eff = state.spec.effects[effectIndex];
+    const currentFx = eff.fx || "";
+    const elType = currentOwnerElementType();
+    let catFilter = "category";
+
+    openModal(
+      `选择特效配方 · 效果 #${effectIndex + 1} (${eff.do})`,
+      `<div class="st-fxp-controls">
+        <div class="st-row-nowrap">
+          <input id="st-fxp-search" class="st-input st-grow" type="search" placeholder="搜索配方 ID / 继承基类 / 形状（如 execute, control, slash, quake）">
+          <a id="st-fxp-open-studio" class="st-btn sm primary" target="_blank" rel="noopener" href="${esc(buildFxStudioDeepLink(currentFx || "cat.burst", effectIndex))}">↗ 打开 FX Studio 编辑</a>
+        </div>
+        <div class="st-row" role="tablist" aria-label="特效配方分类">
+          <button type="button" class="st-chip active" data-fxp-cat="category">分类 cat.* (推荐)</button>
+          <button type="button" class="st-chip" data-fxp-cat="core">基础动作</button>
+          <button type="button" class="st-chip" data-fxp-cat="skill">专属技能</button>
+          <button type="button" class="st-chip" data-fxp-cat="all">全部 (${state.fxCatalog.length})</button>
+        </div>
+      </div>
+      <div id="st-fxp-grid" class="st-fxp-grid"></div>`,
+    );
+
+    const renderGrid = () => {
+      const q = ($("st-fxp-search")?.value || "").trim().toLowerCase();
+      const list = (state.fxCatalog || []).filter((r) => {
+        if (!q && catFilter !== "all" && r.category !== catFilter) return false;
+        if (!q) return true;
+        const hay = `${r.id} ${r.extends || ""} ${r.note || ""} ${(r.shapes || []).join(" ")}`.toLowerCase();
+        return hay.includes(q);
+      });
+      const shown = list.slice(0, 60);
+      const grid = $("st-fxp-grid");
+      if (!grid) return;
+      grid.innerHTML = shown
+        .map((r) => {
+          const isCur = r.id === currentFx;
+          const thumbSrc = r.prebuilt
+            ? `/api/studio/fx-thumbnail?recipe=${encodeURIComponent(r.id)}`
+            : `/api/studio/fx-thumbnail?recipe=${encodeURIComponent(r.base || r.id)}`;
+          const metaParts = [];
+          if (r.extends) metaParts.push(`继承 ${r.extends}`);
+          if (r.shapes?.length) metaParts.push(r.shapes.slice(0, 3).join(", "));
+          const studioHref = buildFxStudioDeepLink(r.id, effectIndex);
+          return `<div class="st-fxp-card${isCur ? " is-current" : ""}">
+            <img loading="lazy" src="${esc(thumbSrc)}" alt="${esc(r.id)}">
+            <div class="st-fxp-card-head">
+              <strong>${esc(r.id)}</strong>
+              <span class="st-badge">${esc(r.pack)}</span>
+            </div>
+            <div class="st-fxp-card-meta">${esc(metaParts.join(" · ") || `${r.layers} 层`)}</div>
+            <div class="st-fxp-card-actions">
+              <button type="button" class="st-btn sm primary st-grow" data-pick-fx="${esc(r.id)}">${isCur ? "✓ 已绑定" : "选用此配方"}</button>
+              <a class="st-btn sm" target="_blank" rel="noopener" href="${esc(studioHref)}" title="在 FX Studio 打开微调">↗ Studio</a>
+            </div>
+          </div>`;
+        })
+        .join("") || `<p style="font-size:12px;color:var(--muted)">没有匹配的特效配方。</p>`;
+
+      grid.querySelectorAll("[data-pick-fx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          applySelectedFxToEffect(effectIndex, btn.dataset.pickFx);
+          closeModal();
+        });
+      });
+    };
+
+    $("st-fxp-search").addEventListener("input", renderGrid);
+    $("st-modal-body")
+      .querySelectorAll("[data-fxp-cat]")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          $("st-modal-body")
+            .querySelectorAll("[data-fxp-cat]")
+            .forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          catFilter = btn.dataset.fxpCat;
+          renderGrid();
+        });
+      });
+    renderGrid();
+    // Avoid unused elType lint notice
+    void elType;
+  }
+
+  // Listen for FX Studio deep-link postMessage return (`game-kit:fx-selected`)
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.type !== "game-kit:fx-selected" || !msg.recipeId) return;
+    const slot = msg.slot !== null && msg.slot !== undefined ? parseInt(String(msg.slot), 10) : 0;
+    const idx = Number.isInteger(slot) && slot >= 0 ? slot : 0;
+    applySelectedFxToEffect(idx, String(msg.recipeId));
+  });
+
   // ------------------------------------------------------------------ Init
   async function init() {
     bindEvents();
     try {
-      const [vocab, catalog, propRes, packRes, poolRes] = await Promise.all([
+      const [vocab, catalog, propRes, packRes, poolRes, fxCatRes] = await Promise.all([
         apiJson("/api/studio/vocab"),
         apiJson("/api/studio/specs"),
         apiJson("/api/studio/proposals").catch(() => ({ proposals: [] })),
         apiJson("/api/animation/pack").catch(() => null),
         apiJson("/api/studio/pool").catch(() => null),
+        apiJson("/api/studio/fx-catalog").catch(() => null),
       ]);
       state.vocab = vocab;
       state.entries = catalog.entries || [];
       state.entriesById = Object.fromEntries(state.entries.map((e) => [e.id, e]));
       state.fxRecipes = catalog.fx_recipes || [];
+      state.fxCatalog = fxCatRes?.recipes || [];
+      if (fxCatRes?.fx_studio_url) state.fxStudioUrl = fxCatRes.fx_studio_url;
       state.opponents = catalog.opponents || [];
       state.quickAllies = catalog.quick_allies || [];
       state.proposals = propRes.proposals || [];
@@ -2231,11 +2413,22 @@
       renderSpecList("");
 
       const qs = new URLSearchParams(location.search);
+      const customStudioUrl = qs.get("fxStudio");
+      if (customStudioUrl && /^https?:\/\//i.test(customStudioUrl)) {
+        state.fxStudioUrl = customStudioUrl;
+      }
       const askSig = qs.get("sig");
       const defaultId =
         (askSig && (state.entriesById[askSig] ? askSig : state.entriesById["sig:" + askSig] ? "sig:" + askSig : null)) ||
         (state.entriesById["sig:68"] ? "sig:68" : state.entries[0]?.id);
       if (defaultId) selectMechanic(defaultId);
+
+      // Apply FX returned via URL query (?fxRecipe=...&fxSlot=...)
+      const retFx = qs.get("fxRecipe");
+      if (retFx && state.spec?.effects?.length) {
+        const retSlot = Math.max(0, Math.min(state.spec.effects.length - 1, parseInt(qs.get("fxSlot") || "0", 10) || 0));
+        applySelectedFxToEffect(retSlot, retFx);
+      }
 
       // Initialize Build Canvas with preset (or 6-unit default containing selected unit)
       const askPreset = qs.get("preset");

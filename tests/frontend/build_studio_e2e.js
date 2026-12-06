@@ -106,10 +106,38 @@ async function run() {
       throw new Error("Card text did not update after removing condition: " + editedText);
     }
 
-    // Bind FX recipe on first effect
-    const fxInput = page.locator("#st-eff-list .st-fx-row input").first();
-    await fxInput.fill("cat.control");
-    await fxInput.dispatchEvent("change");
+    // Phase 3: Verify effect-level fx-preview thumbnail, visual FX Recipe Picker modal, FX Studio deep-link, and postMessage binding
+    await page.waitForFunction(() => {
+      const img = document.querySelector("#st-eff-list .st-fx-thumb-img");
+      return img && img.complete && img.naturalWidth > 0;
+    }, { timeout: 15000 });
+
+    const studioHref = await page.locator("#st-eff-list .st-fx-studio-btn").first().getAttribute("href");
+    if (!studioHref || !studioHref.includes("recipe=") || !studioHref.includes("picker=1")) {
+      throw new Error("Expected FX Studio deep-link href, got: " + studioHref);
+    }
+
+    // Open FX Recipe Picker modal on effect #1 (dmg) -> verify fx-preview thumbnails load -> select cat.execute
+    await page.locator("#st-eff-list .st-fx-pick-btn").nth(1).click();
+    await page.waitForFunction(() => {
+      if (document.getElementById("st-modal").hidden) return false;
+      const imgs = [...document.querySelectorAll("#st-fxp-grid img")];
+      return imgs.length >= 6 && imgs.slice(0, 4).every((im) => im.complete && im.naturalWidth > 0);
+    }, { timeout: 15000 });
+    if (shotDir) {
+      await page.screenshot({ path: path.join(shotDir, "studio-fx-picker-modal.png"), fullPage: false });
+    }
+    await page.locator('#st-fxp-grid [data-pick-fx="cat.execute"]').click();
+    await page.waitForFunction(() => document.getElementById("st-modal").hidden, { timeout: 5000 });
+
+    // Bind FX recipe on first effect (also verifies direct input / postMessage works)
+    await page.evaluate(() => {
+      window.postMessage({ type: "game-kit:fx-selected", recipeId: "cat.control", slot: "0" }, "*");
+    });
+    await page.waitForFunction(() => {
+      const inputs = document.querySelectorAll("#st-eff-list .st-fx-row input");
+      return inputs[0]?.value === "cat.control" && inputs[1]?.value === "cat.execute";
+    }, { timeout: 5000 });
 
     // Pick wall_clash preset so replay visibly showcases arena_v4 rock walls + side-by-side comparison!
     await page.selectOption("#st-opponent", "preset:wall_clash");

@@ -468,9 +468,12 @@ def moment_specs(keys):
                 kw.AXES[kw.KEYWORDS[spec['keyword']]['axis']]['color']
             row = {'template': template, 'color': color, 'name': spec['name'], 'kind': 'signature'}
             fx_recipes = spec.get('fx_recipes')
+            fx_by_effect = spec.get('fx_by_effect')
             if fx_recipes:
                 row['fx'] = fx_recipes[0]
                 row['fx_recipes'] = list(fx_recipes)
+            if fx_by_effect:
+                row['effect_fx'] = [dict(e) for e in fx_by_effect]
             out[key] = row
         elif key.startswith('reaction_') and key[9:] in REACTION_MOMENTS:
             import arena_keywords as kw
