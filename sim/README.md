@@ -19,6 +19,7 @@ PokeTactics 的核心迭代杠杆：**调一次数值在表现层要重做一局
 | `arena_v3.py` | arena_v3 战斗层（docs/78）：词条层数、升星词条结算、反应、流派与场地词条；只在 `battle.keywords` 为真时执行 |
 | `arena_signatures.py` | arena_v3 每条路线的专属机制与构筑卡（docs/80）；引擎在 `arena_v3.py` 末尾 |
 | `arena_builds.py` | arena_v3 构筑方案（docs/81）：低费三星 / 单核 / 高费广度，核心备选与按词条的可变通槽位；机器人与构筑指引共用 |
+| `arena_positioning.py` | 站位作用范围、条件告警与威胁几何单一真源（docs/88）：从各战斗模块直接读取半径常量，供准备页预览与对齐测试复用 |
 | `keyword_lab.py` | arena_v3 随机对照战斗实验台（docs/79）：特性 / 词条 / 流派档位的胜率差、同家族内升星选项比较、`--carry` 固定主 C 看构筑多样性 |
 | `keyword_amplify.py` | 组合放大模型：协同系数（1+1>2）、乘法与复利的区分、刹车；`python3 sim/keyword_amplify.py` 打印 12 个组合的实测 |
 

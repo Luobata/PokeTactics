@@ -99,6 +99,24 @@
 .stage-ui.layout-phone .board-topline .scout-entry span { display: none; }
 .stage-ui.layout-phone .field-caption,
 .stage-ui.layout-phone .map-coordinate { display: none; }
+.stage-ui.layout-phone .pos-cue-bar {
+  margin: 4px 0 0;
+  padding: 4px 6px;
+  gap: 4px;
+  border-radius: 10px;
+  justify-content: flex-start;
+}
+.stage-ui.layout-phone .pos-chip {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.stage-ui.layout-landscape .pos-cue-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px 6px;
+}
+.stage-ui.layout-landscape .pos-chip { white-space: nowrap; flex: none; }
 .stage-ui.layout-phone .battlefield { padding: 5px; border-radius: 14px; }
 .stage-ui.layout-phone .board-half { padding: 3px 4px 3px 1px; gap: 2px; }
 .stage-ui.layout-phone .row-labels span { font-size: 9px; letter-spacing: 1px; }

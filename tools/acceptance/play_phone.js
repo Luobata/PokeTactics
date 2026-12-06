@@ -124,6 +124,7 @@
     try { tile.setPointerCapture?.(event.pointerId); } catch (_) { /* already released */ }
     window.PlayContext?.close?.({restore: false});
     window.PlayPreview?.hide?.();
+    window.PlayLayout?.setDragPreview?.(from, from);
     status.drags += 1;
     buzz([8]);
     moveGhost(event.clientX, event.clientY);
@@ -136,6 +137,7 @@
       drag.over?.classList.remove("drop-target");
       over?.classList.add("drop-target");
       drag.over = over;
+      window.PlayLayout?.setDragPreview?.(drag.from, over?.getAttribute("data-loc") || null);
     }
   }
   function endDrag(commit) {
@@ -146,6 +148,7 @@
     tile.classList.remove("drag-source");
     over?.classList.remove("drop-target");
     document.body.classList.remove("is-dragging", "touch-dragging");
+    window.PlayLayout?.setDragPreview?.(null, null);
     swallowClickUntil = Date.now() + 350;
     const to = over?.getAttribute("data-loc");
     if (commit && to && to !== from && ctx?.actions?.move) {

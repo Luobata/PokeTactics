@@ -15,8 +15,8 @@ Content
   for elite stats, bond counts +1, revive the first ally, executions, ...).
 * Bond breakpoints: higher element tiers add behaviour (flyers dive the back
   line, rock walls shelter neighbours, ghosts phase out, electric arcs chain).
-* Core unit: one marked carry gets a second item slot and doubled bond weight,
-  but assassins hunt it.
+* Core unit: one marked carry gets a second item slot and doubled bond weight;
+  flying-4 divers and focus-fire orders prioritize it.
 * Items: every finished item also carries its two components' base stats;
   four previously dead component pairs now craft active items.
 
@@ -28,6 +28,16 @@ from arena_effects import EffectSpec, EffectInstance, fire, install
 
 RULESET = 'arena_v2'
 EPS = 1e-9
+
+# Single-source positioning ranges used by both combat resolution and prep preview.
+SUPPORT_AURA_RANGE = 1
+ROCK_BULWARK_RANGE = 1
+MANA_SIPHON_RANGE = 1
+PROTECT_CORE_GUARD_RANGE = 1
+PROTECT_CORE_TAUNT_RANGE = 2
+COVER_AHEAD_STEP = 1
+BLAST_CORE_RANGE = 1
+CHAIN_REACTION_RANGE = 1
 
 # ----------------------------------------------------------------- stat curve
 TIER_SCALE = {1: 1.20, 2: 1.04, 3: .94, 4: .92, 5: .90}
@@ -228,10 +238,10 @@ def _apply_orders(battle, t, **_):
                          source_key='protect_core', reason='order_protect_core')
             taunted = 0
             for guard in mates:
-                if guard is core or guard.arena_role != 'defense' or _dist(guard, core) != 1:
+                if guard is core or guard.arena_role != 'defense' or _dist(guard, core) != PROTECT_CORE_GUARD_RANGE:
                     continue
                 for enemy in enemies:
-                    if _dist(enemy, guard) <= 2:
+                    if _dist(enemy, guard) <= PROTECT_CORE_TAUNT_RANGE:
                         enemy.taunt_source_idx, enemy.taunt_until = guard.idx, t + 2.
                         enemy.target_idx = guard.idx
                         taunted += 1
@@ -338,7 +348,7 @@ AUGMENTS = {
                 'description': '每场战斗，第一个受到致命伤害的友军改为保留 1 点生命，并在 2 秒内减伤 60%。'},
     'chain_reaction': {'name': '连锁爆破', 'scope': 'battle', 'tags': ('aoe',),
                        'brief': '敌人阵亡时，对其邻格敌人造成其最大生命 12% 的伤害',
-                       'description': '每当敌方单位阵亡，对它四向相邻的敌方单位造成相当于阵亡者最大生命 12% 的伤害（不触发连锁）。'},
+                       'description': '每当敌方单位阵亡，对它四向相邻的敌方单位造成相当于阵亡者最大生命 12% 的伤害（击倒邻格敌人时可继续触发）。'},
     'giant_slayer': {'name': '巨人杀手', 'scope': 'battle', 'tags': ('damage',),
                      'brief': '对最大生命高于自身的目标伤害 +22%',
                      'description': '全队对最大生命高于攻击者的目标造成的伤害提高 22%。'},
@@ -761,14 +771,14 @@ def damage_multiplier(battle, attacker, target, move, t, base=0):
     if move is not None and 'dragon_scale' in getattr(target, 'depth_rules', ()):
         factors.append((target.team, 'bond', 'dragon_scale', .85))
     if any(u.alive and u is not target and u.team == target.team and 'rock_bulwark' in u.depth_rules
-           and _dist(u, target) == 1 for u in battle.units):
+           and _dist(u, target) == ROCK_BULWARK_RANGE for u in battle.units):
         factors.append((target.team, 'bond', 'rock_bulwark', .88))
     if any(u.alive and u is not target and u.team == target.team
-           and getattr(u, 'arena_role', None) == 'support' and _dist(u, target) == 1
+           and getattr(u, 'arena_role', None) == 'support' and _dist(u, target) == SUPPORT_AURA_RANGE
            for u in battle.units):
         factors.append((target.team, 'edition', 'support_aura', .94))
     if attacker.range > 1 and target.range > 1:
-        ahead = (target.pos[0], target.pos[1] + (-1 if target.team == 0 else 1))
+        ahead = (target.pos[0], target.pos[1] + (-COVER_AHEAD_STEP if target.team == 0 else COVER_AHEAD_STEP))
         if any(u.alive and u.team == target.team and u.pos == ahead for u in battle.units):
             factors.append((target.team, 'edition', 'cover', .88))
     if getattr(target, 'depth_dr', 0.):
@@ -786,7 +796,7 @@ def damage_multiplier(battle, attacker, target, move, t, base=0):
 
 
 def prefer_target(battle, unit, enemies, t):
-    """Ranged units pick the weakest enemy already in range; assassins hunt cores."""
+    """Ranged units pick the weakest enemy already in range when not order-locked."""
     if unit.range > 1 and not getattr(unit, 'order_locked', False):
         in_range = [e for e in enemies if _dist(unit, e) <= unit.range]
         if in_range:
@@ -950,7 +960,7 @@ def _h_mana_siphon(battle, inst, unit, t, cast_index, **_):
         return
     total = 0
     for mate in battle.units:
-        if mate is not unit and mate.alive and mate.team == unit.team and _dist(mate, unit) == 1:
+        if mate is not unit and mate.alive and mate.team == unit.team and _dist(mate, unit) == MANA_SIPHON_RANGE:
             gained = _energy(battle, mate, 12)
             if gained:
                 total += gained
@@ -968,7 +978,7 @@ def _h_chain_reaction(battle, inst, unit, killer, t, **_):
         return
     total = 0
     for victim in sorted((v for v in battle.units if v.alive and v.team == unit.team
-                          and _dist(v, unit) == 1), key=lambda v: v.local_idx):
+                          and _dist(v, unit) == CHAIN_REACTION_RANGE), key=lambda v: v.local_idx):
         total += _indirect_damage(battle, source, victim, unit.max_hp * .12, t)
     if total:
         fire(battle, inst, unit, t, kind='damage', value=total, spend=False)
@@ -1104,7 +1114,7 @@ def _h_blast_core(battle, inst, unit, killer, t, **_):
         return
     total = 0
     for victim in sorted((v for v in battle.units if v.alive and v.team != unit.team
-                          and _dist(v, unit) == 1), key=lambda v: v.local_idx):
+                          and _dist(v, unit) == BLAST_CORE_RANGE), key=lambda v: v.local_idx):
         total += _indirect_damage(battle, unit, victim, unit.max_hp * .25, t)
     fire(battle, inst, unit, t, label='爆裂', kind='damage', value=total, camera='focus')
 

@@ -138,6 +138,7 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     'fd148ec14618076cd9c81128a9e5916dc24642e03e649fc6a35260cf5051552e',  # dcd309c build engines v1
     '133d088b7492ad6a0293c496f51883ceb31ace0a7af5e15d58239984037b63f6',  # 36a3fe7 bots assemble engines
     '4fddad4f01dcbb443eeb667e5c036e931f430761d222eee47dcb387ddf919e7b',  # b01f2aa engine retune
+    'c13b8add9842e67143355188a1a59e792c4026d4e4c53f8bdf385a719b3f8a43',  # 638605b 3★ VFX / pre-positioning
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})

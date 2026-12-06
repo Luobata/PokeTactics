@@ -836,6 +836,162 @@ body.portal-play.stage-ui .rail {
   outline: 2px dashed #ff5a3d;
   outline-offset: 1px;
 }
+
+/* positioning range overlays (docs/88) */
+.stage-ui .ally-grid .tile.cue-ally {
+  box-shadow:
+    inset 0 0 0 2px #10b981cc,
+    inset 0 0 calc(var(--tile) * 0.34) #10b98166,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.cue-ally-hit {
+  box-shadow:
+    inset 0 0 0 2.5px #059669,
+    inset 0 0 calc(var(--tile) * 0.42) #10b98199,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.cue-aura {
+  box-shadow:
+    inset 0 0 0 2.5px #0ea5e9,
+    inset 0 0 calc(var(--tile) * 0.32) #38bdf877,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.cue-ally.cue-aura {
+  box-shadow:
+    inset 0 0 0 2.5px #0ea5e9,
+    inset 0 0 0 5px #10b98188,
+    inset 0 0 calc(var(--tile) * 0.36) #38bdf866,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.cue-aura-hit {
+  box-shadow:
+    inset 0 0 0 3px #0284c7,
+    inset 0 0 calc(var(--tile) * 0.42) #38bdf8aa,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.cue-row:not(.cue-ally):not(.cue-aura) {
+  box-shadow:
+    inset 0 0 0 2px #6366f1aa,
+    inset 0 0 calc(var(--tile) * 0.25) #818cf844,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .enemy-grid .tile.cue-taunt {
+  box-shadow:
+    inset 0 0 0 2px #f59e0b,
+    inset 0 0 calc(var(--tile) * 0.34) #f59e0b77,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .enemy-grid .tile.cue-taunt-hit {
+  box-shadow:
+    inset 0 0 0 3px #d97706,
+    inset 0 0 calc(var(--tile) * 0.44) #f59e0baa,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .enemy-grid .tile.cue-splash {
+  box-shadow:
+    inset 0 0 0 2px #ec4899,
+    inset 0 0 calc(var(--tile) * 0.38) #e11d4888,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .enemy-grid .tile.cue-splash-anchor {
+  outline: 2px solid #be123c;
+  outline-offset: 1px;
+  z-index: 4;
+}
+.stage-ui .enemy-grid .tile.cue-splash-hit {
+  box-shadow:
+    inset 0 0 0 3px #be123c,
+    inset 0 0 calc(var(--tile) * 0.46) #f43f5ebb,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .board-grid .tile.cue-cell-unmet {
+  box-shadow:
+    inset 0 0 0 2px #ef4444dd,
+    inset 0 0 calc(var(--tile) * 0.30) #ef444455,
+    0 2px 0 #3d281a66;
+}
+.stage-ui .board-grid .tile.cue-source-unmet,
+.stage-ui #ally-board .tile.cue-source-unmet.selected {
+  outline: 3px solid #dc2626;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 5px #dc262655, 0 4px 10px #7f1d1d66;
+  z-index: 5;
+}
+.stage-ui .ally-grid .tile.pos-unmet:not(.selected):not(.cue-source-unmet) {
+  box-shadow: inset 0 0 0 2px #dc2626cc, 0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.threat-kb-risk:not(.selected):not(.pos-unmet):not(.cue-source-unmet) {
+  box-shadow: inset 0 0 0 2px #d97706cc, 0 2px 0 #3d281a66;
+}
+.stage-ui .ally-grid .tile.threat-splash-risk:not(.selected):not(.pos-unmet):not(.threat-kb-risk):not(.cue-source-unmet) {
+  box-shadow: inset 0 0 0 2px #db2777cc, 0 2px 0 #3d281a66;
+}
+.stage-ui .depth-pos-dot {
+  position: absolute;
+  top: 18px;
+  left: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none;
+  z-index: 4;
+}
+.stage-ui .depth-pos-dot.unmet { background: #dc2626; animation: stage-pulse 1.5s ease-in-out infinite; }
+.stage-ui .depth-pos-dot.kb { background: #d97706; }
+.stage-ui .depth-pos-dot.splash { background: #db2777; }
+
+/* positioning cue & unmet condition bar below battlefield */
+.stage-ui .pos-cue-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+  width: 100%;
+  max-width: 100%;
+  margin: 6px 0 0;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: #fffef7;
+  border: 1px solid #c9d6b0;
+  box-shadow: 0 4px 12px #1b2c2444;
+  box-sizing: border-box;
+}
+.stage-ui .pos-cue-bar[hidden] { display: none; }
+.stage-ui .pos-cue-bar.has-unmet {
+  background: #fff5f5;
+  border-color: #e67e7e;
+}
+.stage-ui .board-scene:has(.pos-cue-bar:not([hidden])) {
+  padding-bottom: 10px;
+}
+.stage-ui .board-scene:has(.pos-cue-bar:not([hidden])) .field-caption,
+.stage-ui .board-scene:has(.pos-cue-bar:not([hidden])) .map-coordinate {
+  display: none;
+}
+.stage-ui .pos-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+  border: 1px solid transparent;
+  max-width: 100%;
+}
+.stage-ui .pos-chip-drag { background: #fef3c7; color: #92400e; border-color: #f59e0b66; }
+.stage-ui .pos-chip-unmet { background: #fee2e2; color: #991b1b; border-color: #dc262688; font-weight: 700; }
+.stage-ui .pos-chip-risk { background: #ffedd5; color: #9a3412; border-color: #ea580c66; }
+.stage-ui .pos-chip-ally_support { background: #ecfdf5; color: #065f46; border-color: #10b98166; }
+.stage-ui .pos-chip-aura { background: #e0f2fe; color: #075985; border-color: #0ea5e966; }
+.stage-ui .pos-chip-taunt { background: #fef3c7; color: #92400e; border-color: #f59e0b66; }
+.stage-ui .pos-chip-splash { background: #fce7f3; color: #9d174d; border-color: #ec489966; }
+.stage-ui .pos-chip-row { background: #eef2ff; color: #3730a3; border-color: #6366f166; }
+.stage-ui .pos-chip.unmet { text-decoration: line-through; opacity: 0.72; }
 .stage-ui .board-grid .tile.drop-target,
 .stage-ui .bench-slot.drop-target {
   outline: 3px solid #fff7b8;
@@ -1298,6 +1454,29 @@ body.portal-play.stage-ui .rail {
 }
 .stage-ui .threat-list span { color: #7a5149; }
 .stage-ui .threat-list em { font-style: normal; font-weight: 700; color: #b42318; }
+.stage-ui .threat-subhead-warn { color: #b42318; }
+.stage-ui .threat-subhead-splash { color: #9d174d; }
+.stage-ui .threat-subhead-kb { color: #9a3412; }
+.stage-ui .threat-risk-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 5px; }
+.stage-ui .threat-risk-list li { margin: 0; padding: 0; }
+.stage-ui .threat-risk-btn {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.stage-ui .threat-risk-btn strong { font-weight: 700; }
+.stage-ui .threat-risk-btn span { font-size: 12px; color: #5c433d; }
+.stage-ui .threat-unmet-list .threat-risk-btn { background: #fef2f2; border: 1px solid #f5b4b4; color: #991b1b; }
+.stage-ui .threat-splash-list .threat-risk-btn { background: #fdf2f8; border: 1px solid #f5b8d9; color: #9d174d; }
+.stage-ui .threat-kb-list .threat-risk-btn { background: #fff7ed; border: 1px solid #f6c999; color: #9a3412; }
+.stage-ui .threat-risk-btn:hover { filter: brightness(0.97); }
 .stage-ui .threat-toggle { min-height: 40px; width: 100%; }
 .stage-ui .orders-host .depth-strip { margin: 0; flex-direction: column; }
 .stage-ui .orders-host .depth-terrain { flex: none; }

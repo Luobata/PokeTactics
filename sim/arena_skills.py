@@ -323,13 +323,22 @@ def resolve_cast(piece):
             'category': skill['category'], 'behavior': skill['behavior']}
 
 
+# Single-source positioning ranges used by both combat resolution and prep preview.
+ALLY_SUPPORT_RANGE = 2
+SPLASH_RADIUS = 1
+SPLASH_LIMIT = 2
+STANCE_RANGE = 2
+CHAIN_RANGE = 2
+SUPPORT_SELF_ALLOWED = frozenset({'healing_song', 'cleansing_powder', 'moon_blessing', 'aroma_garden'})
+
+
 def _distance(a, b):
     return abs(a.pos[0] - b.pos[0]) + abs(a.pos[1] - b.pos[1])
 
 
 def _allies(battle, unit, *, wounded=False, others=False):
     return sorted((friend for friend in battle.units
-                   if friend.alive and friend.team == unit.team and _distance(unit, friend) <= 2
+                   if friend.alive and friend.team == unit.team and _distance(unit, friend) <= ALLY_SUPPORT_RANGE
                    and (not wounded or friend.hp < friend.max_hp)
                    and (not others or friend is not unit)),
                   key=lambda friend: (friend.hp / friend.max_hp, battle._target_key(unit, friend)))
@@ -338,8 +347,8 @@ def _allies(battle, unit, *, wounded=False, others=False):
 def _near_enemies(battle, unit, anchor, primary):
     return sorted((enemy for enemy in battle.units
                    if enemy.alive and enemy.team != unit.team and enemy is not primary
-                   and abs(enemy.pos[0] - anchor[0]) + abs(enemy.pos[1] - anchor[1]) <= 1),
-                  key=lambda enemy: battle._target_key(unit, enemy))[:2]
+                   and abs(enemy.pos[0] - anchor[0]) + abs(enemy.pos[1] - anchor[1]) <= SPLASH_RADIUS),
+                  key=lambda enemy: battle._target_key(unit, enemy))[:SPLASH_LIMIT]
 
 
 def _side_hit(battle, unit, target, move, fraction, t, cast_index, origin=None, **details):
@@ -486,7 +495,7 @@ def _support_targets(battle, unit, key, t):
     skills hold energy while nobody can recover HP. Cleansing, shields, rescue
     and energy transfer each have their own useful-target test.
     """
-    self_allowed = key in ('healing_song', 'cleansing_powder', 'moon_blessing', 'aroma_garden')
+    self_allowed = key in SUPPORT_SELF_ALLOWED
     friends = _allies(battle, unit, others=not self_allowed)
     health_key = lambda friend: (friend.hp / friend.max_hp, battle._target_key(unit, friend))
     if key in ('star_resonance', 'beacon_relay'):
@@ -601,7 +610,7 @@ def _support_cast(battle, unit, skill, t):
 
 def _stance_cast(battle, unit, skill, t):
     nearby = sorted((enemy for enemy in battle.units if enemy.alive
-                     and enemy.team != unit.team and _distance(unit, enemy) <= 2),
+                     and enemy.team != unit.team and _distance(unit, enemy) <= STANCE_RANGE),
                     key=lambda enemy: battle._target_key(unit, enemy))
     if not nearby:
         return False
@@ -637,7 +646,7 @@ def on_primary_damage(battle, patient, attacker, actual, t, action_index):
     """Poison spikes react to effective primary damage only, never recursively."""
     if (not battle._arena_on or actual <= 0 or not patient.alive or not attacker.alive
             or attacker.team == patient.team or patient.thorns_left <= 0
-            or patient.thorns_until <= t + arena_fields.EPS or _distance(patient, attacker) > 2):
+            or patient.thorns_until <= t + arena_fields.EPS or _distance(patient, attacker) > STANCE_RANGE):
         return
     patient.thorns_left -= 1  # Spend before settlement; neither reflection nor DOT recurses.
     move = {**resolve_cast(patient.piece), 'type': 'POISON', 'power': 35}
@@ -758,7 +767,7 @@ def _cast(battle, unit, target, t):
         previous, struck = target, {target.idx}
         for hop, fraction in enumerate((.55, .35), 1):
             candidates = [enemy for enemy in battle.units if enemy.alive and enemy.team != unit.team
-                          and enemy.idx not in struck and _distance(previous, enemy) <= 2]
+                          and enemy.idx not in struck and _distance(previous, enemy) <= CHAIN_RANGE]
             victim = min(candidates, key=lambda enemy: (_distance(previous, enemy),
                          battle._target_key(unit, enemy)), default=None)
             if victim is None:
@@ -827,7 +836,7 @@ def _cast(battle, unit, target, t):
     elif key == 'charged_beacon' and lost_hp and prior_status == 'para':
         candidates = [enemy for enemy in battle.units if enemy.alive
                       and enemy.team != unit.team and enemy is not target
-                      and abs(enemy.pos[0] - anchor[0]) + abs(enemy.pos[1] - anchor[1]) <= 2]
+                      and abs(enemy.pos[0] - anchor[0]) + abs(enemy.pos[1] - anchor[1]) <= CHAIN_RANGE]
         victim = min(candidates, key=lambda enemy: (
             abs(enemy.pos[0] - anchor[0]) + abs(enemy.pos[1] - anchor[1]),
             battle._target_key(unit, enemy)), default=None)

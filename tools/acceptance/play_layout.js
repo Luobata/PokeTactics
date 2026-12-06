@@ -43,6 +43,9 @@
   let augmentShownRound = null;
   let hoverEnemy = null;
   let showAllThreat = false;
+  let dragFrom = null;
+  let dragOver = null;
+  let lastCueBarVisible = false;
 
   const isPhone = () => Boolean(window.matchMedia?.(PHONE_QUERY)?.matches);
   // Landscape phones get the in-scene HUD: side sheets beside the rail, shop tray at the bottom.
@@ -155,7 +158,10 @@
     const peek = Math.max(180, Math.min(innerHeight * 0.62, floor - bench.bottom - 2));
     drawer.style.setProperty("--sheet-peek", px(peek));
     const fieldBottom = Number.isFinite(field?.bottom) && field.bottom > 0 ? field.bottom : bench.bottom;
-    const half = Math.max(240, Math.min(innerHeight * 0.62, floor - fieldBottom - 4));
+    const cueBar = $("pos-cue-bar");
+    const cueBottom = cueBar && !cueBar.hidden ? rect(cueBar)?.bottom : 0;
+    const boardFloor = Math.max(fieldBottom, Number.isFinite(cueBottom) ? cueBottom : 0);
+    const half = Math.max(240, Math.min(innerHeight * 0.62, floor - boardFloor - 4));
     drawer.style.setProperty("--sheet-half", px(half));
     // Room to scroll the page above an open sheet (reach the bench while equipping).
     const space = !current ? 0 : size === "peek" ? peek : size === "half" ? half : innerHeight * 0.8;
@@ -309,11 +315,221 @@
 
   // ------------------------------------------------------------ board cues
   const LOC = /^g([0-2]),([0-5])$/;
+  const CUE_CLASSES = [
+    "cue-ally", "cue-ally-hit", "cue-aura", "cue-aura-hit",
+    "cue-taunt", "cue-taunt-hit", "cue-splash", "cue-splash-hit",
+    "cue-splash-anchor", "cue-row", "cue-cell-unmet", "cue-source-unmet",
+  ];
   // Battle coordinates: enemy rows 0..2 (2 = front), own rows 3..5 (3 = front).
   function battlePoint(loc, enemy) {
     const m = LOC.exec(loc || "");
     if (!m) return null;
     return {row: enemy ? Number(m[1]) : Number(m[1]) + 3, col: Number(m[2])};
+  }
+  const toLoc = (row, col, enemy) => `g${enemy ? row : row - 3},${col}`;
+
+  function radiusCoords(origin, radius, exact, rowMin, rowMax, includeOrigin) {
+    const out = [];
+    for (let r = rowMin; r <= rowMax; r++) {
+      for (let c = 0; c < 6; c++) {
+        const d = Math.abs(c - origin.col) + Math.abs(r - origin.row);
+        if (d === 0 && !includeOrigin) continue;
+        if (exact ? d === radius : d <= radius) out.push({row: r, col: c});
+      }
+    }
+    return out;
+  }
+
+  // Exact integer math matching combat.Battle._line_victims / arena_positioning.line_cells.
+  function lineCoords(origin, target, rowMin, rowMax) {
+    const dx = target.col - origin.col;
+    const dy = target.row - origin.row;
+    const lenSq = dx * dx + dy * dy;
+    if (!lenSq) return [];
+    const out = [];
+    for (let r = rowMin; r <= rowMax; r++) {
+      for (let c = 0; c < 6; c++) {
+        const vx = c - origin.col, vy = r - origin.row;
+        const proj = vx * dx + vy * dy;
+        const cross = vx * dy - vy * dx;
+        if (proj > 0 && 4 * cross * cross <= lenSq) out.push({row: r, col: c});
+      }
+    }
+    return out;
+  }
+
+  // Live client-side rule evaluation when dragging a unit onto a candidate board cell.
+  function evaluateRulesAt(s, unitSpec, targetLoc, fromLoc) {
+    const pos = battlePoint(targetLoc, false);
+    if (!pos || !unitSpec) return {zones: [], warnings: []};
+    const posUnits = s.depth?.threat?.positioning?.units || s.depth?.positioning?.units || {};
+    const alliesByKey = new Map();
+    let corePos = null;
+    (s.board || []).forEach((row, r) => (row || []).forEach((p, c) => {
+      if (!p) return;
+      const loc = `g${r},${c}`;
+      if (fromLoc && loc === fromLoc) return;
+      const spec = posUnits[p.uid];
+      const info = {
+        uid: p.uid, name: p.name, role: p.role_key || spec?.role || "attack",
+        types: spec?.types || p.types || [], is_core: Boolean(p.is_core),
+        row: r + 3, col: c,
+      };
+      if (loc === targetLoc && fromLoc && fromLoc.startsWith("g")) {
+        const fromPt = battlePoint(fromLoc, false);
+        if (fromPt) {
+          info.row = fromPt.row;
+          info.col = fromPt.col;
+          alliesByKey.set(`${fromPt.row},${fromPt.col}`, info);
+          if (info.is_core) corePos = fromPt;
+        }
+        return;
+      }
+      alliesByKey.set(`${r + 3},${c}`, info);
+      if (info.is_core) corePos = {row: r + 3, col: c};
+    }));
+    const selfInfo = {
+      uid: unitSpec.uid, name: unitSpec.name, role: unitSpec.role || "attack",
+      types: unitSpec.types || [], is_core: Boolean(unitSpec.is_core),
+      row: pos.row, col: pos.col,
+    };
+    alliesByKey.set(`${pos.row},${pos.col}`, selfInfo);
+    if (selfInfo.is_core) corePos = pos;
+
+    const enemies = [];
+    const enemiesByKey = new Set();
+    (s.opponent?.rows || []).forEach((row, r) => (row || []).forEach((e, c) => {
+      if (!e) return;
+      enemies.push({row: r, col: c, name: e.name});
+      enemiesByKey.add(`${r},${c}`);
+    }));
+    const range = Math.max(1, Number(unitSpec.range) || 1);
+    let primary = null;
+    if (enemies.length) {
+      const inRange = range > 1 ? enemies.filter((e) => Math.abs(e.row - pos.row) + Math.abs(e.col - pos.col) <= range) : [];
+      const pool = inRange.length ? inRange : enemies;
+      primary = pool.reduce((best, cur) => {
+        const dc = Math.abs(cur.row - pos.row) + Math.abs(cur.col - pos.col);
+        const db = best ? Math.abs(best.row - pos.row) + Math.abs(best.col - pos.col) : Infinity;
+        if (dc !== db) return dc < db ? cur : best;
+        return cur.col < best.col || (cur.col === best.col && cur.row > best.row) ? cur : best;
+      }, null);
+    }
+
+    const localRow = pos.row - 3;
+    const zones = [];
+    const warnings = [];
+    for (const rule of unitSpec.rules || []) {
+      const cells = [];
+      let warn = null;
+      if (rule.shape === "ally_radius") {
+        let matched = 0;
+        for (const pt of radiusCoords(pos, Number(rule.radius) || 1, Boolean(rule.exact), 3, 5, false)) {
+          const mate = alliesByKey.get(`${pt.row},${pt.col}`);
+          const ok = Boolean(mate && mate.uid !== selfInfo.uid
+            && (!rule.require_role || mate.role === rule.require_role)
+            && (!rule.require_type || (mate.types || []).includes(rule.require_type)));
+          if (ok) matched += 1;
+          cells.push({loc: toLoc(pt.row, pt.col, false), enemy: false, category: rule.category, hit: ok});
+        }
+        if (rule.check_unmet && matched === 0)
+          warn = {id: rule.id, category: rule.category, text: rule.unmet_text, severity: rule.severity || "error"};
+      } else if (rule.shape === "enemy_radius") {
+        let matched = 0;
+        for (const pt of radiusCoords(pos, Number(rule.radius) || 1, Boolean(rule.exact), 0, 2, false)) {
+          const hit = enemiesByKey.has(`${pt.row},${pt.col}`);
+          if (hit) matched += 1;
+          cells.push({loc: toLoc(pt.row, pt.col, true), enemy: true, category: rule.category, hit});
+        }
+        const adjCore = corePos && Math.abs(pos.row - corePos.row) + Math.abs(pos.col - corePos.col) === 1;
+        if (rule.check_unmet) {
+          if (rule.require_adj_core && !adjCore)
+            warn = {id: rule.id, category: rule.category, text: `${selfInfo.name} 未与核心相邻，护驾嘲讽不会触发`, severity: "warn"};
+          else if (matched === 0)
+            warn = {id: rule.id, category: rule.category,
+              text: localRow === 2 && rule.unmet_back_text ? rule.unmet_back_text : rule.unmet_text,
+              severity: rule.severity || "error"};
+        }
+      } else if (rule.shape === "self_enemy_radius") {
+        for (const pt of radiusCoords(pos, Number(rule.radius) || 1, false, 0, 2, false))
+          cells.push({loc: toLoc(pt.row, pt.col, true), enemy: true, category: "splash", hit: enemiesByKey.has(`${pt.row},${pt.col}`)});
+      } else if ((rule.shape === "target_splash" || rule.shape === "target_chain") && primary) {
+        for (const pt of radiusCoords(primary, Number(rule.radius) || 1, false, 0, 2, true)) {
+          const anchor = pt.row === primary.row && pt.col === primary.col;
+          cells.push({loc: toLoc(pt.row, pt.col, true), enemy: true, category: "splash",
+            hit: !anchor && enemiesByKey.has(`${pt.row},${pt.col}`), anchor});
+        }
+      } else if (rule.shape === "target_line" && primary) {
+        for (const pt of lineCoords(pos, primary, 0, 2)) {
+          const anchor = pt.row === primary.row && pt.col === primary.col;
+          cells.push({loc: toLoc(pt.row, pt.col, true), enemy: true, category: "splash",
+            hit: !anchor && enemiesByKey.has(`${pt.row},${pt.col}`), anchor});
+        }
+      } else if (rule.shape === "row") {
+        if (rule.require_row != null) {
+          for (let c = 0; c < 6; c++)
+            cells.push({loc: `g${rule.require_row},${c}`, enemy: false, category: "row", hit: localRow === rule.require_row && c === pos.col});
+          if (rule.check_unmet && localRow !== rule.require_row)
+            warn = {id: rule.id, category: "row", text: rule.unmet_text, severity: rule.severity || "warn"};
+        } else if (rule.forbid_row != null && rule.check_unmet && localRow === rule.forbid_row) {
+          warn = {id: rule.id, category: "row", text: rule.unmet_text, severity: rule.severity || "warn"};
+        }
+      }
+      zones.push({id: rule.id, category: rule.category, label: rule.label, unmet: Boolean(warn), cells});
+      if (warn) warnings.push(warn);
+    }
+    const kbEnemies = s.depth?.threat?.enemy_knockback || [];
+    if (kbEnemies.length) {
+      const behind = alliesByKey.get(`${pos.row + 1},${pos.col}`);
+      if (behind && behind.uid !== selfInfo.uid) {
+        warnings.push({
+          id: "live_kb_stack", category: "risk", severity: "warn",
+          text: `同列身后有「${behind.name}」，被「${kbEnemies[0].name}」击退会撞晕`,
+        });
+      }
+    }
+    return {zones, warnings};
+  }
+
+  function renderPosCueBar(subjectPiece, subjectLoc, zones, warnings, s, isDragging) {
+    const bar = $("pos-cue-bar");
+    if (!bar) return;
+    const threat = s.depth?.threat;
+    const splashRisk = !isDragging && subjectPiece ? (threat?.splash_risks || []).find((r) => r.uid === subjectPiece.uid) : null;
+    const kbRisk = !isDragging && subjectPiece ? (threat?.knockback_risks || []).find((r) => r.uid === subjectPiece.uid) : null;
+    const seenLabels = new Set();
+    const zoneChips = (zones || []).filter((z) => {
+      if (!z.label || z.unmet || seenLabels.has(z.label)) return false;
+      seenLabels.add(z.label);
+      return true;
+    });
+    const show = Boolean(subjectPiece && (warnings.length || zoneChips.length || splashRisk || kbRisk));
+    bar.hidden = !show;
+    if (show) {
+      const prefix = isDragging && subjectLoc?.startsWith("g")
+        ? `<span class="pos-chip pos-chip-drag">预览 ${esc(subjectPiece.name)}</span>` : "";
+      const warnHtml = warnings.map((w) => `<span class="pos-chip pos-chip-unmet">⚠ ${esc(w.text)}</span>`).join("");
+      const riskHtml = [
+        splashRisk ? `<span class="pos-chip pos-chip-risk">✦ 溅射：${esc(splashRisk.note)}</span>` : "",
+        kbRisk ? `<span class="pos-chip pos-chip-risk">⇄ 撞晕：${esc(kbRisk.note)}</span>` : "",
+      ].join("");
+      const zoneHtml = zoneChips.map((z) => `<span class="pos-chip pos-chip-${esc(z.category)}${z.unmet ? " unmet" : ""}">${esc(z.label)}</span>`).join("");
+      bar.className = `pos-cue-bar${warnings.length ? " has-unmet" : ""}`;
+      setHTML(bar, `${prefix}${warnHtml}${riskHtml}${zoneHtml}`);
+    } else {
+      setHTML(bar, "");
+    }
+    if (show !== lastCueBarVisible) {
+      lastCueBarVisible = show;
+      if (isPhone()) measureSheet();
+    }
+  }
+
+  function setDragPreview(fromLoc, overLoc) {
+    if (fromLoc === dragFrom && overLoc === dragOver) return;
+    dragFrom = fromLoc || null;
+    dragOver = overLoc || null;
+    drawBoardCues();
   }
 
   function center(tile, origin) {
@@ -338,24 +554,84 @@
     if (!s || !ally || !enemy) return;
     const allyTiles = ally.querySelectorAll("[data-loc]");
     const enemyTiles = enemy.querySelectorAll("button");
-    const loc = ctx.selected?.();
-    const piece = loc && loc.startsWith("g") ? ctx.pieceAt(loc) : null;
-    const home = piece ? battlePoint(loc, false) : null;
-    const range = piece ? Math.max(1, Number(piece.range) || 1) : 0;
+    const allyByLoc = new Map();
+    for (const tile of allyTiles) {
+      tile.classList.remove(...CUE_CLASSES);
+      allyByLoc.set(tile.getAttribute("data-loc"), tile);
+    }
+    const enemyByLoc = new Map();
+    enemyTiles.forEach((tile, i) => {
+      tile.classList.remove(...CUE_CLASSES);
+      enemyByLoc.set(`g${Math.floor(i / 6)},${i % 6}`, tile);
+    });
+
+    const isDragging = Boolean(dragFrom && ctx.pieceAt(dragFrom));
+    const selLoc = ctx.selected?.();
+    const subjectPiece = isDragging ? ctx.pieceAt(dragFrom) : (selLoc ? ctx.pieceAt(selLoc) : null);
+    const subjectLoc = isDragging
+      ? (dragOver && dragOver.startsWith("g") ? dragOver : (dragFrom.startsWith("g") ? dragFrom : null))
+      : (selLoc && selLoc.startsWith("g") ? selLoc : null);
+    const home = subjectPiece && subjectLoc ? battlePoint(subjectLoc, false) : null;
+    const range = subjectPiece ? Math.max(1, Number(subjectPiece.range) || 1) : 0;
     enemyTiles.forEach((tile, i) => {
       const point = {row: Math.floor(i / 6), col: i % 6};
       tile.classList.toggle("in-range", Boolean(home)
         && Math.abs(point.row - home.row) + Math.abs(point.col - home.col) <= range);
     });
+
+    const posUnits = s.depth?.threat?.positioning?.units || s.depth?.positioning?.units || {};
+    const unitSpec = subjectPiece ? posUnits[subjectPiece.uid] : null;
+    let zones = [];
+    let warnings = [];
+    if (subjectPiece && unitSpec) {
+      if (subjectLoc) {
+        if (!isDragging && unitSpec.on_board && Array.isArray(unitSpec.zones)) {
+          zones = unitSpec.zones;
+          warnings = unitSpec.warnings || [];
+        } else {
+          const live = evaluateRulesAt(s, unitSpec, subjectLoc, isDragging ? dragFrom : null);
+          zones = live.zones;
+          warnings = live.warnings;
+        }
+        for (const zone of zones) {
+          for (const cell of zone.cells || []) {
+            const tile = cell.enemy ? enemyByLoc.get(cell.loc) : allyByLoc.get(cell.loc);
+            if (!tile) continue;
+            if (zone.category === "ally_support") {
+              tile.classList.add("cue-ally");
+              if (cell.hit) tile.classList.add("cue-ally-hit");
+            } else if (zone.category === "aura") {
+              tile.classList.add("cue-aura");
+              if (cell.hit) tile.classList.add("cue-aura-hit");
+            } else if (zone.category === "taunt") {
+              tile.classList.add("cue-taunt");
+              if (cell.hit) tile.classList.add("cue-taunt-hit");
+            } else if (zone.category === "splash") {
+              tile.classList.add("cue-splash");
+              if (cell.hit) tile.classList.add("cue-splash-hit");
+              if (cell.anchor) tile.classList.add("cue-splash-anchor");
+            } else if (zone.category === "row") {
+              tile.classList.add("cue-row");
+            }
+            if (zone.unmet) tile.classList.add("cue-cell-unmet");
+          }
+        }
+        if (warnings.length) allyByLoc.get(subjectLoc)?.classList.add("cue-source-unmet");
+      } else {
+        // Bench unit selected: show its positioning rule chips as hints before dragging onto board.
+        zones = (unitSpec.rules || []).map((r) => ({id: r.id, category: r.category, label: r.label, unmet: false, cells: []}));
+      }
+    }
+    renderPosCueBar(subjectPiece, subjectLoc, zones, warnings, s, isDragging);
+
     const threat = s.depth?.threat?.enemies || [];
     const uidLoc = new Map();
     for (const tile of allyTiles) {
       const p = ctx.pieceAt(tile.getAttribute("data-loc"));
       if (p?.uid) uidLoc.set(p.uid, tile);
     }
+    const piece = selLoc && selLoc.startsWith("g") ? ctx.pieceAt(selLoc) : null;
     const lines = threat.filter((row) => showAllThreat || row.loc === hoverEnemy || (piece && row.target_uid === piece.uid));
-    const enemyByLoc = new Map();
-    enemyTiles.forEach((tile, i) => enemyByLoc.set(`g${Math.floor(i / 6)},${i % 6}`, tile));
     const from = new Set(lines.map((row) => enemyByLoc.get(row.loc)));
     const to = new Set(lines.map((row) => uidLoc.get(row.target_uid)));
     for (const tile of enemyTiles) tile.classList.toggle("threat-from", from.has(tile));
@@ -390,13 +666,16 @@
     const box = $("threat-summary");
     if (!box) return;
     const threat = s.depth?.threat;
-    if (!threat || !(threat.enemies || []).length) {
+    const posWarnings = threat?.positioning?.warnings || [];
+    const splashRisks = threat?.splash_risks || [];
+    const kbRisks = threat?.knockback_risks || [];
+    if (!threat || (!(threat.enemies || []).length && !posWarnings.length && !splashRisks.length && !kbRisks.length)) {
       box.hidden = true;
       setHTML(box, "");
       return;
     }
     const groups = new Map();
-    for (const row of threat.enemies) {
+    for (const row of threat.enemies || []) {
       const entry = groups.get(row.target_uid) || {target: row.target, from: []};
       entry.from.push(`${row.name}${row.ranged ? "（远程）" : ""}`);
       groups.set(row.target_uid, entry);
@@ -406,8 +685,17 @@
     const names = new Map((s.board || []).flat().filter(Boolean).map((p) => [p.uid, p.name]));
     const pressure = Object.entries(early).filter(([, row]) => Number(row.taken) > 0 || Number(row.falls) > 0)
       .sort((a, b) => Number(b[1].falls) - Number(a[1].falls) || Number(b[1].share) - Number(a[1].share));
+    const warnHtml = posWarnings.length
+      ? `<h3 class="threat-subhead threat-subhead-warn">站位条件未满足（${posWarnings.length}）</h3><ul class="threat-risk-list threat-unmet-list">${posWarnings.map((w) => `<li><button type="button" class="threat-risk-btn" data-pos-select="${esc(w.loc)}"><strong>⚠ ${esc(w.name)}</strong><span>${esc(w.text)}</span></button></li>`).join("")}</ul>`
+      : "";
+    const splashHtml = splashRisks.length
+      ? `<h3 class="threat-subhead threat-subhead-splash">会被敌方溅射多打（${splashRisks.length}）</h3><ul class="threat-risk-list threat-splash-list">${splashRisks.map((r) => `<li><button type="button" class="threat-risk-btn" data-pos-select="${esc(r.loc)}"><strong>✦ ${esc(r.name)}</strong><span>${esc(r.note)}</span></button></li>`).join("")}</ul>`
+      : "";
+    const kbHtml = kbRisks.length
+      ? `<h3 class="threat-subhead threat-subhead-kb">同列身后有队友 · 会被击退撞晕（${kbRisks.length}）</h3><ul class="threat-risk-list threat-kb-list">${kbRisks.map((r) => `<li><button type="button" class="threat-risk-btn" data-pos-select="${esc(r.loc)}"><strong>⇄ ${esc(r.name)} → ${esc(r.behind_name)}</strong><span>${esc(r.note)}</span></button></li>`).join("")}</ul>`
+      : "";
     box.hidden = false;
-    setHTML(box, `<div class="section-heading"><h2>开战威胁预测</h2><span class="tiny-label">THREAT</span></div><p class="section-note">按当前站位推演每名敌人的首个目标${Number(threat.ranged_past_front) ? `；其中 ${Number(threat.ranged_past_front)} 名远程敌人越过前排瞄准后方` : ""}。调整站位后自动刷新。</p><ul class="threat-list">${[...groups.values()].sort((a, b) => b.from.length - a.from.length).map((g) => `<li><strong>${esc(g.target)}</strong><span>← ${g.from.map(esc).join("、")}</span><em>⚔${g.from.length}</em></li>`).join("")}</ul>${pressure.length ? `<h3 class="threat-subhead">前 ${windowSec} 秒承伤</h3><ul class="pressure-list">${pressure.map(([uid, row]) => {
+    setHTML(box, `<div class="section-heading"><h2>开战威胁预测</h2><span class="tiny-label">THREAT</span></div><p class="section-note">按当前站位推演每名敌人的首个目标${Number(threat.ranged_past_front) ? `；其中 ${Number(threat.ranged_past_front)} 名远程敌人越过前排瞄准后方` : ""}。调整站位后自动刷新。</p><ul class="threat-list">${[...groups.values()].sort((a, b) => b.from.length - a.from.length).map((g) => `<li><strong>${esc(g.target)}</strong><span>← ${g.from.map(esc).join("、")}</span><em>⚔${g.from.length}</em></li>`).join("")}</ul>${warnHtml}${splashHtml}${kbHtml}${pressure.length ? `<h3 class="threat-subhead">前 ${windowSec} 秒承伤</h3><ul class="pressure-list">${pressure.map(([uid, row]) => {
       const share = Math.round(Math.max(0, Math.min(1, Number(row.share) || 0)) * 100);
       const falls = Number(row.falls) || 0;
       return `<li class="${falls ? "falls" : share >= 50 ? "heavy" : ""}"><strong>${esc(names.get(uid) || "伙伴")}</strong><span class="pressure-bar" aria-hidden="true"><i style="width:${share}%"></i></span><span>${share}% 生命${falls ? ` · <b>3 次中 ${falls} 次倒下</b>` : ""}</span></li>`;
@@ -481,7 +769,8 @@
     return null;
   };
   const CONTROLS = ["[data-open-panel]", "[data-close-panel]", "[data-drawer-size]", "[data-drawer-grip]",
-    "[data-open-draft]", "[data-draft-later]", "[data-layout-detail]", "[data-layout-select]", "[data-threat-all]"];
+    "[data-open-draft]", "[data-draft-later]", "[data-layout-detail]", "[data-layout-select]",
+    "[data-pos-select]", "[data-threat-all]"];
   document.addEventListener("click", (event) => {
     const target = closestOf(event.target, CONTROLS)
       || (event.target?.id === "draft-overlay" ? event.target : null);
@@ -503,6 +792,11 @@
       const loc = target.getAttribute("data-layout-select");
       if (ctx?.selected?.() !== loc) document.querySelector(`[data-loc="${loc}"]`)?.click?.();
       open("detail");
+    } else if (target.hasAttribute("data-pos-select")) {
+      const loc = target.getAttribute("data-pos-select");
+      if (isPhone()) close();
+      if (ctx?.selected?.() !== loc) document.querySelector(`[data-loc="${loc}"]`)?.click?.();
+      drawBoardCues();
     } else if (target.hasAttribute("data-threat-all")) {
       showAllThreat = !showAllThreat;
       if (state()) renderThreatSummary(state());
@@ -520,10 +814,24 @@
   document.addEventListener("mouseover", enemyHover);
   document.addEventListener("focusin", enemyHover);
   document.addEventListener("dragstart", (event) => {
-    if (event.target?.closest?.("[data-owned]")) document.body.classList.add("is-dragging");
+    const cell = event.target?.closest?.("[data-loc][data-owned]");
+    if (cell) {
+      document.body.classList.add("is-dragging");
+      setDragPreview(cell.getAttribute("data-loc"), cell.getAttribute("data-loc"));
+    }
+  });
+  document.addEventListener("dragover", (event) => {
+    if (!dragFrom) return;
+    const cell = event.target?.closest?.("[data-loc]");
+    if (!cell) return;
+    const loc = cell.getAttribute("data-loc");
+    if (loc !== dragOver) setDragPreview(dragFrom, loc);
   });
   for (const type of ["dragend", "drop"])
-    document.addEventListener(type, () => document.body.classList.remove("is-dragging"));
+    document.addEventListener(type, () => {
+      document.body.classList.remove("is-dragging");
+      setDragPreview(null, null);
+    });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !current || !isPhone()) return;
     if (document.querySelector("dialog[open]")) return;
@@ -555,5 +863,5 @@
   }
 
   window.PlayLayout = {render, open, close, toggle, current: () => current, size: () => size, isPhone, isLandscape,
-    measure: measureSheet};
+    measure: measureSheet, setDragPreview, evaluateRulesAt};
 })();
