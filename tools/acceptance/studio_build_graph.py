@@ -24,6 +24,34 @@ for _p in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'mockup
 
 import studio_specs  # noqa: E402
 
+# Authentic PokeTactics Chinese element labels & colors (for unified custom picker)
+TYPE_ZH: dict[str, str] = {
+    'NORMAL': '一般', 'FIRE': '火', 'WATER': '水', 'GRASS': '草',
+    'ELECTRIC': '电', 'ICE': '冰', 'FIGHTING': '格斗', 'POISON': '毒',
+    'GROUND': '地面', 'FLYING': '飞行', 'PSYCHIC': '超能', 'BUG': '虫',
+    'ROCK': '岩', 'GHOST': '幽灵', 'DRAGON': '龙', 'STEEL': '钢',
+    'DARK': '恶', 'FAIRY': '妖精',
+}
+
+TYPE_COLORS: dict[str, str] = {
+    'NORMAL': '#8f876b', 'FIRE': '#d95b2b', 'WATER': '#3b82c4', 'GRASS': '#4c9448',
+    'ELECTRIC': '#c79b18', 'ICE': '#4ea5c7', 'FIGHTING': '#b84234', 'POISON': '#8c4fa8',
+    'GROUND': '#b08448', 'FLYING': '#6c85c4', 'PSYCHIC': '#cf5282', 'BUG': '#7e992e',
+    'ROCK': '#998249', 'GHOST': '#635399', 'DRAGON': '#594ec4', 'STEEL': '#6e8191',
+    'DARK': '#594a42', 'FAIRY': '#cc6c99',
+}
+
+ROLE_ZH: dict[str, str] = {
+    'attack': '攻击型',
+    'defense': '防守型',
+    'support': '辅助型',
+}
+
+TM_CATEGORY_ZH: dict[str, str] = {
+    'damage': '伤害', 'control': '控制', 'counter': '反制',
+    'recovery': '恢复', 'survival': '生存', 'support': '支援', 'startup': '启动',
+}
+
 # Canonical keyword -> resource token mapping (consistent with effect-vocab.v1)
 KEYWORD_TO_TOKEN: dict[str, str] = {
     'burn': '层:burn',
@@ -215,6 +243,7 @@ def _expand_provided(raw_token: str, token_defs: dict[str, dict[str, Any]]) -> l
 def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
     """Export full PokeTactics card pool (units + techniques + mech items) as build-pack.v1 build_pool."""
     import arena_engines as eng
+    import arena_families as fam
     import arena_keywords as kw
     import arena_mech_items as mi
     import arena_signatures as sg
@@ -224,6 +253,7 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
     vocab = vocab or studio_specs.export_vocab()
     dex = pokedex()
     specs = studio_specs.export_all_signatures(vocab)
+    final_to_family = {path[-1]: fid for fid, (_c, paths) in fam.FAMILIES.items() for path in paths}
 
     # 1. Tokens dictionary (merge vocab tokens + canonical extra tokens)
     tokens: dict[str, dict[str, Any]] = {}
@@ -313,15 +343,23 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
 
         axis = kw.KEYWORDS[spec['keyword']]['axis']
         axis_color = kw.AXES[axis]['color']
+        axis_name = kw.AXES[axis]['name']
+        kw_name = kw.KEYWORDS[spec['keyword']]['name']
         cond_keys = [c['is'] for c in spec.get('conditions') or []]
         eff_keys = [e['do'] for e in spec.get('effects') or []]
+        cost = kw.route_cost(final)
+        fid = final_to_family.get(final, final)
+        is_rare = fid in fam.RARE
+        role_key = fam.role_of(final)
+        types_zh = [TYPE_ZH.get(t, t) for t in types]
+        type_colors = [TYPE_COLORS.get(t, axis_color) for t in types]
 
         pieces.append({
             'ref': f'unit:{final}',
             'kind': 'unit',
             'name': name,
             'subtitle': spec['name'],
-            'cost': kw.route_cost(final),
+            'cost': cost,
             'color': axis_color,
             'sprite': f'/demo/sprite/{final}.png',
             'tags': _uniq(types + fam_kws + [spec['keyword']]),
@@ -334,7 +372,21 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             'trigger': spec['trigger']['on'],
             'conditions': cond_keys,
             'effects': eff_keys,
-            'meta': {'final': final, 'axis': axis, 'keyword': spec['keyword']},
+            'meta': {
+                'final': final,
+                'family_id': fid,
+                'rare': is_rare,
+                'pool_copies': fam.POOL_BY_COST.get(cost, 18),
+                'role': role_key,
+                'role_zh': ROLE_ZH.get(role_key, role_key),
+                'types': types,
+                'types_zh': types_zh,
+                'type_colors': type_colors,
+                'axis': axis,
+                'axis_name': axis_name,
+                'keyword': spec['keyword'],
+                'keyword_name': kw_name,
+            },
         })
 
         existing_cores.append({
@@ -366,37 +418,49 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             if eid in ENGINE_NEED_TOKEN:
                 needs.append(ENGINE_NEED_TOKEN[eid])
         color = kw.AXES[kw.KEYWORDS[t_kw]['axis']]['color'] if t_kw in kw.KEYWORDS else '#646854'
+        tm_cat = str(row.get('category') or tech_mod.category_of(tid) or 'support')
         pieces.append({
             'ref': f'technique:{tid}',
             'kind': 'technique',
             'name': f"学习机·{row['name']}",
             'subtitle': eng.TECHNIQUE_NOTES.get(tid) or (f"赋予〔{kw.KEYWORDS[t_kw]['name']}〕词条" if t_kw in kw.KEYWORDS else '技能机'),
-            'cost': 1,
+            'cost': 2,
             'color': color,
             'tags': _uniq([t_kw] if t_kw else []),
             'provides': _uniq(provides),
             'needs': _uniq(needs),
             'engines_provides': list(t_tags.get('provides', ())),
             'engines_needs': list(t_tags.get('needs', ())),
-            'meta': {'technique_id': tid},
+            'meta': {
+                'technique_id': tid,
+                'category': tm_cat,
+                'category_zh': TM_CATEGORY_ZH.get(tm_cat, tm_cat),
+                'keyword': t_kw,
+                'keyword_name': kw.KEYWORDS[t_kw]['name'] if t_kw in kw.KEYWORDS else None,
+            },
         })
 
     # 6. All 18 mechanism items
     for iid, idef in mi.MECH_ITEMS.items():
         tok_row = MECH_ITEM_TOKENS.get(iid, {'provides': [], 'needs': []})
+        is_treasure = bool(idef.get('treasure'))
         pieces.append({
             'ref': f'item:{iid}',
             'kind': 'item',
             'name': f"装备·{idef['name']}",
             'subtitle': str(idef.get('description', ''))[:64],
-            'cost': 2 if idef.get('treasure') else 1,
-            'color': '#b8923f' if idef.get('treasure') else '#7a8a78',
-            'tags': ['treasure'] if idef.get('treasure') else ['mech_item'],
+            'cost': 2 if is_treasure else 1,
+            'color': '#b8923f' if is_treasure else '#5c7c6c',
+            'tags': ['treasure'] if is_treasure else ['mech_item'],
             'provides': _uniq(tok_row['provides']),
             'needs': _uniq(tok_row['needs']),
             'engines_provides': [],
             'engines_needs': ['wall'] if '被挡住' in tok_row['needs'] else [],
-            'meta': {'item_id': iid, 'treasure': bool(idef.get('treasure'))},
+            'meta': {
+                'item_id': iid,
+                'treasure': is_treasure,
+                'category_zh': '秘宝装备' if is_treasure else '机制装备',
+            },
         })
 
     return {

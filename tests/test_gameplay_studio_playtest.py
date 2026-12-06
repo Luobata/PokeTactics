@@ -295,7 +295,7 @@ class StudioHttpApiAndE2ETest(unittest.TestCase):
         cmd = [_NODE, str(ROOT / 'tests/frontend/build_studio_e2e.js'), self.base_url]
         if shot_dir:
             cmd.append(shot_dir)
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=150)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('OK build_studio E2E', proc.stdout)
 

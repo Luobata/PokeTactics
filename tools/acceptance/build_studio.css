@@ -340,7 +340,15 @@ p {
 /* Picker */
 .st-picker-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+.st-grow,
+.st-row-nowrap,
+.st-field,
+.st-card-preview {
+  min-width: 0;
 }
 
 .st-toolbar {
@@ -1749,5 +1757,931 @@ p {
 
   .st-fxp-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+
+/* ================================================================== Phase 4: Unified Picker, Feasibility, Staged Progression & Strength Sim */
+.st-muted {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.st-btn-block {
+  width: 100%;
+  justify-content: center;
+}
+
+.st-btn.ok-btn {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.st-panel,
+.st-card-preview,
+.st-step,
+.st-item-card,
+.st-roster-slot,
+.st-btn,
+.st-input,
+.st-textarea,
+.st-chip,
+.st-badge {
+  border-radius: 8px;
+}
+
+.st-panel {
+  overflow: hidden;
+}
+
+.st-preset-host {
+  min-width: 210px;
+  max-width: 280px;
+  flex: 1 1 210px;
+}
+
+/* Segmented pills (replaces compact <select>) */
+.st-seg-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-deep);
+}
+
+.st-seg-btn {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.st-seg-btn:hover {
+  background: rgba(255, 250, 240, 0.72);
+}
+
+.st-seg-btn.active {
+  background: var(--green);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+/* Pool picker launcher */
+.st-pool-adder-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-pool-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Inline target star selector on roster slots */
+.st-star-bar {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 2px;
+  padding: 1px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--paper);
+}
+
+.st-star-btn {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.st-star-btn:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+
+.st-star-btn.active {
+  background: var(--gold);
+  color: #fff;
+}
+
+.st-star-btn.active[data-star-val="3"] {
+  background: #b5651d;
+  color: #fff8e2;
+}
+
+.st-star-locked {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f2e8fb;
+  border: 1px solid #b486db;
+  color: #632f8f;
+}
+
+.st-slot-cost {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--paper-deep);
+  color: var(--green);
+}
+
+/* ---- Feasibility (成型难度) Card ---- */
+.st-feas-box {
+  border: 1.5px solid var(--green);
+  border-radius: 10px;
+  background: #fdf9ec;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.st-feas-box.grade-easy {
+  border-color: var(--ok);
+  background: linear-gradient(180deg, #f3faf5 0%, #faf6e8 100%);
+}
+
+.st-feas-box.grade-moderate {
+  border-color: var(--green);
+}
+
+.st-feas-box.grade-hard {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fcf4de 0%, #faf4df 100%);
+}
+
+.st-feas-box.is-unrealistic,
+.st-feas-box.grade-unrealistic {
+  border: 2px solid #b83227;
+  background: linear-gradient(180deg, #fdece8 0%, #fbf0ea 100%);
+  box-shadow: 0 3px 12px rgba(158, 61, 48, 0.14);
+}
+
+.st-feas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-feas-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-feas-title-wrap strong {
+  font-size: 13px;
+  color: var(--green);
+}
+
+.st-feas-box.is-unrealistic .st-feas-title-wrap strong {
+  color: #9e2a20;
+}
+
+.st-feas-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 253, 245, 0.9);
+  border-left: 3px solid var(--green);
+}
+
+.st-feas-box.is-unrealistic .st-feas-summary {
+  border-left-color: #b83227;
+  color: #8f2218;
+  background: #fff4f1;
+}
+
+.st-feas-alerts,
+.st-feas-warnings {
+  display: grid;
+  gap: 5px;
+}
+
+.st-feas-alert {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f9ded8;
+  border: 1px solid #c95648;
+  color: #8c1f15;
+}
+
+.st-feas-warn {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  background: var(--warn-bg);
+  border-left: 3px solid var(--gold);
+  color: #70470b;
+}
+
+.st-feas-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.st-feas-kpi {
+  background: var(--card-hi);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.st-feas-kpi dt {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.st-feas-kpi dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-feas-kpi.danger dd {
+  color: #b83227;
+}
+
+.st-feas-kpi small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.st-feas-round-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-feas-round-lbl {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.st-feas-curve {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card-hi);
+  border: 1px solid var(--line-soft);
+}
+
+.st-prob-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.st-prob-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.st-prob-bar-wrap {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--paper);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.st-prob-bar {
+  width: 100%;
+  background: var(--ok);
+  border-radius: 4px 4px 0 0;
+  transition: height 0.2s ease;
+}
+
+.st-prob-bar.mid {
+  background: var(--gold);
+}
+
+.st-prob-bar.low {
+  background: #c74738;
+}
+
+.st-prob-col.is-target .st-prob-bar-wrap {
+  outline: 2px solid var(--green);
+}
+
+.st-prob-lbl {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.st-feas-bottlenecks {
+  display: grid;
+  gap: 6px;
+}
+
+.st-bn-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--card-hi);
+  border: 1px solid var(--line-soft);
+  border-left: 3.5px solid var(--line);
+}
+
+.st-bn-row.sev-high {
+  border-left-color: #b83227;
+  background: #fff5f3;
+}
+
+.st-bn-row.sev-mid {
+  border-left-color: var(--gold);
+  background: #fdf8e7;
+}
+
+.st-bn-row.sev-low {
+  border-left-color: var(--ok);
+}
+
+.st-bn-row img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  flex: none;
+}
+
+.st-bn-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.st-bn-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.st-bn-reason {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.st-feas-note {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* ---- Progressive Staged Build Planner (Panel 04) ---- */
+.st-stages-body {
+  display: grid;
+  gap: 12px;
+}
+
+.st-stage-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.st-stage-tab {
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-hi);
+  padding: 9px 11px;
+  text-align: left;
+  display: grid;
+  gap: 4px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.st-stage-tab:hover {
+  border-color: var(--green);
+}
+
+.st-stage-tab.active {
+  border-color: var(--green);
+  background: #eaf3ec;
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
+.st-stage-tab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.st-stage-tab-head strong {
+  font-size: 13px;
+  color: var(--green);
+}
+
+.st-stage-tab-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.st-stage-tab-pills {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.st-stage-detail {
+  display: grid;
+  gap: 10px;
+}
+
+.st-stage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+}
+
+.st-priority-box {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #fcf4da 0%, #f9efd0 100%);
+  border: 1px solid var(--gold);
+  display: grid;
+  gap: 7px;
+}
+
+.st-priority-box h4 {
+  font-size: 12px;
+  color: #6b4809;
+}
+
+.st-priority-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.st-priority-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fffdf6;
+  border: 1px solid rgba(184, 146, 63, 0.5);
+  min-width: 0;
+}
+
+.st-priority-rank {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.st-priority-card img {
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.st-priority-info {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.st-priority-info strong {
+  display: block;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-priority-info small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.st-stage-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.st-stage-unit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 8px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--green);
+  background: var(--card-hi);
+  text-align: center;
+  min-width: 0;
+}
+
+.st-stage-unit.is-transition {
+  border-style: dashed;
+  border-color: var(--gold);
+  background: #fdf9ea;
+}
+
+.st-stage-unit img {
+  width: 38px;
+  height: 38px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.st-trans-note {
+  font-size: 10px;
+  color: #784f0d;
+  background: var(--gold-bg);
+  padding: 2px 5px;
+  border-radius: 4px;
+  line-height: 1.3;
+  max-width: 100%;
+}
+
+.st-stage-links-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.st-stage-link-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: var(--card-hi);
+  display: grid;
+  gap: 5px;
+}
+
+.st-stage-link-card.ok {
+  border-color: #8bc2a1;
+  background: #f2faf5;
+}
+
+.st-stage-link-card.miss {
+  border-color: #dfa79c;
+  background: #fdf3f0;
+}
+
+.st-stage-link-card h4 {
+  font-size: 11.5px;
+}
+
+.st-link-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* ---- Strength Simulation (Panel 05) ---- */
+.st-sim-body {
+  display: grid;
+  gap: 12px;
+}
+
+.st-sim-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--paper);
+  border: 1px solid var(--line-soft);
+}
+
+.st-sim-controls > .st-field {
+  flex: 1 1 170px;
+}
+
+.st-sim-seed-field {
+  flex: 0 0 96px !important;
+}
+
+.st-sim-progress {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--gold-bg);
+  border: 1px solid var(--gold);
+  display: grid;
+  gap: 6px;
+}
+
+.st-sim-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #5e440d;
+}
+
+.st-sim-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(45, 74, 61, 0.16);
+  overflow: hidden;
+}
+
+.st-sim-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green) 0%, #5e9c6e 100%);
+  transition: width 0.2s ease;
+}
+
+.st-sim-results {
+  display: grid;
+  gap: 12px;
+}
+
+.st-sim-verdict {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--ok-bg);
+  border-left: 3.5px solid var(--ok);
+  color: #194d34;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.st-sim-curve-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fdf9ec;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.st-sim-curve-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.st-sim-stage-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.st-sim-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.st-sim-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.st-sim-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--card-hi);
+  padding: 10px 12px;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.st-sim-card h4 {
+  font-size: 12px;
+  color: var(--green);
+}
+
+.st-bar-list {
+  display: grid;
+  gap: 6px;
+}
+
+.st-bar-item {
+  display: grid;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.st-bar-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.st-bar-item-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-bar-item-head span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.st-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--paper-deep);
+  overflow: hidden;
+}
+
+.st-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+}
+
+.st-bar-fill.mech {
+  background: var(--gold);
+}
+
+.st-match-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-match-list {
+  display: grid;
+  gap: 5px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.st-match-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: var(--card-hi);
+  font-size: 12px;
+}
+
+.st-match-row.win {
+  border-left: 3px solid var(--ok);
+}
+
+.st-match-row.loss {
+  border-left: 3px solid var(--error);
+  background: #fdf6f4;
+}
+
+.st-match-row.draw {
+  border-left: 3px solid var(--gold);
+}
+
+.st-match-info {
+  min-width: 0;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.st-match-opp {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Modal replay viewer */
+.st-modal-replay-wrap {
+  display: grid;
+  gap: 10px;
+}
+
+.st-modal-replay-screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  background: #17221d;
+  border: 1.5px solid var(--green);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.st-modal-replay-screen canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 720px) {
+  .st-feas-kpis,
+  .st-sim-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .st-feas-curve {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .st-stage-tabs,
+  .st-priority-list,
+  .st-stage-links-row,
+  .st-sim-breakdowns {
+    grid-template-columns: 1fr;
+  }
+
+  .st-preset-host {
+    max-width: none;
+    width: 100%;
+  }
+
+  .st-sim-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .st-sim-controls > .st-field {
+    flex: 0 0 auto;
+  }
+
+  .st-sim-seed-field {
+    flex: 0 0 auto !important;
+  }
+
+  .st-match-row {
+    flex-wrap: wrap;
   }
 }

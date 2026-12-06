@@ -116,7 +116,34 @@ def _make_piece(final: int, star: int = 3, fam_map: dict[int, int] | None = None
     fmap = fam_map if fam_map is not None else _family_map()
     if final not in fmap:
         raise ValueError(f'未知角色路线编号：{final}')
-    return fam.make_piece(fmap[final], star, final)
+    fid = fmap[final]
+    eff_star = 1 if fid in fam.RARE else max(1, min(3, int(star)))
+    return fam.make_piece(fid, eff_star, final)
+
+
+def _extract_build_stars(build: Any) -> dict[int, int]:
+    """Optional per-unit star map {final: star} extracted from build_pack pieces."""
+    raw_items: list[Any] = []
+    if isinstance(build, dict) and isinstance(build.get('pieces'), list):
+        raw_items = build['pieces']
+    elif isinstance(build, list):
+        raw_items = build
+    stars: dict[int, int] = {}
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        uid = _parse_unit_ref(entry.get('ref'))
+        if uid is None:
+            continue
+        raw_star = entry.get('star')
+        if raw_star is None and isinstance(entry.get('meta'), dict):
+            raw_star = entry['meta'].get('star')
+        if raw_star is not None:
+            try:
+                stars[uid] = max(1, min(3, int(raw_star)))
+            except (TypeError, ValueError):
+                pass
+    return stars
 
 
 def _parse_unit_ref(ref: Any) -> int | None:
@@ -204,12 +231,24 @@ def _resolve_teams(
     opponent_id: str,
     build: Any = None,
     allies: list[Any] | None = None,
+    opponent_team: list[dict[str, Any]] | None = None,
 ) -> tuple[list[int], list[int], dict[str, Any], list[str], list[str]]:
     import arena_signatures as sg
 
-    preset = OPPONENTS.get(opponent_id)
-    if preset is None:
-        raise ValueError(f'未知对手预设：{opponent_id}（可选：{", ".join(OPPONENTS)}）')
+    if opponent_team:
+        preset = {
+            'id': opponent_id or 'custom_bot',
+            'label': '模拟对局回放对手',
+            'description': '同阶段真实机器人阵容',
+            'size': len(opponent_team),
+            'team_b': [int(r['final']) for r in opponent_team if isinstance(r, dict) and r.get('final') is not None],
+            'dummy_mode': False,
+            'terrain': 'plain',
+        }
+    else:
+        preset = OPPONENTS.get(opponent_id)
+        if preset is None:
+            raise ValueError(f'未知对手预设：{opponent_id}（可选：{", ".join(OPPONENTS)}）')
 
     fmap = _family_map()
     team_a: list[int] = []
@@ -221,7 +260,7 @@ def _resolve_teams(
     if not explicit_build and focus_final not in team_a:
         team_a.insert(0, focus_final)
     elif explicit_build and focus_final not in team_a and len(team_a) < 6:
-        # Keep explicit 6-unit builds untouched; only inject focus if explicitly overridden and room exists
+        # Keep explicit multi-unit builds untouched; only inject focus if explicitly overridden and room exists
         pass
 
     if allies:
@@ -230,7 +269,7 @@ def _resolve_teams(
             if fid is not None and fid in fmap and fid not in team_a:
                 team_a.append(fid)
 
-    # When the caller explicitly passes a multi-unit build (e.g. 2..6 units from Build Canvas),
+    # When the caller explicitly passes a multi-unit build (e.g. 2..9 units from Build Canvas),
     # respect that exact roster instead of silently padding unrelated fillers.
     if not explicit_build:
         desired = preset['size']
@@ -248,11 +287,11 @@ def _resolve_teams(
             if fallback in fmap and fallback not in team_a:
                 team_a.append(fallback)
 
-    team_a = team_a[:6]
+    team_a = team_a[:9]
     if not team_a:
         team_a = [focus_final]
 
-    if opponent_id == 'mirror':
+    if opponent_id == 'mirror' and not opponent_team:
         team_b = list(team_a)
     else:
         team_b = list(preset['team_b'])
@@ -505,8 +544,12 @@ def _run_single_in_process(
     include_script: bool = True,
     team_a_techs: list[str] | None = None,
     team_a_items: list[str] | None = None,
+    team_a_stars: dict[int, int] | None = None,
+    opponent_team: list[dict[str, Any]] | None = None,
+    use_formation: bool = False,
 ) -> dict[str, Any]:
     """Run one seeded battle with read-only _sig_fire/_sig_cond probes installed."""
+    import arena_depth
     import arena_keywords as kw
     import arena_v3
     import battle_script
@@ -518,10 +561,26 @@ def _run_single_in_process(
 
     t_start = time.perf_counter()
     fmap = _family_map()
-    pieces_a = [_make_piece(f, 3, fmap) for f in team_a_finals]
-    pieces_b = [_make_piece(f, 3, fmap) for f in team_b_finals]
-    pos_a = _layout_positions(pieces_a, 0)
-    pos_b = _layout_positions(pieces_b, 1)
+    stars_map = team_a_stars or {}
+    pieces_a = [_make_piece(f, stars_map.get(f, 3), fmap) for f in team_a_finals]
+
+    # When replaying a Strength Simulation match (opponent_team / use_formation), match its deterministic star-up routes
+    if use_formation or opponent_team:
+        axis_a: dict[str, int] = {}
+        for f in team_a_finals:
+            for kword in kw.FAMILY_AXES.get(f, ()):
+                if kword in kw.KEYWORDS:
+                    ax = kw.KEYWORDS[kword]['axis']
+                    axis_a[ax] = axis_a.get(ax, 0) + 1
+        for f, piece in zip(team_a_finals, pieces_a):
+            if piece.star >= 2:
+                routes = kw.routes_for(f)
+                if routes:
+                    best = max(
+                        enumerate(routes),
+                        key=lambda pair: (axis_a.get(pair[1]['two']['axis'], 0), -pair[0]),
+                    )[1]
+                    piece.skill_mods = (best['id'],)
 
     # Assign optional Build Canvas items onto Team A units
     comp_a: list[Any] = list(pieces_a)
@@ -548,17 +607,46 @@ def _run_single_in_process(
         if any(slots):
             learned_a = slots
 
+    # Build Team B (either custom bot roster with stars/items/techniques/mods or preset finals)
+    learned_b: list[str | None] | None = None
+    if opponent_team:
+        comp_b: list[Any] = []
+        lb_list: list[str | None] = []
+        for row in opponent_team:
+            if not isinstance(row, dict) or row.get('final') is None:
+                continue
+            bfinal = int(row['final'])
+            if bfinal not in fmap:
+                continue
+            bpiece = _make_piece(bfinal, int(row.get('star', 1)), fmap)
+            if row.get('skill_mods'):
+                bpiece.skill_mods = tuple(row['skill_mods'])
+            comp_b.append((bpiece, row['item']) if row.get('item') else bpiece)
+            lb_list.append(row.get('technique'))
+        if any(lb_list):
+            learned_b = lb_list
+    else:
+        comp_b = [_make_piece(f, 3, fmap) for f in team_b_finals]
+
     climate = [(weather, 0.0)] if weather else [('calm', 0.0)]
     use_terrain = terrain or preset.get('terrain') or 'plain'
 
+    if use_formation or opponent_team:
+        pos_a = arena_depth.formation(comp_a, 0, use_terrain, opponent=comp_b, ruleset=ruleset)
+        pos_b = arena_depth.formation(comp_b, 1, use_terrain, opponent=comp_a, ruleset=ruleset)
+    else:
+        pos_a = _layout_positions(pieces_a, 0)
+        pos_b = _layout_positions(comp_b, 1)
+
     battle = combat.Battle(
         comp_a,
-        pieces_b,
+        comp_b,
         random.Random(seed),
         layout='back',
         ruleset=ruleset,
         stat_mode='budget_v1',
         learned_a=learned_a,
+        learned_b=learned_b,
         arena_teams=[[], []],
         arena_terrain=use_terrain,
         arena_climate=climate,
@@ -985,11 +1073,16 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         if not 0 <= s <= 2**32 - 1:
             raise ValueError(f'种子超出范围 (0..4294967295): {s}')
 
+    opponent_team = req.get('opponent_team') if isinstance(req.get('opponent_team'), list) else None
+    use_formation = bool(req.get('use_formation')) or bool(opponent_team)
+    team_a_stars = _extract_build_stars(req.get('build'))
+
     team_a, team_b, preset, team_a_techs, team_a_items = _resolve_teams(
         focus_final,
         opponent_id,
         build=req.get('build'),
         allies=req.get('allies'),
+        opponent_team=opponent_team,
     )
 
     # Save pristine copies so multi-seed runs can cleanly toggle baseline vs overridden SIGNATURES
@@ -1010,6 +1103,7 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
                 team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
                 terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
                 team_a_techs=team_a_techs, team_a_items=team_a_items,
+                team_a_stars=team_a_stars, opponent_team=opponent_team, use_formation=use_formation,
             )
             base_total += base_res['timing_ms']['total']
             sim_total += base_res['timing_ms']['sim']
@@ -1028,6 +1122,7 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
             team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
             terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
             team_a_techs=team_a_techs, team_a_items=team_a_items,
+            team_a_stars=team_a_stars, opponent_team=opponent_team, use_formation=use_formation,
         )
         var_total += var_res['timing_ms']['total']
         sim_total += var_res['timing_ms']['sim']

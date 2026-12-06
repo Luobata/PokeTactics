@@ -674,11 +674,20 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ("/api/studio/validate", "/api/studio/playtest", "/api/studio/proposals", "/api/studio/build-graph"):
+        if parsed.path in (
+            "/api/studio/validate",
+            "/api/studio/playtest",
+            "/api/studio/proposals",
+            "/api/studio/build-graph",
+            "/api/studio/feasibility",
+            "/api/studio/stages",
+            "/api/studio/strength-sim",
+        ):
             import playtest as playtest_mod
             import studio_build_graph
+            import studio_build_planner
             import studio_specs
-            data, err = self._read_json_post()
+            data, err = self._read_json_post(max_bytes=256 * 1024)
             if err is not None:
                 return self._json(err[1], err[0], {"Cache-Control": "no-store"})
             try:
@@ -700,6 +709,35 @@ class Handler(SimpleHTTPRequestHandler):
                         pack = {**pack, "overrides": {**(pack.get("overrides") or {}), **data["overrides"]}}
                     report = studio_build_graph.analyze_build_graph(pack)
                     return self._json({"ok": True, "report": report}, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/feasibility":
+                    pack = data.get("pack", data)
+                    if not isinstance(pack, dict):
+                        raise ValueError("pack 必须为 build_pack 对象")
+                    trials = int(data.get("trials", 96))
+                    seed = int(data.get("seed", 2026))
+                    target_round = int(data.get("target_round", 20))
+                    res = studio_build_planner.estimate_feasibility(
+                        pack, trials=trials, seed=seed, target_round=target_round,
+                    )
+                    return self._json(res, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/stages":
+                    pack = data.get("pack", data)
+                    if not isinstance(pack, dict):
+                        raise ValueError("pack 必须为 build_pack 对象")
+                    if isinstance(data.get("overrides"), dict):
+                        pack = {**pack, "overrides": {**(pack.get("overrides") or {}), **data["overrides"]}}
+                    custom_stages = data.get("custom_stages")
+                    res = studio_build_planner.generate_staged_plan(
+                        pack,
+                        custom_stages=custom_stages if isinstance(custom_stages, dict) else None,
+                    )
+                    return self._json(res, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/strength-sim":
+                    if data.get("sync"):
+                        res = studio_build_planner.run_strength_sim(data)
+                        return self._json(res, 200, {"Cache-Control": "no-store"})
+                    job = studio_build_planner.start_strength_sim_job(data)
+                    return self._json(job, 202, {"Cache-Control": "no-store"})
                 # /api/studio/playtest — isolated child subprocess
                 result = playtest_mod.run_playtest(data)
                 status = 200 if result.get("ok") else 400
@@ -880,6 +918,8 @@ class Handler(SimpleHTTPRequestHandler):
             studio_assets = {
                 "/studio/assets/build_studio.js": ("build_studio.js", "text/javascript; charset=utf-8"),
                 "/studio/assets/build_studio.css": ("build_studio.css", "text/css; charset=utf-8"),
+                "/studio/assets/studio_picker.js": ("studio_picker.js", "text/javascript; charset=utf-8"),
+                "/studio/assets/studio_picker.css": ("studio_picker.css", "text/css; charset=utf-8"),
             }
             asset = studio_assets.get(parsed.path)
             if asset is None:
@@ -897,11 +937,23 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(payload, 200, {"Cache-Control": "no-cache"})
         elif parsed.path == "/api/studio/pool":
             import studio_build_graph
+            import studio_build_planner
             return self._json({
                 "ok": True,
                 "pool": studio_build_graph.export_build_pool(),
                 "presets": studio_build_graph.PRESET_BUILDS,
+                "opponent_archetypes": studio_build_planner.OPPONENT_ARCHETYPES,
+                "stage_defs": studio_build_planner.STAGE_DEFS,
             }, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/strength-sim":
+            import studio_build_planner
+            job_id = (qs.get("job_id", [""])[0] or "").strip()
+            if not job_id:
+                return self._json({"ok": False, "error": "缺少 job_id"}, 400, {"Cache-Control": "no-store"})
+            job = studio_build_planner.get_strength_sim_job(job_id)
+            if job is None:
+                return self._json({"ok": False, "error": "未找到强度模拟任务或已过期"}, 404, {"Cache-Control": "no-store"})
+            return self._json(job, 200, {"Cache-Control": "no-store"})
         elif parsed.path == "/api/studio/fx-catalog":
             import studio_specs
             recipes = studio_specs.load_fx_catalog()
