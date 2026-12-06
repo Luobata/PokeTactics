@@ -100,18 +100,135 @@ def terrain_view(key):
             'cells': [list(cell) for cell in spec['cells']]}
 
 
-def formation(comp, team, terrain):
-    """Terrain-aware bot formation (local rows: 0 front, 2 back). Deterministic."""
+FORMATIONS = {
+    'center': {'name': '中央方块', 'description': '按定位分行、中线外扩，顺应阶段地形格。'},
+    'spread': {'name': '分散阵', 'description': '棋盘错位散开、避免两两相邻，克制范围溅射与击退撞晕。'},
+    'corner_bait': {'name': '角落诱饵阵', 'description': '核心与辅助缩角抱团，肉盾放远端对角吸引突进与切后排。'},
+    'line_row': {'name': '横排阵', 'description': '同排横向展开、减少前后叠放，避开直线贯穿与同列击退。'},
+    'line_col': {'name': '竖列阵', 'description': '前坦中远后辅纵深排成竖列，吃满远程「掩护」减伤与相邻光环。'},
+}
+FORMATION_ORDER = ('center', 'spread', 'corner_bait', 'line_row', 'line_col')
+
+
+def formation_view(key):
+    spec = FORMATIONS.get(key, FORMATIONS['center'])
+    return {'id': key if key in FORMATIONS else 'center',
+            'name': spec['name'], 'description': spec['description']}
+
+
+def _unpack_entry(entry):
+    """Extract (piece, item, extra_item, technique) from OwnedPiece, (Piece, item), Piece, or dict."""
+    if isinstance(entry, dict):
+        return entry, entry.get('item'), entry.get('extra_item'), entry.get('technique')
+    if isinstance(entry, tuple):
+        p, item = entry[0], entry[1]
+        return p, item, getattr(p, 'extra_item', None), getattr(p, 'technique', None)
+    if hasattr(entry, 'piece'):
+        return (entry.piece, getattr(entry, 'item', None),
+                getattr(entry, 'extra_item', None), getattr(entry, 'technique', None))
+    return entry, getattr(entry, 'item', None), getattr(entry, 'extra_item', None), getattr(entry, 'technique', None)
+
+
+def _entry_meta(entry):
     from profiles import effective_range
+    p, item, extra, tech = _unpack_entry(entry)
+    if isinstance(p, dict):
+        role = p.get('role_key', 'attack')
+        ranged = bool(p.get('ranged', False))
+        durability = int(p.get('tier', 1)) * 100
+        is_core = bool(p.get('is_core', False))
+        return p, role, ranged, durability, is_core, item, extra, tech
+    role = getattr(p, 'role_key', 'attack')
+    ranged = effective_range(p) > 1
+    durability = getattr(p, 'star', 1) * 100 + getattr(p, 'tier', 1) * 20 + (80 if role == 'defense' else 0) + (0 if ranged else 40)
+    is_core = bool(getattr(entry, 'is_core', False) or getattr(p, 'is_core', False))
+    return p, role, ranged, durability, is_core, item, extra, tech
+
+
+def choose_formation(comp, opponent=None, terrain='plain', *, opponent_augments=(),
+                     opponent_order='none', ruleset='arena_v4'):
+    """Deterministically choose a bot formation template from known public opponent info.
+
+    Zero RNG draws: identical inputs always pick the exact same formation.
+    When ``opponent`` is None (legacy callers / PvE waves), returns ``'center'``.
+    """
+    if opponent is None or not comp:
+        return 'center'
+    opp_list = [e for e in opponent if e is not None]
+    if not opp_list:
+        return 'center'
+    import arena_bonds
+    import arena_positioning as pos_mod
+
+    opp_pieces = []
+    opp_aoe = opp_dive = opp_kb = opp_ranged = 0
+    for entry in opp_list:
+        p, _role, ranged, _dur, _core, item, extra, tech = _entry_meta(entry)
+        if isinstance(p, dict):
+            if ranged:
+                opp_ranged += 1
+            continue
+        opp_pieces.append((p, item, extra, tech))
+        if ranged:
+            opp_ranged += 1
+
+    opp_bond_rules = set()
+    if opp_pieces:
+        counts = arena_bonds.count([p for p, _, _, _ in opp_pieces])
+        for el, rule in BOND_RULES.items():
+            if counts.get(el, 0) >= rule[0]:
+                opp_bond_rules.add(rule[1])
+        for p, item, extra, tech in opp_pieces:
+            if pos_mod.is_aoe_threat(p, item=item, extra_item=extra, technique=tech, ruleset=ruleset):
+                opp_aoe += 1
+            if pos_mod.is_dive_threat(p, item=item, extra_item=extra, ruleset=ruleset,
+                                      bond_rules=opp_bond_rules, augments=opponent_augments):
+                opp_dive += 1
+            if pos_mod.piece_knockback_sources(p, item=item, extra_item=extra, technique=tech,
+                                               ruleset=ruleset, bond_rules=opp_bond_rules):
+                opp_kb += 1
+
+    own_meta = [_entry_meta(e) for e in comp]
+    own_supports = sum(1 for m in own_meta if m[1] == 'support')
+    own_ranged = sum(1 for m in own_meta if m[2])
+    opp_n = len(opp_list)
+
+    # 1. Heavy opponent AoE -> spread checkerboard (overrides terrain if overwhelming >= 3).
+    if opp_aoe >= 3 or (opp_aoe >= 2 and opp_n <= 4 and terrain not in ('highland', 'mana_spring')):
+        return 'spread'
+    # 2. Opponent divers / backline blink / blitz pressure -> corner + opposite bait tank.
+    #    Keep cell-specific mana_spring / embers unless dive pressure is heavy (>= 2).
+    if opp_dive >= 2 and terrain != 'brambles':
+        return 'corner_bait'
+    if (opp_dive >= 1 or (opponent_order == 'blitz' and own_ranged >= 1)) and terrain not in ('brambles', 'mana_spring', 'embers'):
+        return 'corner_bait'
+    # 3. Strong cell-specific terrains keep existing terrain-first placement.
+    if terrain in ('highland', 'mana_spring', 'brambles', 'swamp', 'embers'):
+        return 'center'
+    # 4. Sanctum heals the whole back row -> horizontal line.
+    if terrain == 'sanctum':
+        return 'line_row'
+    # 5. Plain terrain: react to opponent's displacement, ranged share, or own support shell.
+    if opp_kb >= 2:
+        return 'line_row'
+    if opp_ranged >= 3 or (opp_n >= 2 and opp_ranged * 2 >= opp_n and opp_kb <= 1 and own_ranged >= 1):
+        return 'line_col'
+    if own_supports >= 2 and opp_aoe <= 1:
+        return 'corner_bait'
+    return 'center'
+
+
+def _to_global(pos, team):
+    r, c = pos
+    return (c, r + 3) if team == 0 else (5 - c, 2 - r)
+
+
+def _place_center(comp, team, terrain):
     cols_default = (2, 3, 1, 4, 0, 5)
     cols = (2, 3, 1, 4, 0, 5) if terrain != 'brambles' else (2, 3, 1, 4, 5, 0)
     occupied, positions = set(), []
     for entry in comp:
-        if isinstance(entry, tuple):
-            entry = entry[0]
-        p = getattr(entry, 'piece', entry)
-        role = getattr(p, 'role_key', 'attack')
-        ranged = effective_range(p) > 1
+        _p, role, ranged, _dur, _core, _item, _extra, _tech = _entry_meta(entry)
         if role == 'defense':
             rows = (0, 1, 2)
         elif role == 'support':
@@ -126,9 +243,150 @@ def formation(comp, team, terrain):
             order = (2, 3, 1, 4) + tuple(c for c in cols_default if c not in (1, 2, 3, 4))
         pos = next((r, c) for r in rows for c in order if (r, c) not in occupied)
         occupied.add(pos)
-        r, c = pos
-        positions.append((c, r + 3) if team == 0 else (5 - c, 2 - r))
+        positions.append(_to_global(pos, team))
     return positions
+
+
+def _place_spread(comp, team, terrain):
+    """Checkerboard spacing: pairwise Manhattan distance >= 2 for up to 9 units."""
+    if terrain == 'brambles':
+        front = [(0, 1), (0, 3)]
+        mid = [(1, 2), (1, 4)]
+        back = [(2, 1), (2, 3)]
+        rest = [(0, 2), (1, 1), (1, 3), (2, 2), (2, 4), (0, 4),
+                (0, 0), (1, 5), (2, 0), (0, 5), (1, 0), (2, 5)]
+    else:
+        front = [(0, 2), (0, 0), (0, 4)]
+        mid = [(1, 3), (1, 1), (1, 5)]
+        # On highland, prioritize highland back cells (2,2) and (2,4) while keeping checkerboard parity.
+        back = [(2, 2), (2, 4), (2, 0)] if terrain == 'highland' else [(2, 2), (2, 0), (2, 4)]
+        rest = [(0, 3), (0, 1), (0, 5), (1, 2), (1, 4), (1, 0), (2, 3), (2, 1), (2, 5)]
+    occupied, positions = set(), []
+    for entry in comp:
+        _p, role, ranged, _dur, _core, _item, _extra, _tech = _entry_meta(entry)
+        if role == 'defense' or (role == 'attack' and not ranged):
+            pref = front + mid + back + rest
+        elif role == 'support':
+            pref = mid + back + front + rest
+        else:
+            pref = back + mid + front + rest
+        pos = next(cell for cell in pref if cell not in occupied)
+        occupied.add(pos)
+        positions.append(_to_global(pos, team))
+    return positions
+
+
+def _place_corner_bait(comp, team, terrain, side_hint=0):
+    """Corner box for carry + supports + main tank, with a secondary tank/frontliner on the far corner as bait."""
+    mirror = bool(side_hint & 1)
+    mc = (lambda c: 5 - c) if mirror else (lambda c: c)
+    meta = [_entry_meta(e) for e in comp]
+    bait_idx = None
+    if len(comp) >= 2:
+        # Keep the #1 main tank guarding the corner when >= 2 frontliners exist;
+        # send the secondary tank/melee to the far opposite corner to soak dives.
+        candidates = [i for i, m in enumerate(meta) if not m[4]]
+        if not candidates:
+            candidates = list(range(len(comp)))
+        ranked = sorted(
+            candidates,
+            key=lambda i: (meta[i][1] == 'defense', not meta[i][2], meta[i][3], -i),
+            reverse=True,
+        )
+        frontliners = [i for i in ranked if meta[i][1] == 'defense' or not meta[i][2]]
+        bait_idx = frontliners[1] if len(frontliners) >= 2 else ranked[0]
+    bait_cell = (2, mc(4)) if terrain == 'brambles' else (2, mc(5))
+    carry_pref = [(2, mc(0)), (2, mc(1)), (1, mc(0)), (2, mc(2)), (1, mc(1)), (0, mc(0)),
+                  (0, mc(1)), (1, mc(2)), (0, mc(2)), (2, mc(3)), (1, mc(3)), (0, mc(3)),
+                  (2, mc(4)), (1, mc(4)), (0, mc(4)), (1, mc(5)), (0, mc(5)), (2, mc(5))]
+    support_pref = [(2, mc(1)), (1, mc(0)), (2, mc(0)), (1, mc(1)), (2, mc(2)), (1, mc(2)),
+                    (0, mc(0)), (0, mc(1)), (0, mc(2)), (2, mc(3)), (1, mc(3)), (0, mc(3)),
+                    (2, mc(4)), (1, mc(4)), (0, mc(4)), (1, mc(5)), (0, mc(5)), (2, mc(5))]
+    guard_pref = [(1, mc(1)), (0, mc(0)), (0, mc(1)), (1, mc(0)), (1, mc(2)), (0, mc(2)),
+                  (2, mc(2)), (2, mc(1)), (2, mc(0)), (0, mc(3)), (1, mc(3)), (2, mc(3)),
+                  (0, mc(4)), (1, mc(4)), (2, mc(4)), (0, mc(5)), (1, mc(5)), (2, mc(5))]
+    occupied = set()
+    local_pos = [None] * len(comp)
+    if bait_idx is not None:
+        local_pos[bait_idx] = bait_cell
+        occupied.add(bait_cell)
+    # Place core / ranged carries first so they secure the deepest protected corner cells.
+    order = sorted(
+        (i for i in range(len(comp)) if i != bait_idx),
+        key=lambda i: (0 if meta[i][4] else 1 if (meta[i][2] and meta[i][1] != 'support')
+                       else 2 if meta[i][1] == 'support' else 3, i),
+    )
+    for i in order:
+        _p, role, ranged, _dur, is_core, _item, _extra, _tech = meta[i]
+        pref = carry_pref if (is_core or (ranged and role != 'support')) else support_pref if role == 'support' else guard_pref
+        pos = next(cell for cell in pref if cell not in occupied)
+        occupied.add(pos)
+        local_pos[i] = pos
+    return [_to_global(pos, team) for pos in local_pos]
+
+
+def _place_line_row(comp, team, terrain):
+    """Wide horizontal single-row line (avoids same-column knockback collisions & vertical pierce)."""
+    meta = [_entry_meta(e) for e in comp]
+    ranged_count = sum(1 for m in meta if m[2])
+    front_line = (terrain in ('embers', 'swamp')) or (terrain != 'sanctum' and ranged_count * 2 < len(comp))
+    primary = 0 if front_line else 2
+    rows = (0, 1, 2) if primary == 0 else (2, 1, 0)
+    cols = (2, 3, 1, 4, 0, 5)
+    occupied, positions = set(), []
+    for _p, role, ranged, _dur, _core, _item, _extra, _tech in meta:
+        c_order = cols if (role == 'defense' or not ranged) else (1, 4, 2, 3, 0, 5)
+        pos = next((r, c) for r in rows for c in c_order if (r, c) not in occupied)
+        occupied.add(pos)
+        positions.append(_to_global(pos, team))
+    return positions
+
+
+def _place_line_col(comp, team, terrain):
+    """Vertical column stacks (front tank -> mid ranged -> back support) to maximize ranged cover."""
+    meta = [_entry_meta(e) for e in comp]
+    col_order = (2, 3, 1, 4, 0, 5)
+    n_cols = max(1, min(6, (len(comp) + 2) // 3))
+    active_cols = col_order[:n_cols] + col_order[n_cols:]
+    occupied = set()
+    local_pos = [None] * len(comp)
+    order = sorted(
+        range(len(comp)),
+        key=lambda i: (0 if meta[i][1] == 'defense' else 1 if not meta[i][2]
+                       else 2 if meta[i][1] != 'support' else 3, i),
+    )
+    for i in order:
+        _p, role, ranged, _dur, _core, _item, _extra, _tech = meta[i]
+        if role == 'defense' or not ranged:
+            pref = [(r, c) for r in (0, 1, 2) for c in active_cols[:n_cols]] + [
+                (r, c) for r in (0, 1, 2) for c in active_cols[n_cols:]]
+        elif role == 'support':
+            pref = [(r, c) for r in (2, 1, 0) for c in active_cols[:n_cols]] + [
+                (r, c) for r in (2, 1, 0) for c in active_cols[n_cols:]]
+        else:
+            pref = [(r, c) for r in (1, 2, 0) for c in active_cols[:n_cols]] + [
+                (r, c) for r in (1, 2, 0) for c in active_cols[n_cols:]]
+        pos = next(cell for cell in pref if cell not in occupied)
+        occupied.add(pos)
+        local_pos[i] = pos
+    return [_to_global(pos, team) for pos in local_pos]
+
+
+def formation(comp, team, terrain, *, opponent=None, formation_key=None,
+              opponent_augments=(), opponent_order='none', ruleset='arena_v4', side_hint=0):
+    """Terrain- and opponent-aware bot formation (local rows: 0 front, 2 back). Deterministic."""
+    key = formation_key or choose_formation(
+        comp, opponent=opponent, terrain=terrain,
+        opponent_augments=opponent_augments, opponent_order=opponent_order, ruleset=ruleset)
+    if key == 'spread':
+        return _place_spread(comp, team, terrain)
+    if key == 'corner_bait':
+        return _place_corner_bait(comp, team, terrain, side_hint=side_hint)
+    if key == 'line_row':
+        return _place_line_row(comp, team, terrain)
+    if key == 'line_col':
+        return _place_line_col(comp, team, terrain)
+    return _place_center(comp, team, terrain)
 
 
 def scale_pve(wave, round_no):

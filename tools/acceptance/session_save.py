@@ -139,6 +139,7 @@ SAME_LAYOUT_DEPTH_FINGERPRINTS = frozenset({
     '133d088b7492ad6a0293c496f51883ceb31ace0a7af5e15d58239984037b63f6',  # 36a3fe7 bots assemble engines
     '4fddad4f01dcbb443eeb667e5c036e931f430761d222eee47dcb387ddf919e7b',  # b01f2aa engine retune
     'c13b8add9842e67143355188a1a59e792c4026d4e4c53f8bdf385a719b3f8a43',  # 638605b 3★ VFX / pre-positioning
+    'ce1c828cf3f6bdb2593efd117417b3700b9e1e523e6ec4b3b150df495822af47',  # 0759481 Scheme 1 positioning preview
 })
 PRE_SYNERGY_TECHNIQUES = frozenset({'cut', 'surf', 'rest', 'thunderbolt', 'ice_beam',
                                      'toxic', 'earthquake', 'roar', 'rapid_spin'})
@@ -331,6 +332,8 @@ class SessionCodec:
             }
             if is_depth:
                 payload['arena']['draft'] = copy.deepcopy(state.arena_draft)
+                if getattr(state, 'opponent_formation', None) is not None:
+                    payload['arena']['opponent_formation'] = state.opponent_formation
         if is_arena and state.scouting_history is not None:
             scout = copy.deepcopy(state.scouting_history)
             scout['seats'] = [[self._pack_report(row, compact_statistics=True) for row in rows]
@@ -806,15 +809,26 @@ class SessionCodec:
             src = state.ghost_src if state.ghost_seat is state.player else next(
                 (b if a is state.player else a for a, b in state.pairs or [] if state.player in (a, b)), None)
             if src is not None and state.opponent_comp is not None:
+                import arena_depth as _ad
                 comp = state.opponent_comp
+                raw_arena = data.get('arena') if isinstance(data.get('arena'), dict) else {}
+                opp_form = raw_arena.get('opponent_formation') if state.is_depth else None
+                if opp_form is not None and (not isinstance(opp_form, str) or opp_form not in _ad.FORMATIONS):
+                    raise ValueError('对手阵型快照无效')
+                state.opponent_formation = opp_form
                 views = [demo._piece_view(o[0], o[1], ruleset) if isinstance(o, tuple)
                          else demo._piece_view(o, ruleset=ruleset) for o in comp]
                 if is_arena:
                     for view, learned in zip(views, state.opponent_learned or [None] * len(views)):
                         view['technique'] = techniques.view(learned, ruleset=ruleset)
+                rows = (state._enemy_rows(views, formation_key=opp_form, entries=comp,
+                                          side_hint=state.round_no + src.seat)
+                        if opp_form is not None else state._enemy_rows(views))
                 state.opp_view = {"name": (f"幽灵（{src.name} 镜像）" if state.ghost_seat is state.player else src.name),
-                                  "hp": src.hp, "level": src.level, "rows": state._enemy_rows(views),
+                                  "hp": src.hp, "level": src.level, "rows": rows,
                                   "bench": [demo._piece_view(o.piece, o.item, ruleset) for o in src.bench]}
+                if opp_form is not None:
+                    state.opp_view['formation'] = _ad.formation_view(opp_form)
         log = sequence(data["log"], 240, "log")
         if any(not isinstance(line, str) or len(line) > 1000 for line in log):
             raise ValueError("战报文本无效")
@@ -1510,7 +1524,15 @@ class SessionCodec:
             raise ValueError('选秀记录与竞技规则不一致')
         if is_depth:
             state.arena_draft = self._decode_draft(state, raw['draft'])
-        core = set(raw) - {'meta', 'research', 'draft'}
+            opp_form = raw.get('opponent_formation')
+            if opp_form is not None:
+                import arena_depth as _ad
+                if not isinstance(opp_form, str) or opp_form not in _ad.FORMATIONS:
+                    raise ValueError('对手阵型快照无效')
+            state.opponent_formation = opp_form
+        elif 'opponent_formation' in raw:
+            raise ValueError('非深度版存档不能包含对手阵型快照')
+        core = set(raw) - {'meta', 'research', 'draft', 'opponent_formation'}
         if core == fields and migrating_components:
             # Only a known predecessor may omit both new fields. Partial fields
             # and a current-rules snapshot are never treated as an old save.

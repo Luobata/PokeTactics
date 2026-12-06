@@ -71,8 +71,8 @@ def play(args):
         battle = combat.Battle(comp_a, comp_b, random.Random(seed), layout='back', ruleset='arena_v4',
                                stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
                                arena_climate=[('calm', 0.)],
-                               positions_a=kl._positions(comp_a, 0, terrain),
-                               positions_b=kl._positions(comp_b, 1, terrain))
+                               positions_a=kl._positions(comp_a, 0, terrain, opponent=comp_b),
+                               positions_b=kl._positions(comp_b, 1, terrain, opponent=comp_a))
         winner = battle.run()['winner']
         ledger = {row['id']: row['triggers'] for row in battle.fx.ledger.view(0) if row['source'] == 'engine'}
         results[off] = (1. if winner == 0 else .5 if winner is None else 0., ledger)

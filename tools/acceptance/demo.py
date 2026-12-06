@@ -1125,6 +1125,7 @@ class Session:
         self.opponent_comp = None
         self.opponent_learned = None
         self.opponent_tactics = None
+        self.opponent_formation = None
         self.tactical = [{'guard': None, 'weather': None} for _ in range(8)]
         self.rewards = []
         self.next_unit_id = 1
@@ -1425,6 +1426,7 @@ class Session:
         self.opponent_comp = None
         self.opponent_learned = None
         self.opponent_tactics = None
+        self.opponent_formation = None
         if pacing.enabled(self.ruleset) and r >= pacing.DEFAULT_NATURAL_END_POLICY.start_round:
             self._say(f'终局压力：败方本轮至少扣 {pacing.DEFAULT_NATURAL_END_POLICY.minimum_loss} 生命；胜方不掉血')
         for e in self._alive():
@@ -1476,13 +1478,19 @@ class Session:
             arena_session.sync_chase(self.player)   # arena_v3 追星 (docs/81)
         self.player.shop.roll(rng, self.player.level)
 
-    def _enemy_rows(self, board: list):
+    def _enemy_rows(self, board: list, *, formation_key=None, entries=None, side_hint=0):
         """与 team1 的 back 部署一致：team0 坐标旋转 180°。"""
         rows = [[None] * GRID_COLS for _ in range(self.grid_rows)]
         if self.is_arena:
+            src_entries = entries if entries is not None else board
+            has_pieces = bool(src_entries) and all(
+                isinstance(e, tuple) or hasattr(e, 'piece') or hasattr(e, 'species_id')
+                for e in src_entries)
             terrain = (arena_depth.terrain_for_round(self.seed, self.round_no)
-                       if self.is_depth and board and all(hasattr(e, 'piece') for e in board) else None)
-            for entry, (col, row) in zip(board, arena_mod.positions_for(board, 1, terrain)):
+                       if self.is_depth and has_pieces else None)
+            positions = arena_mod.positions_for(
+                src_entries, 1, terrain, formation_key=formation_key, side_hint=side_hint)
+            for entry, (col, row) in zip(board, positions):
                 rows[row][col] = entry
             return rows
         for i, owned in enumerate(board[:2 * GRID_COLS]):
@@ -1502,13 +1510,22 @@ class Session:
                     src, name = a, a.name
         if src is None:
             return None
-        # 侦察快照即本轮承诺的对手布阵；玩家准备时不会再暗中换位。
+        # 侦察快照即本轮承诺的对手布阵；玩家准备时不会再暗中换位（docs/31）。
         if isinstance(src, Bot):
             src.counter_vs(p.board)
             if tactics_mod.enabled(self.ruleset):
                 self._configure_bot_tactics(src)
         self.opponent_comp = list(src.battle_comp())
         self.opponent_learned = [o.technique for o in src.board]
+        if self.is_depth:
+            terrain = arena_depth.terrain_for_round(self.seed, self.round_no)
+            self.opponent_formation = arena_depth.choose_formation(
+                src.board, opponent=p.board, terrain=terrain,
+                opponent_augments=arena_session.augment_keys(p),
+                opponent_order=arena_session.order_of(self, p),
+                ruleset=self.ruleset)
+        else:
+            self.opponent_formation = None
         if tactics_mod.enabled(self.ruleset):
             self.opponent_tactics = copy.deepcopy(self.battle_tactics(src))
         def opponent_piece(owned):
@@ -1516,10 +1533,14 @@ class Session:
                 return _owned_view(owned, self.ruleset)
             # Classic opponent snapshots have never persisted an owned UID.
             return _piece_view(owned.piece, owned.item, self.ruleset)
-        return {"name": name, "hp": src.hp, "level": src.level,
+        view = {"name": name, "hp": src.hp, "level": src.level,
                 "rows": [[opponent_piece(o) if o else None for o in row]
-                         for row in self._enemy_rows(src.board)],
+                         for row in self._enemy_rows(src.board, formation_key=self.opponent_formation,
+                                                     side_hint=self.round_no + src.seat)],
                 "bench": [opponent_piece(o) for o in src.bench[:GRID_COLS]]}
+        if self.opponent_formation is not None:
+            view["formation"] = arena_depth.formation_view(self.opponent_formation)
+        return view
 
     def _pve_view(self, r: int):
         waves = arena_mod.PVE_WAVES if self.is_arena else PVE_WAVES
@@ -2035,8 +2056,11 @@ class Session:
         t0 = time.time()
         battle_options = self.battle_options(me, opp)
         if self.is_arena:
+            # Honor committed opponent formation frozen at snapshot generation (docs/31).
             battle_options['positions_b'] = arena_mod.positions_for(
-                comp_b, 1, battle_options.get('arena_terrain') if opp is not None else None)
+                comp_b, 1, battle_options.get('arena_terrain') if opp is not None else None,
+                formation_key=(self.opponent_formation if opp is not None else None),
+                side_hint=(r + opp.seat if opp is not None else 0))
         if opp is not None and self.opponent_learned is not None:
             battle_options.pop("learned_b", None)
             if any(self.opponent_learned):
@@ -3366,7 +3390,9 @@ def _committed_matchup(sess):
         raise DemoError('对手场上没有宝可梦')
     options = sess.battle_options(p, opp)
     options['positions_b'] = arena_mod.positions_for(
-        comp_b, 1, options.get('arena_terrain') if opp is not None else None)
+        comp_b, 1, options.get('arena_terrain') if opp is not None else None,
+        formation_key=(getattr(sess, 'opponent_formation', None) if opp is not None else None),
+        side_hint=(r + opp.seat if opp is not None else 0))
     if opp is not None and sess.opponent_learned is not None:
         options.pop('learned_b', None)
         if any(sess.opponent_learned):

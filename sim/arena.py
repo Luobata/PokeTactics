@@ -587,17 +587,30 @@ def battle_options(session, a, b):
                 stacks_for(research, seat.seat, before_round=session.round_no)
                 if seat is not None else {} for seat in (a, b)]
     terrain = options.get('arena_terrain')
+    orders = options.get('arena_orders', ('none', 'none'))
     if a is not None and a is not session.player:
-        options['positions_a'] = positions_for(a.board, 0, terrain)
+        opp_b = b.board if b is not None else None
+        opp_aug_b = _keys(b) if b is not None else ()
+        options['positions_a'] = positions_for(
+            a.board, 0, terrain, opponent=opp_b, opponent_augments=opp_aug_b,
+            opponent_order=orders[1], ruleset=ruleset, side_hint=session.round_no + a.seat)
     if b is not None:
-        options['positions_b'] = positions_for(b.board, 1, terrain)
+        opp_a = a.board if a is not None else None
+        opp_aug_a = _keys(a) if a is not None else ()
+        options['positions_b'] = positions_for(
+            b.board, 1, terrain, opponent=opp_a, opponent_augments=opp_aug_a,
+            opponent_order=orders[0], ruleset=ruleset, side_hint=session.round_no + b.seat)
     return options
 
 
-def positions_for(comp, team, terrain=None):
-    """Place defenders toward the centre, support behind, with stable columns."""
+def positions_for(comp, team, terrain=None, *, opponent=None, formation_key=None,
+                  opponent_augments=(), opponent_order='none', ruleset=RULESET, side_hint=0):
+    """Place defenders toward the centre, support behind, or select a depth formation."""
     if terrain is not None:
-        return _depth.formation(comp, team, terrain)
+        return _depth.formation(
+            comp, team, terrain, opponent=opponent, formation_key=formation_key,
+            opponent_augments=opponent_augments, opponent_order=opponent_order,
+            ruleset=ruleset, side_hint=side_hint)
     occupied, positions = set(), []
     for entry in comp:
         if isinstance(entry, tuple):
