@@ -27,11 +27,19 @@ import combat  # noqa: E402
 import status  # noqa: E402
 import unread_param_detector as det  # noqa: E402
 
-# Golden replay hashes captured on clean main (5a7f189) BEFORE refactoring
-# sim/arena_v3.py and sim/arena_fields.py to read TEMPLATES params.
-GOLDEN_V3_72_SHA256 = 'd6c888d48268c80187e8385bd3f21b57eae9cb79ef64e7da90c6421d09ec59e4'
-GOLDEN_V4_24_SHA256 = 'ccece1825c691946be21399520cf6923484d236e5523a7dcbca6df3f4a28c6ee'
-GOLDEN_COMBINED_96_SHA256 = '90540ad5b0960bb0c51ce24278ccfc04a4cc7740b337807d9fdcfdcf52f1a4af'
+# Golden replay hashes for the 96-battle corpus (72 arena_v3 + 24 arena_v4).
+# Previous baseline (5a7f189 / 39f954f, prior to reconciling the 5 §A discrepancies):
+#   V3_72 = d6c888d48268c80187e8385bd3f21b57eae9cb79ef64e7da90c6421d09ec59e4
+#   V4_24 = ccece1825c691946be21399520cf6923484d236e5523a7dcbca6df3f4a28c6ee
+#   COMBINED_96 = 90540ad5b0960bb0c51ce24278ccfc04a4cc7740b337807d9fdcfdcf52f1a4af
+# Behavior-preserving reconciliations (spread.keystone, toxin/frost.deepen, burn.keystone,
+# §B.1 text fixes, §B.2 auxiliary constants) matched 39f954f 0/304 & 0/96 byte-for-byte.
+# Updated below strictly for the two intentional gameplay updates:
+#   1) impact.deepen collision bonus (+50%) shared across team via team_has
+#   2) field.link restored to cells=1 (distinct from field.deepen cells=3)
+GOLDEN_V3_72_SHA256 = '5eb5a575cb82966d1074a83af45209199d92aa5e483026d192b2dc2816843639'
+GOLDEN_V4_24_SHA256 = 'feeaac3ec62a0317954be3ba9def760f826ed66c4e89aa83fe0c57b6c9780a2b'
+GOLDEN_COMBINED_96_SHA256 = '40ca8754f429e5f429ff36c6605c090417d28d2628fb1748cb6da4b341f8f1f8'
 
 
 def _piece(fid, star=2, picks=(), branch=None):
@@ -136,13 +144,14 @@ class TemplateParamSensitivityTest(unittest.TestCase):
             arena_v3.add_marks(b, b.units[0], b.units[1], 'burn', 1, 0.)
             self.assertEqual(b.units[1].kw_marks['burn'], 4)
 
-        with patch.dict(kw.TEMPLATES['burn']['keystone']['params'], {'cap': 12, 'detonate': 5}):
+        with patch.dict(kw.TEMPLATES['burn']['keystone']['params'], {'cap': 5, 'seconds': 6}):
             b = _battle([_piece(4, 3, ('6:3:keystone:burn',))], [_piece(7, 2)])
-            self.assertEqual(arena_v3.mark_cap(b, 0, 'burn'), 12)
+            self.assertEqual(arena_v3.mark_cap(b, 0, 'burn'), 5)
             hp_before = b.units[1].hp
             arena_v3.add_marks(b, b.units[0], b.units[1], 'burn', 5, 0.)
             self.assertEqual(b.units[1].kw_marks['burn'], 0)
-            self.assertLess(b.units[1].hp, hp_before)
+            expected_dmg = int(b.units[1].max_hp * arena_v3.BURN_DOT * 5 * 6)
+            self.assertAlmostEqual(hp_before - b.units[1].hp, expected_dmg, delta=2)
 
         # toxin.deepen.ramp, frost.deepen.slow, shield.deepen.ratio
         with patch.dict(kw.TEMPLATES['toxin']['deepen']['params'], {'ramp': 1.25}), \
@@ -262,15 +271,15 @@ class TemplateParamSensitivityTest(unittest.TestCase):
             arena_v3._extra_hit(b, b.units[0], b.units[1], 1.0)
             self.assertEqual(b.units[1].kw_marks['burn'], 1)
 
-        # spread.keystone coefficient=0 disables copy; coefficient=2 copies 2 stacks
-        with patch.dict(kw.TEMPLATES['spread']['keystone']['params'], {'coefficient': 0.}):
+        # spread.keystone stacks=0 disables copy; stacks=2 copies 2 stacks
+        with patch.dict(kw.TEMPLATES['spread']['keystone']['params'], {'stacks': 0}):
             b = _battle([_piece(116, 3, ('230:3:keystone:spread',))],
                         [_piece(7, 2), _piece(66, 2)], pos_a=[(1, 3)], pos_b=[(1, 1), (0, 1)])
             b.units[1].kw_marks['burn'] = 2
             arena_v3._on_primary(b, b.units[0], b.units[1], 1.0, 0, 50, {'type': 'WATER'})
             self.assertEqual(b.units[2].kw_marks['burn'], 0)
 
-        with patch.dict(kw.TEMPLATES['spread']['keystone']['params'], {'coefficient': 2.}):
+        with patch.dict(kw.TEMPLATES['spread']['keystone']['params'], {'stacks': 2}):
             b = _battle([_piece(116, 3, ('230:3:keystone:spread',))],
                         [_piece(7, 2), _piece(66, 2)], pos_a=[(1, 3)], pos_b=[(1, 1), (0, 1)])
             b.units[1].kw_marks['burn'] = 2
@@ -342,6 +351,195 @@ class TemplateParamSensitivityTest(unittest.TestCase):
             self.assertAlmostEqual(u_charge.hp - hp_before, int(u_charge.max_hp * .12), delta=2)
             rows_h = {r[2]: r[3] for r in arena_v3.damage_factors(b, u_charge, enemy, None, 1.5)}
             self.assertAlmostEqual(rows_h['heal.payoff'], 1.35)
+
+    def test_reconciled_five_discrepancies_table_code_text(self):
+        # 1. spread.keystone declares stacks=1 (no coefficient=0.5) and copies 1 stack
+        self.assertEqual(kw.TEMPLATES['spread']['keystone']['params'], {'stacks': 1})
+        self.assertIn('1 层', kw.TEMPLATES['spread']['keystone']['text'])
+
+        # 2. impact.deepen is team-shared (team_has): legal teammate combo triggers +50% collision
+        # Blastoise (9: main=impact) legally picks impact.deepen; Nidoking (34: sub=impact) legally picks impact.payoff
+        self.assertIn('9:2:deepen:impact', [o['id'] for o in kw.fixed_options(9, 2)])
+        self.assertIn('34:3:payoff:impact', [o['id'] for o in kw.fixed_options(34, 3)])
+
+        b_solo = _battle([_piece(32, 3, ('34:3:payoff:impact',))], [_piece(66, 2)],
+                         pos_a=[(2, 3)], pos_b=[(2, 0)])
+        b_solo.units[0].pos = (2, 1)
+        hp_solo = b_solo.units[1].hp
+        arena_v3._on_knockback(b_solo, b_solo.units[0], b_solo.units[1], (2, 1), 1.0, None, 0)
+        dmg_solo = hp_solo - b_solo.units[1].hp
+
+        b_team = _battle([_piece(32, 3, ('34:3:payoff:impact',)), _piece(7, 2, ('9:2:deepen:impact',))],
+                         [_piece(66, 2)], pos_a=[(2, 3), (0, 4)], pos_b=[(2, 0)])
+        b_team.units[0].pos = (2, 1)
+        hp_team = b_team.units[2].hp
+        arena_v3._on_knockback(b_team, b_team.units[0], b_team.units[2], (2, 1), 1.0, None, 0)
+        dmg_team = hp_team - b_team.units[2].hp
+        self.assertAlmostEqual(dmg_team, int(b_team.units[0].attack * .15 * 1.5), delta=2)
+        self.assertGreater(dmg_team, dmg_solo)
+        self.assertTrue(b_team.fx.ledger.has(0, 'keyword', 'impact.deepen'))
+
+        # Dead impact.deepen teammate no longer shares the bonus
+        b_dead = _battle([_piece(32, 3, ('34:3:payoff:impact',)), _piece(7, 2, ('9:2:deepen:impact',))],
+                         [_piece(66, 2)], pos_a=[(2, 3), (0, 4)], pos_b=[(2, 0)])
+        b_dead.units[0].pos = (2, 1)
+        b_dead.units[1].hp = 0
+        hp_dead = b_dead.units[2].hp
+        arena_v3._on_knockback(b_dead, b_dead.units[0], b_dead.units[2], (2, 1), 1.0, None, 0)
+        self.assertEqual(hp_dead - b_dead.units[2].hp, dmg_solo)
+
+        # 3. toxin.deepen & frost.deepen declare stacks=1 explicitly in params & text
+        self.assertEqual(kw.TEMPLATES['toxin']['deepen']['params']['stacks'], 1)
+        self.assertEqual(kw.TEMPLATES['frost']['deepen']['params']['stacks'], 1)
+        self.assertIn('+1 层', kw.TEMPLATES['toxin']['deepen']['text'])
+        self.assertIn('+1 层', kw.TEMPLATES['frost']['deepen']['text'])
+        with patch.dict(kw.TEMPLATES['toxin']['deepen']['params'], {'stacks': 3}), \
+             patch.dict(kw.TEMPLATES['frost']['deepen']['params'], {'stacks': 2}):
+            b = _battle([_piece(32, 2, ('34:2:deepen:toxin',)), _piece(90, 2, ('91:2:deepen:frost',))],
+                        [_piece(7, 2)])
+            arena_v3.add_marks(b, b.units[0], b.units[2], 'toxin', 1, 0.)
+            arena_v3.add_marks(b, b.units[1], b.units[2], 'frost', 1, 0.)
+            self.assertEqual(b.units[2].kw_marks['toxin'], 4)
+            self.assertEqual(b.units[2].kw_marks['frost'], 3)
+
+        # 4. burn.keystone detonates at effective cap (10 normally, 12 with affliction tier 3)
+        self.assertNotIn('detonate', kw.TEMPLATES['burn']['keystone']['params'])
+        self.assertEqual(kw.TEMPLATES['burn']['keystone']['params'], {'cap': 10, 'seconds': 3})
+        self.assertNotIn('满 10 层', kw.TEMPLATES['burn']['keystone']['text'])
+        self.assertNotIn('满 10 层', kw.SIGNATURE[6][3][0]['text'])
+        b_aff6 = _battle([_piece(4, 3, ('6:3:keystone:burn',))], [_piece(7, 2)])
+        b_aff6.kw_tiers[0]['affliction'] = 3
+        self.assertEqual(arena_v3.mark_cap(b_aff6, 0, 'burn'), 12)
+        arena_v3.add_marks(b_aff6, b_aff6.units[0], b_aff6.units[1], 'burn', 10, 0.)
+        self.assertEqual(b_aff6.units[1].kw_marks['burn'], 10, 'affliction 6 cap=12 does not detonate at 10')
+        hp_before = b_aff6.units[1].hp
+        arena_v3.add_marks(b_aff6, b_aff6.units[0], b_aff6.units[1], 'burn', 2, 0.5)
+        self.assertEqual(b_aff6.units[1].kw_marks['burn'], 0)
+        self.assertLess(b_aff6.units[1].hp, hp_before)
+
+        # 5. field.link (cells=1) vs field.deepen (cells=3) clear division of labor
+        self.assertEqual(kw.TEMPLATES['field']['link']['params']['cells'], 1)
+        self.assertEqual(kw.TEMPLATES['field']['deepen']['params']['cells'], 3)
+        b_fl = _battle([_piece(258, 2, ('260:2:link:field',))], [_piece(7, 2)],
+                       pos_a=[(2, 3)], pos_b=[(2, 2)])
+        arena_v3._on_primary(b_fl, b_fl.units[0], b_fl.units[1], 1.0, 0, 50, {'type': 'WATER'})
+        self.assertEqual(len(arena_fields._fields(b_fl)[0]['cells']), 1)
+
+        b_fd = _battle([_piece(246, 2, ('248:2:deepen:field',))], [_piece(7, 2)],
+                       pos_a=[(2, 3)], pos_b=[(2, 2)])
+        arena_v3._on_primary(b_fd, b_fd.units[0], b_fd.units[1], 1.0, 0, 50, {'type': 'ROCK'})
+        self.assertEqual(len(arena_fields._fields(b_fd)[0]['cells']), 3)
+
+    def test_section_b_auxiliary_params_and_scope_alignment(self):
+        # §B.1 text/scope alignment
+        self.assertNotIn('结束时', kw.TEMPLATES['frost']['keystone']['text'])
+        self.assertIn('定身', kw.TEMPLATES['control']['deepen']['text'])
+        self.assertNotIn('每 3 秒一次', kw.option_by_id('26:3:inspiration:overload')['text'])
+        self.assertIn('3 秒一次', kw.option_by_id('6:3:inspiration:blaze_toxin')['text'])
+
+        # §B.2 auxiliary constants now read from TEMPLATES.params
+        with patch.dict(kw.TEMPLATES['exposed']['deepen']['params'], {'cap': .50, 'bonus': .25}), \
+             patch.dict(kw.TEMPLATES['exposed']['payoff']['params'], {'every': 5.}), \
+             patch.dict(kw.TEMPLATES['daunt']['link']['params'], {'duration': 7.}), \
+             patch.dict(kw.TEMPLATES['daunt']['keystone']['params'], {'duration': 9.}), \
+             patch.dict(kw.TEMPLATES['control']['deepen']['params'], {'every': 6.}), \
+             patch.dict(kw.TEMPLATES['field']['link']['params'], {'duration': 11.}), \
+             patch.dict(kw.TEMPLATES['field']['keystone']['params'], {'cells': 2, 'duration': 12.}), \
+             patch.dict(kw.TEMPLATES['drain']['keystone']['params'], {'threshold': 50}), \
+             patch.dict(kw.TEMPLATES['drain']['payoff']['params'], {'threshold': 60}), \
+             patch.dict(kw.TEMPLATES['shield']['keystone']['params'], {'every': 8.}), \
+             patch.dict(kw.TEMPLATES['heal']['payoff']['params'], {'duration': 7.}), \
+             patch.dict(kw.TEMPLATES['retaliate']['deepen']['params'], {'every': 7.}), \
+             patch.dict(kw.TEMPLATES['spread']['payoff']['params'], {'cap': 1}), \
+             patch.dict(kw.TEMPLATES['last_stand']['deepen']['params'], {'threshold': .80}), \
+             patch.dict(kw.TEMPLATES['last_stand']['keystone']['params'], {'threshold': .60, 'duration': 9.}), \
+             patch.dict(kw.TEMPLATES['last_stand']['payoff']['params'], {'step': .20}):
+            # exposed.deepen.cap
+            b = _battle([_piece(127, 2, ('127:2:deepen:exposed',))], [_piece(7, 2)])
+            b.units[1].vulnerable_fraction, b.units[1].vulnerable_until = .20, 5.
+            arena_v3._on_primary(b, b.units[0], b.units[1], 1.0, 0, 50, {'type': 'BUG'})
+            self.assertAlmostEqual(b.units[1].vulnerable_fraction, .45)
+
+            # exposed.payoff.every
+            b = _battle([_piece(170, 3, ('171:3:payoff:exposed',))], [_piece(7, 2)])
+            b.units[1].vulnerable_fraction, b.units[1].vulnerable_until = .10, 10.
+            arena_v3._attacker_side(b, b.units[0], b.units[1], 100, 1.0, None, True)
+            self.assertAlmostEqual(b.units[0].kw_cd['exposed.payoff'], 6.0)
+
+            # daunt.link.duration & daunt.keystone.duration
+            b_dl = _battle([_piece(174, 2, ('40:2:link:daunt',))], [_piece(7, 2)])
+            arena_v3._on_primary(b_dl, b_dl.units[0], b_dl.units[1], 1.0, 0, 50, {'type': 'NORMAL'})
+            self.assertAlmostEqual(b_dl.units[1].kw_daunt_until, 8.0)
+            b_dk = _battle([_piece(129, 3, ('130:3:keystone:daunt',))], [_piece(7, 2)])
+            arena_v3._on_start(b_dk, 0.0)
+            self.assertAlmostEqual(b_dk.units[1].kw_daunt_until, 9.0)
+
+            # control.deepen.every
+            b = _battle([_piece(114, 2, ('114:2:deepen:control',))], [_piece(7, 2)])
+            b.units[1].root_until = 5.0
+            arena_v3._attacker_side(b, b.units[0], b.units[1], 50, 1.0, None, True)
+            self.assertAlmostEqual(b.units[0].kw_cd[('ctrl+', b.units[1].idx)], 7.0)
+
+            # field.link.duration & field.keystone.cells/duration
+            b = _battle([_piece(258, 2, ('260:2:link:field',))], [_piece(7, 2)],
+                        pos_a=[(2, 3)], pos_b=[(2, 2)])
+            arena_v3._on_primary(b, b.units[0], b.units[1], 1.0, 0, 50, {'type': 'WATER'})
+            self.assertAlmostEqual(arena_fields._fields(b)[0]['expires_at'], 12.0)
+
+            b_fk = _battle([_piece(246, 3, ('248:3:keystone:field',))], [_piece(7, 2)],
+                           pos_a=[(2, 4)], pos_b=[(2, 1)])
+            arena_v3._on_start(b_fk, 0.0)
+            f_fk = arena_fields._fields(b_fk)[0]
+            self.assertEqual(len(f_fk['cells']), 2)
+            self.assertAlmostEqual(f_fk['expires_at'], 12.0)
+
+            # drain.keystone.threshold & drain.payoff.threshold
+            b = _battle([_piece(92, 3, ('94:3:keystone:drain',)), _piece(142, 3, ('142:3:payoff:drain',))],
+                        [_piece(7, 2)])
+            b.units[2].energy = 45
+            hp_before = b.units[2].hp
+            arena_v3._on_primary(b, b.units[0], b.units[2], 1.0, 0, 50, {'type': 'GHOST'})
+            self.assertLess(b.units[2].hp, hp_before)
+            rows_d = {r[2]: r[3] for r in arena_v3.damage_factors(b, b.units[1], b.units[2], None, 1.0)}
+            self.assertIn('drain.payoff', rows_d)
+
+            # shield.keystone.every & retaliate.deepen.every
+            b = _battle([_piece(66, 2)],
+                        [_piece(280, 3, ('282:3:keystone:shield',)), _piece(29, 2, ('31:2:deepen:retaliate',))],
+                        pos_a=[(2, 3)], pos_b=[(2, 2), (1, 2)])
+            b.units[2].pos = (1, 3)
+            b.units[1].kw_prev_shield = 50
+            b.units[1].shield = 0
+            arena_v3._defender_side(b, b.units[0], b.units[1], 50, 1.0, None)
+            self.assertAlmostEqual(b.units[1].kw_cd['shield.keystone'], 9.0)
+            arena_v3._defender_side(b, b.units[0], b.units[2], 50, 1.0, None)
+            self.assertAlmostEqual(b.units[2].kw_cd[('spike', b.units[0].idx)], 8.0)
+
+            # heal.payoff.duration
+            b = _battle([_piece(43, 3, ('45:3:payoff:heal',)), _piece(7, 2)], [_piece(66, 2)],
+                        pos_a=[(0, 3), (1, 3)], pos_b=[(0, 1)])
+            arena_v3._on_cast(b, b.units[0], 1.0, 0)
+            self.assertAlmostEqual(b.units[1].kw_grateful_until, 8.0)
+
+            # spread.payoff.cap
+            b = _battle([_piece(72, 3, ('73:3:payoff:spread',))],
+                        [_piece(7, 2), _piece(66, 2), _piece(74, 2)],
+                        pos_a=[(1, 3)], pos_b=[(1, 1), (0, 1), (2, 1)])
+            rows_sp = {r[2]: r[3] for r in arena_v3.damage_factors(b, b.units[0], b.units[1], {'id': 'm'}, 1.0)}
+            self.assertAlmostEqual(rows_sp['spread.payoff'], 1.06)
+
+            # last_stand.deepen.threshold, last_stand.keystone.threshold/duration, last_stand.payoff.step
+            b = _battle([_piece(147, 3, ('149:2:deepen:last_stand', '149:3:keystone:last_stand')),
+                         _piece(74, 3, ('76:3:payoff:last_stand',))], [_piece(7, 2)])
+            u_ls, u_po, enemy = b.units
+            u_ls.hp = int(u_ls.max_hp * .70)
+            self.assertAlmostEqual(arena_v3.haste(u_ls, 1.0), 1.20)
+            u_ls.hp = int(u_ls.max_hp * .55)
+            arena_v3._defender_side(b, enemy, u_ls, 10, 1.0, None)
+            self.assertAlmostEqual(u_ls.kw_stand_until, 10.0)
+            u_po.hp = int(u_po.max_hp * .55)  # 45% missing -> 2 steps of 20% = +6%
+            rows_po = {r[2]: r[3] for r in arena_v3.damage_factors(b, u_po, enemy, None, 1.0)}
+            self.assertAlmostEqual(rows_po['last_stand.payoff'], 1.06)
 
 
 if __name__ == '__main__':

@@ -366,11 +366,11 @@ TEMPLATES = {
     'burn': {
         'deepen': _t('余烬加深', 'amplify', '施加〔灼烧〕时额外 +1 层', 'count', 'stack', change='magnitude', stacks=1),
         'link': _t('引燃之触', 'produce', '【直接命中时】叠 1 层〔灼烧〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
-        'keystone': _t('烈焰风暴', 'consume', '〔灼烧〕上限 6→10；满层时自动引燃（结算剩余层数 ×3 秒伤害并清层）', 'compound', 'stack', cap=10, detonate=10),
+        'keystone': _t('烈焰风暴', 'consume', '〔灼烧〕上限 6→10；随上限满层时自动引燃（结算剩余层数 ×3 秒伤害并清层）', 'compound', 'stack', cap=10, seconds=3),
         'payoff': _t('借火', 'consume', '对〔灼烧〕目标直接命中 +4%/层（最多 +24%）', 'zone', 'conditional', per_stack=.04, cap=.24),
     },
     'toxin': {
-        'deepen': _t('毒素浓缩', 'amplify', '己方施加的〔剧毒〕斜坡爬升速度 +50%', 'compound', 'stack', change='magnitude', ramp=.5),
+        'deepen': _t('毒素浓缩', 'amplify', '施加〔剧毒〕时额外 +1 层；己方施加的〔剧毒〕斜坡爬升速度 +50%', 'compound', 'stack', change='magnitude', stacks=1, ramp=.5),
         'link': _t('淬毒', 'produce', '【直接命中时】叠 1 层〔剧毒〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
         'keystone': _t('毒爆', 'consume', '〔剧毒〕达 6 层时引爆：消耗全部层数，造成 层数 × 3% 最大生命伤害', 'threshold', 'stack', detonate=6, per_stack=.03),
         'payoff': _t('腐蚀', 'consume', '对〔剧毒〕目标直接命中 +3%/层（最多 +24%）', 'zone', 'conditional', per_stack=.03, cap=.24),
@@ -382,39 +382,39 @@ TEMPLATES = {
         'payoff': _t('导体', 'consume', '对〔感电〕或麻痹目标直接命中 +20%', 'zone', 'conditional', bonus=.20),
     },
     'frost': {
-        'deepen': _t('深寒', 'amplify', '己方施加的〔寒霜〕每层减速 5%→8%', 'zone', 'mitigation', change='magnitude', slow=.08),
+        'deepen': _t('深寒', 'amplify', '施加〔寒霜〕时额外 +1 层；己方施加的〔寒霜〕每层减速 5%→8%', 'zone', 'mitigation', change='magnitude', stacks=1, slow=.08),
         'link': _t('霜触', 'produce', '【直接命中时】叠 1 层〔寒霜〕（同目标 2 秒一次）', 'count', 'stack', stacks=1, every=2.),
-        'keystone': _t('绝对零度', 'consume', '冰冻时长 1→1.8 秒；冰冻结束时再叠 2 层〔寒霜〕', 'compound', 'stack', freeze=1.8, refill=2),
+        'keystone': _t('绝对零度', 'consume', '冰冻时长 1→1.8 秒；触发冰冻时立即保留 2 层〔寒霜〕', 'compound', 'stack', freeze=1.8, refill=2),
         'payoff': _t('碎冰', 'consume', '对冰冻目标的下一次直接命中 +50% 并解冻', 'zone', 'execute', bonus=.50),
     },
     'exposed': {
-        'deepen': _t('洞悉', 'amplify', '本命命中带〔破绽〕的目标时，破绽延长 2 秒、强度 +4%（最多 30%）', 'zone', 'exposed', change='magnitude', duration=2., bonus=.04),
+        'deepen': _t('洞悉', 'amplify', '本命命中带〔破绽〕的目标时，破绽延长 2 秒、强度 +4%（最多 30%）', 'zone', 'exposed', change='magnitude', duration=2., bonus=.04, cap=.30),
         'link': _t('看破', 'produce', '【施法后】主目标〔破绽〕10%，持续 3 秒', 'zone', 'exposed', bonus=.10, duration=3.),
         'keystone': _t('弱点扩散', 'consume', '施加〔破绽〕时同时影响目标所有邻格敌人', 'count', 'exposed', targets='adj'),
-        'payoff': _t('乘隙', 'consume', '对〔破绽〕目标直接命中追加 25% 追击（每秒一次）', 'count', 'conditional', bonus=.25),
+        'payoff': _t('乘隙', 'consume', '对〔破绽〕目标直接命中追加 25% 追击（每 1 秒一次）', 'count', 'conditional', bonus=.25, every=1.),
     },
     'daunt': {
         'deepen': _t('震慑', 'amplify', '己方施加的〔威压〕持续 +2 秒', 'zone', 'mitigation', change='magnitude', duration=2.),
-        'link': _t('怒视', 'produce', '【施法后】主目标〔威压〕15%，持续 3 秒', 'zone', 'mitigation', bonus=.15),
-        'keystone': _t('王者威仪', 'consume', '开战时全体敌人〔威压〕10%，持续 5 秒', 'zone', 'mitigation', bonus=.10, targets='all'),
+        'link': _t('怒视', 'produce', '【施法后】主目标〔威压〕15%，持续 3 秒', 'zone', 'mitigation', bonus=.15, duration=3.),
+        'keystone': _t('王者威仪', 'consume', '开战时全体敌人〔威压〕10%，持续 5 秒', 'zone', 'mitigation', bonus=.10, targets='all', duration=5.),
         'payoff': _t('压制反击', 'consume', '被〔威压〕的敌人攻击自己时，反弹 20% 伤害', 'conversion', 'count', reflect=.20),
     },
     'control': {
-        'deepen': _t('缚紧', 'amplify', '命中〔受控〕目标时，控制延长 0.4 秒（同目标 3 秒一次）', 'zone', 'conditional', change='magnitude', extend=.4),
+        'deepen': _t('缚紧', 'amplify', '命中定身中的目标时，定身延长 0.4 秒（同目标 3 秒一次）', 'zone', 'conditional', change='magnitude', extend=.4, every=3.),
         'link': _t('牵制', 'produce', '【施法后】主目标定身 1 秒', 'zone', 'conditional', root=1.),
         'keystone': _t('连锁束缚', 'consume', '命中〔受控〕目标时，定身其邻格一名敌人 0.8 秒（每战 3 次）', 'chain', 'conditional', root=.8, limit=3),
         'payoff': _t('控制追击', 'consume', '对〔受控〕目标直接命中 +25%', 'zone', 'conditional', bonus=.25),
     },
     'impact': {
-        'deepen': _t('重击', 'amplify', '〔冲击〕击退后再推 1 格（有空位时）；撞击伤害 +50%', 'zone', 'execute', change='magnitude', distance=1, bonus=.5),
+        'deepen': _t('重击', 'amplify', '〔冲击〕击退后再推 1 格（有空位时）；己方撞击伤害 +50%', 'zone', 'execute', change='magnitude', distance=1, bonus=.5),
         'link': _t('推挤', 'produce', '【普攻第 4 次】击退目标 1 格', 'count', 'count', nth=4),
         'keystone': _t('连环冲撞', 'consume', '被击退的目标撞到的单位也被击退 1 格', 'chain', 'count', chain=1),
         'payoff': _t('撞墙', 'consume', '被击退撞到边界或单位时受到 15% 攻击伤害并眩晕 0.5 秒', 'conversion', 'execute', damage=.15, stun=.5),
     },
     'field': {
-        'deepen': _t('扩张', 'amplify', '【施法后】在主目标周围铺 3 格岩钉〔布场〕（6 秒）', 'count', 'count', change='magnitude', cells=3),
-        'link': _t('撒钉', 'produce', '【施法后】在主目标周围铺 3 格岩钉（6 秒）', 'count', 'count', cells=3),
-        'keystone': _t('主场', 'consume', '【开战】在敌方前排铺 3 格岩钉；对站在己方岩钉格上的敌人伤害 +10%', 'zone', 'conditional', bonus=.10),
+        'deepen': _t('扩张', 'amplify', '【施法后】在主目标周围铺 3 格岩钉〔布场〕（6 秒）', 'count', 'count', change='magnitude', cells=3, duration=6.),
+        'link': _t('撒钉', 'produce', '【施法后】在主目标周围铺 1 格岩钉（6 秒）', 'count', 'count', cells=1, duration=6.),
+        'keystone': _t('主场', 'consume', '【开战】在敌方前排铺 3 格岩钉（6 秒）；对站在己方岩钉格上的敌人伤害 +10%', 'zone', 'conditional', cells=3, duration=6., bonus=.10),
         'payoff': _t('踩踏', 'consume', '对站在己方岩钉格上的敌人伤害 +15%', 'zone', 'conditional', bonus=.15),
     },
     'charge': {
@@ -432,23 +432,23 @@ TEMPLATES = {
     'drain': {
         'deepen': _t('贪食', 'amplify', '本命主命中额外〔掠能〕6，全部归自己', 'swing', 'conditional', energy=6),
         'link': _t('窃能', 'produce', '【直接命中时】掠 4 能量，自身得一半（每 2 秒一次）', 'swing', 'conditional', energy=4, every=2.),
-        'keystone': _t('断流', 'consume', '本命主命中能量 ≤10 的敌人时，追加其最大生命 8% 伤害', 'threshold', 'conditional', damage=.08),
-        'payoff': _t('饥饿', 'consume', '对能量低于 30 的敌人直接命中 +20%', 'zone', 'conditional', bonus=.20),
+        'keystone': _t('断流', 'consume', '本命主命中能量 ≤10 的敌人时，追加其最大生命 8% 伤害', 'threshold', 'conditional', threshold=10, damage=.08),
+        'payoff': _t('饥饿', 'consume', '对能量低于 30 的敌人直接命中 +20%', 'zone', 'conditional', threshold=30, bonus=.20),
     },
     'shield': {
         'deepen': _t('加固', 'amplify', '施加的〔护盾〕+30%', 'zone', 'mitigation', change='magnitude', ratio=.30),
         'link': _t('护持', 'produce', '【施法后】为 2 格内自己或最虚弱队友施加 8% 最大生命护盾', 'count', 'mitigation', shield=.08),
-        'keystone': _t('破盾冲击', 'consume', '自身〔护盾〕被打破时，对破盾者造成自身最大生命 10% 的伤害（3 秒一次）', 'conversion', 'count', damage=.10),
+        'keystone': _t('破盾冲击', 'consume', '自身〔护盾〕被打破时，对破盾者造成自身最大生命 10% 的伤害（3 秒一次）', 'conversion', 'count', damage=.10, every=3.),
         'payoff': _t('盾击', 'consume', '携有护盾时直接命中 +15%', 'zone', 'conditional', bonus=.15),
     },
     'heal': {
         'deepen': _t('分流', 'amplify', '本命〔治疗〕队友后，2 格内另一名受伤队友回复其 40%', 'conversion', 'count', ratio=.40),
         'link': _t('包扎', 'produce', '【施法后】治疗 2 格内最虚弱的队友 5% 最大生命', 'count', 'count', heal=.05),
         'keystone': _t('生命之泉', 'consume', '本命〔治疗〕把队友治满时，转为其 8% 护盾并为其充能 5', 'conversion', 'mitigation', shield=.08, energy=5),
-        'payoff': _t('感恩', 'consume', '【施法后】2 格内生命最低的队友回复 4% 生命，3 秒内造成伤害 +10%〔治疗〕', 'zone', 'power', bonus=.10, heal=.04),
+        'payoff': _t('感恩', 'consume', '【施法后】2 格内生命最低的队友回复 4% 生命，3 秒内造成伤害 +10%〔治疗〕', 'zone', 'power', bonus=.10, heal=.04, duration=3.),
     },
     'retaliate': {
-        'deepen': _t('尖刺', 'amplify', '〔反击〕被邻格敌人直接命中时使其畏缩（同目标 3 秒一次）', 'count', 'conditional', flinch=True),
+        'deepen': _t('尖刺', 'amplify', '〔反击〕被邻格敌人直接命中时使其畏缩（同目标 3 秒一次）', 'count', 'conditional', flinch=True, every=3.),
         'link': _t('荆甲', 'produce', '【受击时】反弹 10% 直接伤害', 'conversion', 'count', reflect=.10),
         'keystone': _t('以牙还牙', 'consume', '受到直接伤害时反弹 15%；自己正在嘲讽敌人时翻倍', 'doubler', 'count', reflect=.15, mult=2.),
         'payoff': _t('复仇', 'consume', '每次反击后，自己下一次直接命中 +10%（最多 5 层）', 'compound', 'conditional', per_stack=.10, cap=5),
@@ -462,14 +462,14 @@ TEMPLATES = {
     'spread': {
         'deepen': _t('波及', 'amplify', '本命主命中后，对目标 2 格内另一名敌人造成 25% 波及〔扩散〕', 'count', 'count', change='magnitude', ratio=.25),
         'link': _t('溅射', 'produce', '【直接命中时】对邻格一名敌人造成 30%（溅射不再溅射）', 'count', 'count', ratio=.30, targets=1),
-        'keystone': _t('洪流', 'consume', '本命主命中时，目标身上每种异常各复制 1 层给其邻格敌人；溅射命中也会复制', 'chain', 'count', coefficient=.5),
-        'payoff': _t('群殴', 'consume', '本命对主目标的伤害按其邻格敌人数 +6%/名（最多 3 名）', 'zone', 'conditional', per_target=.06),
+        'keystone': _t('洪流', 'consume', '本命主命中时，目标身上每种异常各复制 1 层给其邻格敌人；溅射命中也会复制', 'chain', 'count', stacks=1),
+        'payoff': _t('群殴', 'consume', '本命对主目标的伤害按其邻格敌人数 +6%/名（最多 3 名）', 'zone', 'conditional', per_target=.06, cap=3),
     },
     'last_stand': {
-        'deepen': _t('死斗', 'amplify', '〔背水〕生命低于 50% 时攻速 +20%', 'threshold', 'execute', change='magnitude', haste=.20),
+        'deepen': _t('死斗', 'amplify', '〔背水〕生命低于 50% 时攻速 +20%', 'threshold', 'execute', change='magnitude', threshold=.50, haste=.20),
         'link': _t('不屈', 'produce', '首次致命伤改为保留 15% 生命（每战一次）', 'threshold', 'execute', survive=.15),
-        'keystone': _t('背水一战', 'consume', '首次降到 30% 以下时，5 秒内伤害 +40%、受到伤害 -20%', 'zone', 'execute', bonus=.40, reduction=.20),
-        'payoff': _t('血债', 'consume', '每损失 10% 生命，直接命中 +3%', 'compound', 'execute', per_step=.03),
+        'keystone': _t('背水一战', 'consume', '首次降到 30% 以下时，5 秒内伤害 +40%、受到伤害 -20%', 'zone', 'execute', threshold=.30, duration=5., bonus=.40, reduction=.20),
+        'payoff': _t('血债', 'consume', '每损失 10% 生命，直接命中 +3%', 'compound', 'execute', step=.10, per_step=.03),
     },
 }
 TEMPLATE_KINDS = ('deepen', 'link', 'keystone', 'payoff')
@@ -490,7 +490,7 @@ SIGNATURE = {
             dict(slot='synergy', keyword='impact', name='乘风', role='produce', form='count', zone='count', impl='sig_ride_wind',
                  text='【开战】最近 2 名敌人各叠 2 层〔灼烧〕，自身获得 10% 护盾')),
         3: (dict(slot='keystone', keyword='burn', name='烈焰风暴', role='consume', form='compound', zone='stack', impl='burn.keystone',
-                 text='〔灼烧〕上限 6→10，满 10 层自动引燃'),
+                 text='〔灼烧〕上限 6→10；随上限满层时自动引燃（结算剩余层数 ×3 秒伤害并清层）'),
             dict(slot='payoff', keyword='last_stand', name='背水一炎', role='consume', form='threshold', zone='execute', impl='sig_last_flame',
                  text='首次降到 30% 以下时，引燃全场带〔灼烧〕的敌人')),
     },
@@ -631,6 +631,14 @@ def reactions_with(keyword):
     return [rid for rid, spec in REACTIONS.items() if keyword in spec['keys']]
 
 
+def _inspiration_text(rid, other):
+    spec = REACTIONS[rid]
+    link = TEMPLATES[other]['link']
+    if other in ('burn', 'toxin', 'frost'):
+        return f"自己参与的「{spec['name']}」效果 +50%，并获得〔{KEYWORDS[other]['name']}〕接入「{link['name']}」（同目标 3 秒一次）"
+    return f"自己参与的「{spec['name']}」效果 +50%，并获得〔{KEYWORDS[other]['name']}〕接入「{link['name']}」"
+
+
 def inspiration_option(final_species, board_axes=None, seed=0, round_no=0):
     """3★ inspiration: grows from the board's strongest axis (docs/76 §4, §6).
 
@@ -663,7 +671,7 @@ def inspiration_option(final_species, board_axes=None, seed=0, round_no=0):
                 'slot': 'inspiration', 'slot_name': SLOT_NAMES['inspiration'], 'keyword': other,
                 'keyword_name': KEYWORDS[other]['name'], 'axis': KEYWORDS[other]['axis'],
                 'name': f"{spec['name']}·强化", 'role': 'consume',
-                'text': f"自己参与的「{spec['name']}」效果 +50%，并且自己也能铺〔{KEYWORDS[other]['name']}〕（每 3 秒一次）",
+                'text': _inspiration_text(rid, other),
                 'form': spec['form'], 'zone': spec['zone'], 'params': {'reaction': rid, 'bonus': .5},
                 'change': 'rule', 'template': None, 'signature': False, 'source': 'reaction', 'reaction': rid,
                 'impl': f'insp:{rid}'}
@@ -754,7 +762,7 @@ def option_by_id(option_id, board_axes=None, seed=0):
                 'slot_name': SLOT_NAMES['inspiration'], 'keyword': other,
                 'keyword_name': KEYWORDS[other]['name'], 'axis': KEYWORDS[other]['axis'],
                 'name': f"{spec['name']}·强化", 'role': 'consume',
-                'text': f"自己参与的「{spec['name']}」效果 +50%，并且自己也能铺〔{KEYWORDS[other]['name']}〕（每 3 秒一次）",
+                'text': _inspiration_text(tail, other),
                 'form': spec['form'], 'zone': spec['zone'], 'params': {'reaction': tail, 'bonus': .5},
                 'change': 'rule', 'template': None, 'signature': False, 'source': 'reaction',
                 'reaction': tail, 'impl': f'insp:{tail}'}

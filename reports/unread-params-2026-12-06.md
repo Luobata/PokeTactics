@@ -1,17 +1,17 @@
 # PokeTactics 内容表未读参数检测报告
 
-> 2026-12-06 · 路线 B 第 2 步前置改造复核：72 条词条升星模板（`TEMPLATES`，100 参数）已全部改为读取参数表，战斗行为与改前 100% 等价
+> 2026-12-06 · 路线 B 第 2 步前置改造复核：72 条词条升星模板（`TEMPLATES`，121 参数）已全部改为读取参数表
 > 运行样本：固定种子共 304 场真实 `combat.Battle` 对局（`arena_v3` 主批次 200 场，种子 `1000..1199`；`arena_v4` 24 场，种子 `5000..5023`；专项覆盖补充 80 场，种子 `9001+`）
 > 复现命令：`/usr/bin/python3 tools/unread_param_detector.py --report reports/unread-params-2026-12-06.md`
 
 ## 1. 结论摘要
 
-- **声明参数总数**：`701` 个（覆盖 15 类内容表）
-- **已被规则代码读取**：`657` 个（`93.7%`）
-- **从未被规则代码读取**：**`44` 个（`6.3%`）**
-- **标杆验证**：原标杆项 `field.link`（撒钉）与 `field.deepen`（扩张）的 `cells` 参数已由 `sim/arena_v3.py` 传入 `sim/arena_fields.py:place_rocks(..., max_cells=...)` 真实读取，**不再出现在未读清单中**；`arena_keywords.TEMPLATES` 全部 100 个参数未读数已从 `100 → 0`（详见 `reports/keyword-templates-params-2026-12-06.md`）。
+- **声明参数总数**：`722` 个（覆盖 15 类内容表）
+- **已被规则代码读取**：`678` 个（`93.9%`）
+- **从未被规则代码读取**：**`44` 个（`6.1%`）**
+- **标杆验证**：原标杆项 `field.link`（撒钉）与 `field.deepen`（扩张）的 `cells` 参数已由 `sim/arena_v3.py` 传入 `sim/arena_fields.py:place_rocks(..., max_cells=...)` 真实读取，**不再出现在未读清单中**；`arena_keywords.TEMPLATES` 全部 121 个参数未读数均为 `0`（详见 `reports/keyword-templates-params-2026-12-06.md`）。
 - **架构对比**：
-  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `100` 个声明参数 **0 个未读（100% 读取）**——`sim/arena_v3.py` 与 `sim/arena_fields.py` 均通过 `_tp()` 实时读取 `TEMPLATES` 参数表（表值与现网行为存在差异的条目已保持现网玩法并整理至 `reports/keyword-templates-params-2026-12-06.md` 待拍板）。
+  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `121` 个声明参数 **0 个未读（100% 读取）**——`sim/arena_v3.py` 与 `sim/arena_fields.py` 均通过 `_tp()` 实时读取 `TEMPLATES` 参数表（5 处差异与 §B 常数收口详见 `reports/keyword-templates-params-2026-12-06.md`）。
   - `arena_signatures.SIGNATURES`（73 条 `_sig(...)`）采用声明式引擎执行，顶层 `201` 个玩法参数 **0 个未读（100% 读取）**；进一步对 `fx`/`cond` 元组元素插桩（共 `425` 项）也仅有 `1` 项未读（见第 4 节）。
   - `arena_keywords.REACTIONS` 有 `5/14` 参数未读；`KEYWORDS.stack`（`4/4`）、`ZONES.cap`（`5/5`）与 3★ 反应灵感 `params`（`20/20`）均未在战斗规则中读取。
   - 装备表 `items.FINISHED`（含 `arena_depth.DEPTH_ITEMS`）共检出 `8/64` 个未读参数：`clarity_charm.shield_duration`、`metronome.max_stacks/duration`、`mind_crystal.energy_amount/cooldown/limit`、`lucky_egg.gold_per_round`、`evo_stone.stone`——均被对应实现以硬编码常量或字符串判断绕过。
@@ -34,7 +34,7 @@
 
 | 来源分类 | 声明参数总数 | 已读数 | 未读数 | 未读占比 |
 |---|---:|---:|---:|---:|
-| `arena_keywords.TEMPLATES` — 词条升星模板（arena_keywords.TEMPLATES） | 100 | 100 | 0 | 0.0% |
+| `arena_keywords.TEMPLATES` — 词条升星模板（arena_keywords.TEMPLATES） | 121 | 121 | 0 | 0.0% |
 | `arena_keywords.REACTIONS` — 词条反应（arena_keywords.REACTIONS） | 14 | 9 | 5 | 35.7% |
 | `arena_keywords.KEYWORDS` — 词条叠层定义（arena_keywords.KEYWORDS.stack） | 4 | 0 | 4 | 100.0% |
 | `arena_keywords.ZONES` — 伤害乘区上限（arena_keywords.ZONES.cap） | 5 | 0 | 5 | 100.0% |
@@ -49,7 +49,7 @@
 | `arena_traits._TACTICAL_DEFAULTS` — 伊布分支特性（arena_traits._TACTICAL_DEFAULTS） | 9 | 9 | 0 | 0.0% |
 | `arena_traits.ALTERNATIVES` — 可选替换特性（arena_traits.ALTERNATIVES） | 8 | 7 | 1 | 12.5% |
 | `arena_gen3.GEN3_TRAITS` — 丰缘特性（arena_gen3.GEN3_TRAITS） | 65 | 64 | 1 | 1.5% |
-| **合计** | **701** | **657** | **44** | **6.3%** |
+| **合计** | **722** | **678** | **44** | **6.1%** |
 
 ## 4. 补充检查：`arena_signatures` 内部 `fx` / `cond` 元组元素
 
@@ -96,26 +96,26 @@
 
 | 条目 ID | 名称 | 参数键 | 声明值 | 文件位置 | 原因核查 |
 |---|---|---|---|---|---|
-| `insp:blaze_toxin` | 爆燃·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:blaze_toxin` | 爆燃·强化 | `reaction` | `'blaze_toxin'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:execution` | 处刑·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:execution` | 处刑·强化 | `reaction` | `'execution'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:overload` | 过载·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:overload` | 过载·强化 | `reaction` | `'overload'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:resonance` | 共振·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:resonance` | 共振·强化 | `reaction` | `'resonance'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:shatter` | 碎冰·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:shatter` | 碎冰·强化 | `reaction` | `'shatter'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:shield_bash` | 盾反·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:shield_bash` | 盾反·强化 | `reaction` | `'shield_bash'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:spike_trap` | 钉刺·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:spike_trap` | 钉刺·强化 | `reaction` | `'spike_trap'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:steam` | 蒸腾·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:steam` | 蒸腾·强化 | `reaction` | `'steam'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:tidal` | 潮涌·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:tidal` | 潮涌·强化 | `reaction` | `'tidal'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:venom_flurry` | 毒蚀连段·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
-| `insp:venom_flurry` | 毒蚀连段·强化 | `reaction` | `'venom_flurry'` | `sim/arena_keywords.py:667,758` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:blaze_toxin` | 爆燃·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:blaze_toxin` | 爆燃·强化 | `reaction` | `'blaze_toxin'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:execution` | 处刑·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:execution` | 处刑·强化 | `reaction` | `'execution'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:overload` | 过载·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:overload` | 过载·强化 | `reaction` | `'overload'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:resonance` | 共振·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:resonance` | 共振·强化 | `reaction` | `'resonance'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:shatter` | 碎冰·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:shatter` | 碎冰·强化 | `reaction` | `'shatter'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:shield_bash` | 盾反·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:shield_bash` | 盾反·强化 | `reaction` | `'shield_bash'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:spike_trap` | 钉刺·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:spike_trap` | 钉刺·强化 | `reaction` | `'spike_trap'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:steam` | 蒸腾·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:steam` | 蒸腾·强化 | `reaction` | `'steam'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:tidal` | 潮涌·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:tidal` | 潮涌·强化 | `reaction` | `'tidal'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:venom_flurry` | 毒蚀连段·强化 | `bonus` | `0.5` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
+| `insp:venom_flurry` | 毒蚀连段·强化 | `reaction` | `'venom_flurry'` | `sim/arena_keywords.py:675,766` | `arena_v3.py:471-472` 按 `impl == "insp:" + rid` 分发并硬编码 `1.5` 倍率 |
 
 ### `items.FINISHED` — 装备（items.FINISHED / arena_depth.DEPTH_ITEMS）（未读 8 项）
 
