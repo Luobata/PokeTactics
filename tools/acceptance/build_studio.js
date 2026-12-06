@@ -68,6 +68,20 @@
     traceFilter: "focus",
     validateTimer: null,
     validateSeq: 0,
+    // Phase 2: Build Canvas & Synergy Graph
+    pool: null,
+    poolByRef: {},
+    presets: [],
+    poolKindFilter: "all",
+    buildId: "wall_slam_6",
+    buildName: "钉墙推阵（6人）",
+    buildPitch: "",
+    buildPieces: [],
+    useBuildTeam: true,
+    graphReport: null,
+    graphTimer: null,
+    graphSeq: 0,
+    edgeFilter: null,
   };
 
   function setStatus(msg, tone = "") {
@@ -307,6 +321,7 @@
     renderAllyChips();
     renderEditor();
     scheduleValidate();
+    scheduleBuildGraph();
     setStatus(`已载入 ${entry.owner_name} · ${entry.spec.name}。改任意积木后点击「试玩对照」即可看原版 vs 改版。`);
   }
 
@@ -670,6 +685,7 @@
   function onSpecMutated() {
     updateCardPreview();
     scheduleValidate();
+    scheduleBuildGraph();
   }
 
   function scheduleValidate() {
@@ -884,8 +900,38 @@
       .join("");
   }
 
+  function traceMatchesEdgeFilter(row, ef) {
+    if (!ef) return true;
+    const tok = ef.token || "";
+    const lbl = ef.label || tok;
+    const alts = tok.split("|").map((s) => s.trim()).filter(Boolean);
+    const rowTokens = Array.isArray(row.out?.tokens) ? row.out.tokens : [];
+    // Direct token or implied match via row.out.tokens
+    for (const rt of rowTokens) {
+      if (rt === tok || alts.includes(rt)) return true;
+      if ((rt === "岩墙" && alts.includes("被挡住")) || (tok === "岩墙" && rt === "被挡住")) return true;
+    }
+    // Match via why text or name mentioning the resource label
+    const hay = `${row.name || ""} ${(row.why || []).join(" ")} ${JSON.stringify(row.out || {})}`;
+    if (lbl && hay.includes(lbl)) return true;
+    for (const alt of alts) {
+      const altLbl = state.pool?.tokens?.[alt]?.label || alt;
+      if (altLbl && hay.includes(altLbl)) return true;
+    }
+    // Match specific edge endpoints when user clicked a piece->resource or resource->piece edge
+    if (ef.pieceNames && ef.pieceNames.length && ef.pieceNames.includes(row.src)) {
+      if (row.key === state.selectedId || row.result === "reaction" || String(row.key || "").startsWith("engine:")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function filterTraceRows(rows) {
     const focusKey = state.selectedId;
+    if (state.edgeFilter) {
+      return (rows || []).filter((r) => traceMatchesEdgeFilter(r, state.edgeFilter));
+    }
     return (rows || []).filter((r) => {
       if (state.traceFilter === "focus") return r.key === focusKey && r.team === 0;
       if (state.traceFilter === "fired") return r.result === "fired";
@@ -1030,12 +1076,15 @@
       kind: "playtest_request",
       game: "poketactics",
       overrides: { [state.spec.id]: state.spec },
-      allies: state.selectedAllies,
+      allies: state.useBuildTeam ? [] : state.selectedAllies,
       opponent,
       compare: "baseline",
       focus: [state.spec.id],
       include_script: true,
     };
+    if (state.useBuildTeam && state.buildPieces.length > 0) {
+      req.build = currentBuildPack();
+    }
     if (multiSeed) {
       req.seeds = [baseSeed, (baseSeed + 12) % 4294967295, (baseSeed + 35) % 4294967295];
     } else {
@@ -1299,7 +1348,7 @@
       }
     });
 
-    // Allies chips
+      // Allies chips also sync into Build Canvas when build mode is active
     $("st-allies-chips").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-ally]");
       if (!btn) return;
@@ -1307,12 +1356,23 @@
       const idx = state.selectedAllies.indexOf(fid);
       if (idx >= 0) state.selectedAllies.splice(idx, 1);
       else if (state.selectedAllies.length < 5) state.selectedAllies.push(fid);
+      if (state.useBuildTeam) {
+        const ref = `unit:${fid}`;
+        if (state.buildPieces.some((p) => p.ref === ref)) {
+          removeBuildPiece(ref);
+        } else {
+          addBuildPiece(ref);
+        }
+      }
       renderAllyChips();
     });
     $("st-clear-allies").addEventListener("click", () => {
       state.selectedAllies = [];
       renderAllyChips();
     });
+
+    // Phase 2: Build Canvas controls
+    bindBuildCanvasEvents();
 
     // Playtest buttons
     $("st-run").addEventListener("click", () => runPlaytest(false));
@@ -1405,15 +1465,743 @@
     });
   }
 
+  // ------------------------------------------------------------------ Phase 2: Build Canvas & Synergy Graph
+  function currentBuildPack() {
+    const pieces = state.buildPieces.map((p) => {
+      const out = { ref: p.ref };
+      if (p.note) out.note = p.note;
+      return out;
+    });
+    const overrides = {};
+    if (state.spec) {
+      overrides[state.spec.id] = clone(state.spec);
+    }
+    return {
+      schema_version: 1,
+      kind: "build_pack",
+      game: "poketactics",
+      id: state.buildId || "custom_build",
+      name: state.buildName || "自定义构筑",
+      pitch: state.buildPitch || "",
+      pieces,
+      overrides,
+      playtest: {
+        opponent: $("st-opponent")?.value || "preset:wall_clash",
+        seed: clamp(parseInt($("st-seed")?.value, 10) || 7, 0, 4294967295),
+      },
+    };
+  }
+
+  function buildUnitPieces() {
+    return state.buildPieces.filter((p) => p.ref.startsWith("unit:"));
+  }
+
+  function buildExtraPieces() {
+    return state.buildPieces.filter((p) => !p.ref.startsWith("unit:"));
+  }
+
+  function updateRunButtonLabel() {
+    const btn = $("st-run");
+    if (!btn) return;
+    const uCount = buildUnitPieces().length;
+    btn.textContent = state.useBuildTeam && uCount > 0 ? `▶ 试玩对照（${uCount}人阵容）` : "▶ 试玩对照";
+  }
+
+  function loadBuildPreset(presetId) {
+    const preset = state.presets.find((p) => p.id === presetId);
+    if (!preset) return;
+    state.buildId = preset.id;
+    state.buildName = preset.name;
+    state.buildPitch = preset.pitch || "";
+    state.buildPieces = (preset.pieces || []).map((p) => ({
+      ref: typeof p === "string" ? p : p.ref,
+      note: typeof p === "string" ? "" : p.note || "",
+    }));
+    if (preset.playtest?.opponent && $("st-opponent")) {
+      $("st-opponent").value = preset.playtest.opponent;
+    }
+    state.edgeFilter = null;
+    updateEdgeFilterBar();
+    renderRosterSlots();
+    scheduleBuildGraph(true);
+    setStatus(`已载入构筑「${preset.name}」（${buildUnitPieces().length} 名角色）。`, "ok");
+  }
+
+  function addBuildPiece(ref, note = "") {
+    if (!ref) return false;
+    if (state.buildPieces.some((p) => p.ref === ref)) {
+      setStatus(`「${state.poolByRef[ref]?.name || ref}」已在当前构筑中。`, "warn");
+      return false;
+    }
+    if (ref.startsWith("unit:") && buildUnitPieces().length >= 6) {
+      setStatus("角色阵容已满 6 人，请先点击槽位右上角 × 移除一名角色后再补位。", "warn");
+      return false;
+    }
+    const poolItem = state.poolByRef[ref];
+    state.buildPieces.push({ ref, note: note || poolItem?.subtitle || "" });
+    renderRosterSlots();
+    scheduleBuildGraph(true);
+    setStatus(`已将「${poolItem?.name || ref}」加入构筑并重算联动图。`, "ok");
+    return true;
+  }
+
+  function removeBuildPiece(ref) {
+    const idx = state.buildPieces.findIndex((p) => p.ref === ref);
+    if (idx < 0) return;
+    state.buildPieces.splice(idx, 1);
+    renderRosterSlots();
+    scheduleBuildGraph(true);
+  }
+
+  function renderPoolPicker(searchText = "") {
+    if (!state.pool) return;
+    const q = searchText.trim().toLowerCase();
+    const sel = $("st-pool-select");
+    const kindFilter = state.poolKindFilter;
+    const kindLabels = { unit: "角色", technique: "学习机", item: "装备" };
+    const filtered = (state.pool.pieces || []).filter((p) => {
+      if (kindFilter !== "all" && p.kind !== kindFilter) return false;
+      if (!q) return true;
+      const hay = `${p.ref} ${p.name} ${p.subtitle || ""} ${(p.provides || []).join(" ")} ${(p.needs || []).join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+    sel.innerHTML = filtered
+      .map((p) => {
+        const prov = (p.provides || []).slice(0, 2).join("/");
+        const need = (p.needs || []).slice(0, 2).join("/");
+        const tagText = [prov ? `供:${prov}` : "", need ? `需:${need}` : ""].filter(Boolean).join(" ");
+        return `<option value="${esc(p.ref)}">[${kindLabels[p.kind] || p.kind}] ${esc(p.name)}${tagText ? " · " + esc(tagText) : ""}</option>`;
+      })
+      .join("");
+    $("st-pool-add").disabled = filtered.length === 0;
+  }
+
+  function renderRosterSlots() {
+    const slotsEl = $("st-roster-slots");
+    const extrasEl = $("st-extras-strip");
+    if (!slotsEl) return;
+
+    const units = buildUnitPieces();
+    const extras = buildExtraPieces();
+    const report = state.graphReport;
+    const nodeByRef = Object.fromEntries((report?.nodes?.pieces || []).map((n) => [n.ref, n]));
+    const selectedFinal = state.entriesById[state.selectedId]?.final;
+
+    $("st-roster-count").textContent = `${units.length} / 6 角色${extras.length ? ` · +${extras.length} 配件` : ""}`;
+    updateRunButtonLabel();
+
+    const cards = [];
+    for (let i = 0; i < 6; i++) {
+      const item = units[i];
+      if (!item) {
+        cards.push(`<div class="st-roster-slot empty">空位 ${i + 1}<br><small>从下方加角色</small></div>`);
+        continue;
+      }
+      const poolItem = state.poolByRef[item.ref] || { name: item.ref, subtitle: item.note };
+      const gNode = nodeByRef[item.ref];
+      const finalId = Number(item.ref.slice(5));
+      const isSelected = selectedFinal === finalId;
+      const isCore = Boolean(gNode?.isCore);
+      const isIsland = gNode?.role === "island";
+      const isDraft = Boolean(gNode?.draft);
+      const cls = [
+        "st-roster-slot filled",
+        isSelected ? "is-selected" : "",
+        isCore ? "is-core" : "",
+        isIsland ? "is-island" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      let tagHtml = "";
+      if (isCore) tagHtml = `<span class="st-slot-tag core">◀核心</span>`;
+      else if (isDraft) tagHtml = `<span class="st-slot-tag draft">草稿</span>`;
+      else if (isIsland) tagHtml = `<span class="st-slot-tag island">孤岛⚠</span>`;
+      else if (gNode?.role === "maker") tagHtml = `<span class="st-slot-tag">制造</span>`;
+      else if (gNode?.role === "relay") tagHtml = `<span class="st-slot-tag">中继</span>`;
+      else if (gNode?.role === "consumer") tagHtml = `<span class="st-slot-tag">兑现</span>`;
+
+      cards.push(`<div class="${cls}" data-slot-ref="${esc(item.ref)}" tabindex="0" title="点击将 ${esc(poolItem.name)} 载入左侧编辑器">
+        <button type="button" class="st-slot-rm" data-remove-ref="${esc(item.ref)}" aria-label="移除 ${esc(poolItem.name)}">×</button>
+        ${poolItem.sprite ? `<img src="${esc(poolItem.sprite)}" alt="${esc(poolItem.name)}">` : ""}
+        <div class="st-roster-name">${esc(poolItem.name)}</div>
+        <div class="st-roster-sub">${esc(poolItem.subtitle || "")}</div>
+        ${tagHtml}
+      </div>`);
+    }
+    slotsEl.innerHTML = cards.join("");
+
+    if (extras.length > 0) {
+      extrasEl.hidden = false;
+      extrasEl.innerHTML =
+        `<span>配件：</span>` +
+        extras
+          .map((item) => {
+            const p = state.poolByRef[item.ref] || { name: item.ref };
+            return `<span class="st-extra-pill">${esc(p.name)} <button type="button" data-remove-ref="${esc(item.ref)}" aria-label="移除 ${esc(p.name)}">×</button></span>`;
+          })
+          .join("");
+    } else {
+      extrasEl.hidden = true;
+      extrasEl.replaceChildren();
+    }
+  }
+
+  function selectEdgeFilter(filterObj) {
+    if (
+      state.edgeFilter &&
+      filterObj &&
+      state.edgeFilter.edgeId === filterObj.edgeId &&
+      state.edgeFilter.token === filterObj.token
+    ) {
+      state.edgeFilter = null;
+    } else {
+      state.edgeFilter = filterObj;
+    }
+    updateEdgeFilterBar();
+    renderBuildGraphView(state.graphReport);
+    const run = activeRun();
+    if (run) renderTrace(run);
+    if (state.edgeFilter) {
+      setStatus(
+        `已按联动边过滤靶场日志：〔${state.edgeFilter.label}〕（${state.edgeFilter.desc}）。`,
+        "ok",
+      );
+    } else {
+      setStatus("已清除边过滤，恢复常规日志筛选。");
+    }
+  }
+
+  function updateEdgeFilterBar() {
+    const bar = $("st-edge-filter-bar");
+    if (!bar) return;
+    if (!state.edgeFilter) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    $("st-edge-filter-label").textContent = `已按联动边过滤：〔${state.edgeFilter.label}〕 · ${state.edgeFilter.desc}`;
+  }
+
+  function renderBuildGraphSvg(report) {
+    const wrap = $("st-graph-svg-wrap");
+    if (!wrap) return;
+    if (!report || !report.pieces?.length) {
+      wrap.innerHTML = `<p style="font-size:12px;color:var(--muted);padding:8px">请添加至少 2 个零件查看三列联动图。</p>`;
+      return;
+    }
+
+    const makers = report.layout.makers || [];
+    const resources = report.layout.resources || [];
+    const consumers = report.layout.consumers || [];
+    const activeReactions = (report.layout.reactions || []).filter((r) => r.status === "active");
+
+    const W = 820;
+    const HEADER_Y = 24;
+    const TOP_PAD = 42;
+    const ROW_H = 54;
+    const RES_H = 38;
+    const BOX_W = 176;
+    const RES_W = 168;
+    const COL_X = { makers: 18, resources: 326, consumers: 626 };
+
+    const leftH = Math.max(1, makers.length) * ROW_H;
+    const midH = Math.max(1, resources.length + activeReactions.length) * RES_H;
+    const rightH = Math.max(1, consumers.length) * ROW_H;
+    const H = Math.max(190, TOP_PAD + Math.max(leftH, midH, rightH) + 28);
+
+    const pos = {};
+    makers.forEach((n, idx) => {
+      const y = TOP_PAD + idx * ROW_H + 6;
+      pos[n.ref] = { x: COL_X.makers, y, w: BOX_W, h: 42, cx: COL_X.makers + BOX_W / 2, cy: y + 21, col: "makers" };
+    });
+    resources.forEach((r, idx) => {
+      const y = TOP_PAD + idx * RES_H + 4;
+      pos[`res:${r.token}`] = { x: COL_X.resources, y, w: RES_W, h: 28, cx: COL_X.resources + RES_W / 2, cy: y + 14, col: "resources" };
+    });
+    activeReactions.forEach((rx, idx) => {
+      const y = TOP_PAD + (resources.length + idx) * RES_H + 6;
+      pos[`reaction:${rx.id}`] = { x: COL_X.resources + 8, y, w: RES_W - 16, h: 28, cx: COL_X.resources + RES_W / 2, cy: y + 14, col: "reaction" };
+    });
+    consumers.forEach((n, idx) => {
+      const y = TOP_PAD + idx * ROW_H + 6;
+      pos[n.ref] = { x: COL_X.consumers, y, w: BOX_W, h: 42, cx: COL_X.consumers + BOX_W / 2, cy: y + 21, col: "consumers" };
+    });
+
+    const parts = [];
+    parts.push(`<svg class="st-graph-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="三列分层联动图">`);
+    parts.push(`<defs>
+      <marker id="st-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#4f6d5c"></path>
+      </marker>
+      <marker id="st-arrow-rare" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#b8923f"></path>
+      </marker>
+      <marker id="st-arrow-cycle" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#7a3fa3"></path>
+      </marker>
+      <marker id="st-arrow-miss" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#9e3d30"></path>
+      </marker>
+    </defs>`);
+
+    // Column headers
+    parts.push(`<text x="${COL_X.makers + BOX_W / 2}" y="${HEADER_Y}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d4a3d">制造者 (${makers.length})</text>`);
+    parts.push(`<text x="${COL_X.resources + RES_W / 2}" y="${HEADER_Y}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d4a3d">资源 / 条件 (${resources.length})</text>`);
+    parts.push(`<text x="${COL_X.consumers + BOX_W / 2}" y="${HEADER_Y}" text-anchor="middle" font-size="12" font-weight="700" fill="#2d4a3d">兑现者 (${consumers.length})</text>`);
+
+    // Edges
+    const resStatusByTok = Object.fromEntries(resources.map((r) => [r.token, r.status]));
+    for (const edge of report.edges || []) {
+      const a = pos[edge.from];
+      const b = pos[edge.to];
+      if (!a || !b) continue;
+      const isMissing = resStatusByTok[edge.token] === "missing";
+      const isSelected =
+        state.edgeFilter &&
+        (state.edgeFilter.edgeId === edge.id || (!state.edgeFilter.edgeId && state.edgeFilter.token === edge.token));
+
+      let x1, y1, x2, y2, dPath;
+      if (edge.kind === "feedback" || a.x > b.x) {
+        // Feedback / cycle return arc from right column back to middle column
+        x1 = a.x;
+        y1 = a.cy + 8;
+        x2 = b.x + b.w;
+        y2 = b.cy + 6;
+        const mx = (x1 + x2) / 2;
+        const lift = 28;
+        dPath = `M ${x1} ${y1} C ${mx} ${y1 + lift}, ${mx} ${y2 + lift}, ${x2} ${y2}`;
+      } else if (edge.kind === "reaction_in") {
+        x1 = a.cx;
+        y1 = a.y + a.h;
+        x2 = b.cx;
+        y2 = b.y;
+        dPath = `M ${x1} ${y1} C ${x1} ${(y1 + y2) / 2}, ${x2} ${(y1 + y2) / 2}, ${x2} ${y2}`;
+      } else {
+        x1 = a.x + a.w;
+        y1 = a.cy;
+        x2 = b.x;
+        y2 = b.cy;
+        const dx = Math.max(36, (x2 - x1) * 0.48);
+        dPath = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      }
+
+      const stroke = edge.inCycle
+        ? "#7a3fa3"
+        : isMissing
+          ? "#9e3d30"
+          : edge.rare
+            ? "#b8923f"
+            : "#4f6d5c";
+      const marker = edge.inCycle
+        ? "url(#st-arrow-cycle)"
+        : isMissing
+          ? "url(#st-arrow-miss)"
+          : edge.rare
+            ? "url(#st-arrow-rare)"
+            : "url(#st-arrow)";
+      const dash = isMissing ? `stroke-dasharray="5 4"` : edge.kind === "feedback" ? `stroke-dasharray="6 3"` : "";
+      const fromName = state.poolByRef[edge.from]?.name || edge.from.replace(/^res:/, "");
+      const toName = state.poolByRef[edge.to]?.name || edge.to.replace(/^res:/, "");
+      const midX = (x1 + x2) / 2;
+      const midY = (y1 + y2) / 2 - 4;
+
+      parts.push(
+        `<g class="st-graph-edge${isSelected ? " is-selected" : ""}" data-edge-id="${esc(edge.id)}" data-edge-token="${esc(edge.token)}" data-edge-label="${esc(edge.label)}" data-edge-from="${esc(fromName)}" data-edge-to="${esc(toName)}">
+          <path d="${dPath}" fill="none" stroke="transparent" stroke-width="12"></path>
+          <path class="st-edge-path" d="${dPath}" fill="none" stroke="${stroke}" stroke-width="${edge.inCycle ? 2.6 : 2}" ${dash} marker-end="${marker}"></path>
+          ${edge.via ? `<text x="${midX}" y="${midY}" text-anchor="middle" font-size="10" font-weight="600" fill="${stroke}">${esc(edge.label)}${edge.rare ? "★" : ""}</text>` : ""}
+        </g>`,
+      );
+    }
+
+    // Piece nodes (Makers + Consumers)
+    const drawPieceBox = (n) => {
+      const p = pos[n.ref];
+      if (!p) return;
+      const stroke = n.isCore ? "#b8923f" : n.draft ? "#7a3fa3" : "#2d4a3d";
+      const fill = n.isCore ? "#fbf0cf" : n.draft ? "#f4eafc" : "#fffaf0";
+      const badge = n.isCore ? "◀核心" : n.draft ? "草稿" : n.role === "relay" ? "中继" : "";
+      parts.push(`<g class="st-graph-piece-node" data-piece-ref="${esc(n.ref)}">
+        <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${n.isCore ? 2.2 : 1.3}" ${n.draft ? 'stroke-dasharray="4 2"' : ""}></rect>
+        <rect x="${p.x}" y="${p.y}" width="5" height="${p.h}" rx="2" fill="${esc(n.color || "#2d4a3d")}"></rect>
+        <text x="${p.x + 12}" y="${p.y + 18}" font-size="12" font-weight="700" fill="#242830">${esc(n.name)}</text>
+        <text x="${p.x + 12}" y="${p.y + 33}" font-size="10" fill="#646854">${esc((n.subtitle || n.kind).slice(0, 14))}</text>
+        ${badge ? `<text x="${p.x + p.w - 7}" y="${p.y + 17}" text-anchor="end" font-size="10" font-weight="700" fill="${stroke}">${esc(badge)}</text>` : ""}
+      </g>`);
+    };
+    makers.forEach(drawPieceBox);
+    consumers.forEach(drawPieceBox);
+
+    // Resource nodes (middle column)
+    for (const r of resources) {
+      const p = pos[`res:${r.token}`];
+      if (!p) continue;
+      const isMissing = r.status === "missing";
+      const isSel = state.edgeFilter?.token === r.token;
+      const fill = isMissing ? "#f9e7e0" : r.rare ? "#f6ebca" : "#e1efe5";
+      const stroke = isMissing ? "#9e3d30" : r.rare ? "#b8923f" : "#26694a";
+      const textCol = isMissing ? "#9e3d30" : r.rare ? "#5e440d" : "#1f533a";
+      const title = `${r.label}${r.rare ? "★" : ""}${isMissing ? " (缺)" : ""}`;
+      parts.push(`<g class="st-graph-res-node${isSel ? " is-selected" : ""}" data-res-token="${esc(r.token)}" data-res-label="${esc(r.label)}">
+        <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="1.4" ${isMissing ? 'stroke-dasharray="4 3"' : ""}></rect>
+        <text x="${p.cx}" y="${p.y + 18}" text-anchor="middle" font-size="11" font-weight="700" fill="${textCol}">${esc(title)}</text>
+      </g>`);
+    }
+
+    // Active reaction nodes (✸)
+    for (const rx of activeReactions) {
+      const p = pos[`reaction:${rx.id}`];
+      if (!p) continue;
+      parts.push(`<g class="st-graph-res-node" data-res-token="${esc(rx.requires[0] || rx.name)}" data-res-label="${esc(rx.name)}">
+        <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" fill="#f1e6fa" stroke="#7a3fa3" stroke-width="1.6"></rect>
+        <text x="${p.cx}" y="${p.y + 18}" text-anchor="middle" font-size="11" font-weight="700" fill="#5e2a84">✸ ${esc(rx.name)}</text>
+      </g>`);
+    }
+
+    parts.push("</svg>");
+    wrap.innerHTML = parts.join("");
+  }
+
+  function renderBuildGraphMobile(report) {
+    const wrap = $("st-graph-mobile-wrap");
+    if (!wrap) return;
+    if (!report || !report.pieces?.length) {
+      wrap.innerHTML = `<p style="font-size:12px;color:var(--muted)">添加零件查看联动关系。</p>`;
+      return;
+    }
+    const { makers, resources, consumers, reactions } = report.layout;
+    const activeRx = (reactions || []).filter((r) => r.status === "active");
+    wrap.innerHTML = `
+      <div class="st-mgraph-tier">
+        <h4>1 · 制造者 (${makers.length})</h4>
+        <div class="st-mgraph-pills">${
+          makers.length
+            ? makers.map((m) => `<span class="st-mgraph-pill">${esc(m.name)}${m.draft ? " (草稿)" : ""}</span>`).join("")
+            : `<span class="st-mgraph-pill">暂无制造者</span>`
+        }</div>
+      </div>
+      <div class="st-mgraph-arrow">↓</div>
+      <div class="st-mgraph-tier">
+        <h4>2 · 资源 / 条件 (${resources.length}${activeRx.length ? ` · ✸${activeRx.length}` : ""})</h4>
+        <div class="st-mgraph-pills">${
+          resources.length
+            ? resources
+                .map((r) => {
+                  const cls = [
+                    "st-mgraph-pill res",
+                    r.rare ? "rare" : "",
+                    r.status === "missing" ? "missing" : "",
+                    state.edgeFilter?.token === r.token ? "active" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ");
+                  return `<button type="button" class="${cls}" data-res-token="${esc(r.token)}" data-res-label="${esc(r.label)}">${esc(r.label)}${r.rare ? "★" : ""}${r.status === "missing" ? " (缺)" : ""}</button>`;
+                })
+                .join("")
+            : `<span class="st-mgraph-pill">暂无共享资源</span>`
+        }${activeRx.map((rx) => `<span class="st-mgraph-pill">✸ ${esc(rx.name)}</span>`).join("")}</div>
+      </div>
+      <div class="st-mgraph-arrow">↓</div>
+      <div class="st-mgraph-tier">
+        <h4>3 · 兑现者 (${consumers.length})</h4>
+        <div class="st-mgraph-pills">${
+          consumers.length
+            ? consumers.map((c) => `<span class="st-mgraph-pill">${esc(c.name)}${c.isCore ? " ◀核心" : ""}${c.draft ? " (草稿)" : ""}</span>`).join("")
+            : `<span class="st-mgraph-pill">暂无兑现者</span>`
+        }</div>
+      </div>
+    `;
+  }
+
+  function renderBuildGraphView(report) {
+    renderRosterSlots();
+    renderBuildGraphSvg(report);
+    renderBuildGraphMobile(report);
+
+    const islBox = $("st-graph-islands");
+    const fixBox = $("st-missing-fixers");
+    const diagBox = $("st-diag-grid");
+    if (!report) return;
+
+    const d = report.diagnostics;
+    if (d.islands?.length) {
+      islBox.hidden = false;
+      islBox.innerHTML =
+        `<strong>⚠ 孤岛（无连线）：</strong>` +
+        d.islands.map((i) => `<span class="st-badge warn">${esc(i.piece.name)}</span>`).join("");
+    } else {
+      islBox.hidden = true;
+      islBox.replaceChildren();
+    }
+
+    if (d.missingLinks?.length) {
+      fixBox.hidden = false;
+      fixBox.innerHTML = d.missingLinks
+        .map((m) => {
+          const needed = m.neededBy.map((p) => p.name).join(" / ");
+          const cands = (m.candidates || [])
+            .map((c) => {
+              const via = (c.providedVia || []).join("/");
+              return `<button type="button" class="st-cand-btn" data-add-candidate="${esc(c.ref)}">+ ${esc(c.name)}${via ? ` (${esc(via)})` : ""}</button>`;
+            })
+            .join("");
+          return `<div class="st-missing-row">
+            <div class="st-missing-title">缺环：${esc(needed)} 需要〔${esc(m.label)}${m.rare ? "★" : ""}〕 · 池内 ${m.poolSupplyCount} 个可用制造者</div>
+            <div class="st-cand-list">${cands || `<span style="font-size:11px;color:var(--muted)">卡池暂无额外制造者</span>`}</div>
+          </div>`;
+        })
+        .join("");
+    } else {
+      fixBox.hidden = true;
+      fixBox.replaceChildren();
+    }
+
+    const diagCards = [
+      {
+        title: "核心",
+        text: d.core ? `${d.core.piece.name}（入${d.core.inDegree}/出${d.core.outDegree}）` : "无",
+        cls: d.core ? "ok" : "",
+      },
+      {
+        title: "构筑类型",
+        text: d.buildType?.summary || "自然型",
+        cls: d.buildType?.kind === "engine" ? "warn" : "ok",
+      },
+      {
+        title: "缺环",
+        text: d.missingLinks?.length ? `${d.missingLinks.length} 项：${d.missingLinks.map((m) => m.label).join("、")}` : "无缺环 ✓",
+        cls: d.missingLinks?.length ? "error" : "ok",
+      },
+      {
+        title: "孤岛",
+        text: d.islands?.length ? d.islands.map((i) => i.piece.name).join("、") : "无孤岛 ✓",
+        cls: d.islands?.length ? "warn" : "ok",
+      },
+      {
+        title: "铺了没人收",
+        text: d.unconsumedProviders?.length
+          ? d.unconsumedProviders.slice(0, 3).map((u) => u.label).join("、") + (d.unconsumedProviders.length > 3 ? "…" : "")
+          : "全部被消费 ✓",
+        cls: "",
+      },
+      {
+        title: "闭环",
+        text: d.cycles?.length ? d.cycles.map((c) => c.pathLabel).join("；") : "无",
+        cls: d.cycles?.length ? "reaction" : "",
+      },
+      {
+        title: "串联",
+        text: d.chains?.length ? d.chains.slice(0, 2).map((c) => c.label).join("；") : "无",
+        cls: d.chains?.some((c) => c.engineChain) ? "warn" : "",
+      },
+      {
+        title: "撞车",
+        text: d.collisions?.length ? d.collisions.map((c) => c.matchOwner + "·" + c.matchName).join("、") : "未撞车 ✓",
+        cls: d.collisions?.length ? "error" : "ok",
+      },
+    ];
+    diagBox.innerHTML = diagCards
+      .map((c) => `<dl class="st-diag-card ${c.cls}"><dt>${esc(c.title)}</dt><dd>${esc(c.text)}</dd></dl>`)
+      .join("");
+  }
+
+  function scheduleBuildGraph(immediate = false) {
+    clearTimeout(state.graphTimer);
+    const delay = immediate ? 0 : 120;
+    state.graphTimer = setTimeout(async () => {
+      if (!state.pool) return;
+      const seq = ++state.graphSeq;
+      try {
+        const pack = currentBuildPack();
+        const res = await apiJson("/api/studio/build-graph", { method: "POST", body: { pack } });
+        if (seq !== state.graphSeq) return;
+        state.graphReport = res.report;
+        renderBuildGraphView(res.report);
+      } catch (err) {
+        if (seq !== state.graphSeq) return;
+        setStatus("联动图计算失败：" + err.message, "error");
+      }
+    }, delay);
+  }
+
+  function openBuildExportModal() {
+    const pack = currentBuildPack();
+    const jsonText = JSON.stringify(pack, null, 2) + "\n";
+    openModal(
+      "导出 build-pack.v1 JSON",
+      `<p style="font-size:12px;margin-bottom:8px">可直接传给 <code>game-kit build-graph</code> CLI 或 <code>python3 tools/acceptance/playtest.py --build &lt;file&gt;</code> 复现同一张图和同一场试玩。</p>
+      <div class="st-row">
+        <button id="st-copy-build" class="st-btn primary sm" type="button">复制 JSON</button>
+        <button id="st-dl-build" class="st-btn sm" type="button">下载 build-pack.json</button>
+      </div>
+      <pre class="st-code">${esc(jsonText)}</pre>`,
+    );
+    $("st-copy-build").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(jsonText);
+        setStatus("已复制 build-pack JSON。", "ok");
+      } catch {
+        setStatus("剪贴板受限，请直接下载或复制。", "warn");
+      }
+    });
+    $("st-dl-build").addEventListener("click", () => {
+      const blob = new Blob([jsonText], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(pack.id || "build").replace(/[^A-Za-z0-9_-]/g, "_")}.build-pack.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+
+  function bindBuildCanvasEvents() {
+    $("st-build-preset").addEventListener("change", (e) => {
+      if (e.target.value) loadBuildPreset(e.target.value);
+    });
+    $("st-build-sync-cur").addEventListener("click", () => {
+      const entry = state.entriesById[state.selectedId];
+      if (!entry) return;
+      addBuildPiece(`unit:${entry.final}`, `${entry.owner_name} · ${entry.spec.name}`);
+    });
+    $("st-use-build").addEventListener("change", (e) => {
+      state.useBuildTeam = e.target.checked;
+      updateRunButtonLabel();
+    });
+    $("st-build-export").addEventListener("click", openBuildExportModal);
+    $("st-build-import").addEventListener("click", () => $("st-build-import-file").click());
+    $("st-build-import-file").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (parsed.kind !== "build_pack" || !Array.isArray(parsed.pieces)) {
+          throw new Error("需要 kind='build_pack' 且包含 pieces 数组");
+        }
+        state.buildId = parsed.id || "imported";
+        state.buildName = parsed.name || "导入构筑";
+        state.buildPitch = parsed.pitch || "";
+        state.buildPieces = parsed.pieces.map((p) => ({
+          ref: typeof p === "string" ? p : p.ref,
+          note: typeof p === "string" ? "" : p.note || "",
+        }));
+        renderRosterSlots();
+        scheduleBuildGraph(true);
+        setStatus(`已导入构筑：${state.buildName}`, "ok");
+      } catch (err) {
+        setStatus("导入构筑失败：" + err.message, "error");
+      }
+    });
+
+    // Pool filter tabs + search + add
+    document.querySelectorAll("[data-pool-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-pool-kind]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.poolKindFilter = btn.dataset.poolKind;
+        renderPoolPicker($("st-pool-search").value);
+      });
+    });
+    $("st-pool-search").addEventListener("input", (e) => renderPoolPicker(e.target.value));
+    $("st-pool-add").addEventListener("click", () => {
+      const ref = $("st-pool-select").value;
+      if (ref) addBuildPiece(ref);
+    });
+
+    // Roster slot click (load unit into left editor) & remove button
+    const onRemoveOrSelect = (e) => {
+      const rmBtn = e.target.closest("[data-remove-ref]");
+      if (rmBtn) {
+        e.stopPropagation();
+        removeBuildPiece(rmBtn.dataset.removeRef);
+        return;
+      }
+      const slot = e.target.closest("[data-slot-ref]");
+      if (slot && slot.dataset.slotRef.startsWith("unit:")) {
+        const sid = `sig:${slot.dataset.slotRef.slice(5)}`;
+        if (state.entriesById[sid]) selectMechanic(sid);
+      }
+    };
+    $("st-roster-slots").addEventListener("click", onRemoveOrSelect);
+    $("st-extras-strip").addEventListener("click", onRemoveOrSelect);
+
+    // Missing-link candidate one-click add
+    $("st-missing-fixers").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-add-candidate]");
+      if (!btn) return;
+      addBuildPiece(btn.dataset.addCandidate);
+    });
+
+    // Click edge / resource / piece inside SVG or mobile graph
+    const onGraphClick = (e) => {
+      const edgeEl = e.target.closest("[data-edge-token]");
+      if (edgeEl) {
+        const token = edgeEl.dataset.edgeToken;
+        const label = edgeEl.dataset.edgeLabel || token;
+        const from = edgeEl.dataset.edgeFrom || "";
+        const to = edgeEl.dataset.edgeTo || "";
+        selectEdgeFilter({
+          edgeId: edgeEl.dataset.edgeId,
+          token,
+          label,
+          desc: `${from} → ${to}`,
+          pieceNames: [from, to].filter(Boolean),
+        });
+        return;
+      }
+      const resEl = e.target.closest("[data-res-token]");
+      if (resEl) {
+        const token = resEl.dataset.resToken;
+        const label = resEl.dataset.resLabel || token;
+        const rnode = (state.graphReport?.nodes?.resources || []).find((r) => r.token === token);
+        const names = [
+          ...(rnode?.providers || []).map((p) => p.name),
+          ...(rnode?.consumers || []).map((p) => p.name),
+        ];
+        selectEdgeFilter({
+          edgeId: "",
+          token,
+          label,
+          desc: "资源相关产出与消费事件",
+          pieceNames: names,
+        });
+        return;
+      }
+      const pieceEl = e.target.closest("[data-piece-ref]");
+      if (pieceEl && pieceEl.dataset.pieceRef.startsWith("unit:")) {
+        const sid = `sig:${pieceEl.dataset.pieceRef.slice(5)}`;
+        if (state.entriesById[sid]) selectMechanic(sid);
+      }
+    };
+    $("st-graph-svg-wrap").addEventListener("click", onGraphClick);
+    $("st-graph-mobile-wrap").addEventListener("click", onGraphClick);
+
+    // Edge filter bar actions
+    $("st-edge-filter-clear").addEventListener("click", () => {
+      state.edgeFilter = null;
+      updateEdgeFilterBar();
+      renderBuildGraphView(state.graphReport);
+      const run = activeRun();
+      if (run) renderTrace(run);
+    });
+    $("st-edge-filter-run").addEventListener("click", () => {
+      runPlaytest(false);
+    });
+  }
+
   // ------------------------------------------------------------------ Init
   async function init() {
     bindEvents();
     try {
-      const [vocab, catalog, propRes, packRes] = await Promise.all([
+      const [vocab, catalog, propRes, packRes, poolRes] = await Promise.all([
         apiJson("/api/studio/vocab"),
         apiJson("/api/studio/specs"),
         apiJson("/api/studio/proposals").catch(() => ({ proposals: [] })),
         apiJson("/api/animation/pack").catch(() => null),
+        apiJson("/api/studio/pool").catch(() => null),
       ]);
       state.vocab = vocab;
       state.entries = catalog.entries || [];
@@ -1427,6 +2215,18 @@
         state.pack = window.PokeBattle.mergePacks(packRes);
       }
 
+      if (poolRes?.pool) {
+        state.pool = poolRes.pool;
+        state.poolByRef = Object.fromEntries((poolRes.pool.pieces || []).map((p) => [p.ref, p]));
+        state.presets = poolRes.presets || [];
+        const pCount = poolRes.pool.pieces?.length || 0;
+        $("st-pool-count").textContent = `全卡池 ${pCount} 零件 · ${poolRes.pool.reactions?.length || 0} 反应`;
+        $("st-build-preset").innerHTML =
+          `<option value="">载入示例构筑…</option>` +
+          state.presets.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+        renderPoolPicker("");
+      }
+
       populateStaticSelects();
       renderSpecList("");
 
@@ -1436,6 +2236,16 @@
         (askSig && (state.entriesById[askSig] ? askSig : state.entriesById["sig:" + askSig] ? "sig:" + askSig : null)) ||
         (state.entriesById["sig:68"] ? "sig:68" : state.entries[0]?.id);
       if (defaultId) selectMechanic(defaultId);
+
+      // Initialize Build Canvas with preset (or 6-unit default containing selected unit)
+      const askPreset = qs.get("preset");
+      if (askPreset && state.presets.some((p) => p.id === askPreset)) {
+        $("st-build-preset").value = askPreset;
+        loadBuildPreset(askPreset);
+      } else if (state.presets.length > 0) {
+        $("st-build-preset").value = state.presets[0].id;
+        loadBuildPreset(state.presets[0].id);
+      }
     } catch (err) {
       setStatus("初始化失败：" + err.message, "error");
     }
