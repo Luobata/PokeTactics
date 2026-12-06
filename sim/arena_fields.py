@@ -55,7 +55,7 @@ def expire(battle, t):
                     battle._emit_state(target, t)
 
 
-def place_rocks(battle, unit, target, t, cast_index=None, max_cells=3):
+def place_rocks(battle, unit, target, t, cast_index=None, max_cells=3, duration=6.):
     if not battle._arena_on or not unit.alive:
         return None
     limit = max(0, int(max_cells))
@@ -78,7 +78,7 @@ def place_rocks(battle, unit, target, t, cast_index=None, max_cells=3):
         _remove(battle, field, list(field['cells']), t, cast_index=cast_index, reason='refresh')
     battle._next_field_id += 1
     field = {'id': battle._next_field_id, 'team': unit.team, 'source': unit.idx,
-             'cells': cells, 'expires_at': t + 6., 'hits': {},
+             'cells': cells, 'expires_at': t + float(duration), 'hits': {},
              'damage_multiplier': 1.25 if getattr(unit, 'item_key', None) == 'trap_lens' else 1.}
     with _effect(battle, unit, target, 'rock_spikes', 'place', t, cast_index,
                  field_id=field['id'], cells=list(cells), expires_at=field['expires_at'],

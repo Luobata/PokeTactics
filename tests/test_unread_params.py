@@ -138,19 +138,20 @@ class UnreadParamAuditTest(unittest.TestCase):
         self.assertEqual(c['signatures_fired_count'], len(sg.SIGNATURES))
 
     def test_all_keyword_template_params_are_read(self):
-        # Route B step 2 prerequisite: all 72 TEMPLATES (100 params), including former
-        # benchmarks 撒钉 (field.link.cells) and 扩张 (field.deepen.cells), are now read.
+        # All 72 TEMPLATES (121 params after reconciling §A discrepancies and promoting
+        # §B auxiliary constants), including 撒钉 (field.link.cells) and 扩张 (field.deepen.cells),
+        # are genuinely read at runtime.
         self.assertNotIn(('arena_keywords.TEMPLATES', 'field.link', 'cells'), self.unread_map)
         self.assertNotIn(('arena_keywords.TEMPLATES', 'field.deepen', 'cells'), self.unread_map)
         tmpl_unread = [u for u in self.result['unread'] if u['source'] == 'arena_keywords.TEMPLATES']
         self.assertEqual(tmpl_unread, [])
-        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 100)
-        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['read'], 100)
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 121)
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['read'], 121)
         self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['unread'], 0)
 
     def test_per_source_unread_counts_and_key_findings(self):
-        # arena_keywords: 0/100 TEMPLATES, 5/14 REACTIONS, 4 KEYWORDS.stack, 5 ZONES.cap, 20 INSPIRATION
-        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 100)
+        # arena_keywords: 0/121 TEMPLATES, 5/14 REACTIONS, 4 KEYWORDS.stack, 5 ZONES.cap, 20 INSPIRATION
+        self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['declared'], 121)
         self.assertEqual(self.by_source['arena_keywords.TEMPLATES']['unread'], 0)
 
         self.assertEqual(self.by_source['arena_keywords.REACTIONS']['declared'], 14)
@@ -209,10 +210,10 @@ class UnreadParamAuditTest(unittest.TestCase):
         self.assertIn(('arena_gen3.GEN3_TRAITS', '256:trait_blaze', 'fraction'), self.unread_map)
         self.assertEqual(self.by_source['arena_gen3.GEN3_TRAITS']['unread'], 1)
 
-        # Totals ratchet (144 -> 44 after wiring all 100 TEMPLATES params)
+        # Totals ratchet (144 -> 44 unread; declared grew 701 -> 722 as §B constants joined TEMPLATES)
         s = self.result['summary']
-        self.assertEqual(s['total_declared'], 701)
-        self.assertEqual(s['total_read'], 657)
+        self.assertEqual(s['total_declared'], 722)
+        self.assertEqual(s['total_read'], 678)
         self.assertEqual(s['total_unread'], 44)
 
     def test_every_unread_entry_resolves_to_existing_file_and_line(self):

@@ -54,3 +54,41 @@
    - `drain.link`（窃能）等被 3★ 反应灵感（`insp:*`）赋予时：`prepare()` 写入 `unit.kw_link_cd[keyword] = 3.`（对应灵感文案「每 3 秒一次」），但仅有 `burn/toxin/frost.link` 消费了 `kw_link_cd`，`drain.link` 等其余 `.link` 均固定使用模板自身 `every`（2.0 秒）或固定普攻次数。
 2. **现网仍硬编码、未写入 `TEMPLATES.params` 的辅助常数**（本次不改动 `TEMPLATES` 结构，保留 100 声明参数口径不变，供下一步生成文案时统一入表）：
    - `burn.keystone` 引燃结算倍率（`3` 秒）、`exposed.deepen` 破绽强度上限（`0.30`）、`exposed.payoff` 冷却（`1.0s`）、`daunt.link` 持续（`3.0s`）、`daunt.keystone` 持续（`5.0s`）、`control.deepen` 冷却（`3.0s`）、`field.*` 岩钉持续（`6.0s`）与 `field.keystone` 开战格数（`3`）、`drain.keystone` 能量阈值（`≤10`）、`drain.payoff` 能量阈值（`<30`）、`shield.keystone` 冷却（`3.0s`）、`heal.payoff` 增伤持续（`3.0s`）、`retaliate.deepen` 冷却（`3.0s`）、`spread.payoff` 邻格人数上限（`3`）、`last_stand.deepen` 血线（`<50%`）、`last_stand.keystone` 血线（`≤30%`）与持续（`5.0s`）、`last_stand.payoff` 步长（每 `10%`）。
+
+## 5. 拍板后收口记录（2026-12-06 · 分支 `fix/keyword-template-discrepancies`）
+
+用户拍板「按推荐收口」后，已完成全部 5 处 §A 差异、3 处 §B.1 文案/作用域偏差与 18 项 §B.2 硬编码辅助常数入表，使表、代码、文案三者完全一致：
+
+### 5.1 五处 §A 最终处理明细
+
+| # | 模板 ID / 名称 | 处理方式 | 改前 → 改后 | 玩法是否变化 | 影响说明 |
+|---|---|---|---|---|---|
+| 1 | `spread.keystone`（洪流） | 改表 + 清理保真适配 | `coefficient=0.5`（`math.ceil`）→ `stacks=1`（直接读表） | **否（不变）** | 本命主命中与溅射命中仍每次复制 1 层异常；固定种子 304 场回放 `0` 差异 |
+| 2 | `impact.deepen`（重击） | **按表改规则** + 明确文案 | `_on_knockback` 中 `has(source, 'impact.deepen')` → `team_has(battle, source.team, 'impact.deepen')`；文案改为「己方撞击伤害 +50%」 | **是（有意改变）** | 队内任一存活队友携带 `impact.deepen` 时，队友的 `impact.payoff`（撞墙）撞击伤害获得 `+50%`（此前因 `main != sub` 在正常选词条下触发次数为 `0`，304 场语料中现实际触发 `3` 次）；推距 `+1` 仍仅作用于持有者自身 |
+| 3 | `toxin.deepen`（毒素浓缩）& `frost.deepen`（深寒） | 改表 + 改文案 + 去掉隐式 fallback | 表中显式补写 `stacks=1`，文案补充「施加〔剧毒/寒霜〕时额外 +1 层」，`add_marks()` 改为直接 `_tp(key + '.deepen', 'stacks')` | **否（不变）** | 保留既有额外 +1 层效果；固定种子 304 场回放 `0` 差异 |
+| 4 | `burn.keystone`（烈焰风暴） | 改表 + 改文案 + 简化判定 | 移除冗余 `detonate=10`，入表 `seconds=3`，`add_marks()` 直接判定 `>= cap`；`TEMPLATES` 与喷火龙 `SIGNATURE` 文案统一改为「随上限满层时自动引燃」 | **否（不变）** | 常规队伍仍 10 层引燃、异常 6（上限 +2）仍 12 层引燃；固定种子 304 场回放 `0` 差异 |
+| 5 | `field.link`（撒钉）vs `field.deepen`（扩张） | **改表 + 改文案**（消除完全重叠） | `field.link` 收回 `cells=1`（主目标脚下 1 格，6 秒），`field.deepen` 保留 `cells=3`（主目标周围 3 格，6 秒） | **是（有意改变）** | `field.link`（2★ 接入/协同）改为轻量化 1 格铺场入口，`field.deepen`（2★ 本色）专司 3 格扩张，形成明确分工 |
+
+### 5.2 §B 文案时点/范围与硬编码常数入表
+
+- **§B.1 文案/作用域收口（玩法不变）**：
+  - `frost.keystone` 文案由「冰冻结束时再叠 2 层」改为「触发冰冻时立即保留 2 层〔寒霜〕」，与 `add_marks()` 触发瞬间写入 `refill` 一致。
+  - `control.deepen` 文案由「命中〔受控〕目标时，控制延长 0.4 秒」改为「命中定身中的目标时，定身延长 0.4 秒」，与代码仅延长 `root_until` 一致。
+  - 3★ 反应灵感 `insp:*` 文案改为由 `_inspiration_text()` 生成：仅对消费 `kw_link_cd` 的 `burn/toxin/frost` 标注「同目标 3 秒一次」，其余 7 类接入词条不再误写「每 3 秒一次」；`prepare()` 亦仅对 `burn/toxin/frost` 写入 `kw_link_cd`。
+- **§B.2 辅助常数入表（全部通过 `_tp()` / `place_rocks(..., duration=...)` 读取，玩法不变）**：
+  - 共入表 21 个参数（含 `toxin/frost.deepen.stacks` 与 19 个辅助常数，扣除移除的 `burn.keystone.detonate` 与 `spread.keystone.coefficient` 替换后净增 `+21`），`arena_keywords.TEMPLATES` 声明参数由 `100 → 121`，**已读 `121 / 121`（未读 `0`）**；全仓未读总数保持 `44` 不回退（`678 / 722` 已读）。
+
+### 5.3 两阶段回放验证与基线更新
+
+1. **阶段 1A（仅合入不改玩法条目：§A #1/#3/#4 + §B.1 + §B.2）**：
+   - 96 场常驻回归集与 `39f954f`/`5a7f189` 基线哈希 `90540ad5b0960bb0c51ce24278ccfc04a4cc7740b337807d9fdcfdcf52f1a4af` **逐字节一致（`0 / 96` 差异）**。
+   - 304 场全量语料与 `39f954f` 哈希 `21092b02261907e93b24addfba3742cb7f0549075bc332ec10eaa901a38a95c7` **逐字节一致（`0 / 304` 差异）**。
+2. **阶段 1B（仅叠加 2 项有意玩法改动：`impact.deepen` 队内共享 + `field.link` `cells=1`）**：
+   - 304 场全量语料中 `47 / 304` 场事件/账本发生变化（仅 `field.link` 40 场、仅 `impact.deepen+payoff` 2 场、两者兼具 5 场、**无归因差异 `0` 场**，胜负翻转 `0` 场）。
+   - 96 场常驻回归集（`tests/test_keyword_template_params.py`）中 `18 / 96` 场变化（`arena_v3` 13 场、`arena_v4` 5 场），已按有意改动更新固化基线：
+     - `GOLDEN_V3_72_SHA256 = '5eb5a575cb82966d1074a83af45209199d92aa5e483026d192b2dc2816843639'`
+     - `GOLDEN_V4_24_SHA256 = 'feeaac3ec62a0317954be3ba9def760f826ed66c4e89aa83fe0c57b6c9780a2b'`
+     - `GOLDEN_COMBINED_96_SHA256 = '40ca8754f429e5f429ff36c6605c090417d28d2628fb1748cb6da4b341f8f1f8'`
+3. **规则指纹登记**：
+   - 前序基线（`main` `39f954f`）指纹 `e16d73411387bcfa0ba6026c86b984b834f8581a24e1bf70c294df61a6bb199c` 已登记入 `tools/acceptance/session_save.py` 的 `SAME_LAYOUT_DEPTH_FINGERPRINTS`。
+   - 本次改造后规则指纹：`05a01039e7f23d7329690af73ae64ef18e9ba4f45e49810b8db41d1640ee086f`。

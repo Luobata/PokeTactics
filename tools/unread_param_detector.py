@@ -1125,17 +1125,17 @@ def render_markdown_report(result):
     tmpl_done = tmpl_row['unread'] == 0
 
     subtitle = (
-        '> 2026-12-06 · 路线 B 第 2 步前置改造复核：72 条词条升星模板（`TEMPLATES`，100 参数）已全部改为读取参数表，战斗行为与改前 100% 等价'
+        f'> 2026-12-06 · 路线 B 第 2 步前置改造复核：72 条词条升星模板（`TEMPLATES`，{tmpl_row["declared"]} 参数）已全部改为读取参数表'
         if tmpl_done else
         '> 2026-12-06 · 只做检测与报告，不修改任何游戏数值与规则（路线 B 第 1 步）'
     )
     benchmark_line = (
-        '- **标杆验证**：原标杆项 `field.link`（撒钉）与 `field.deepen`（扩张）的 `cells` 参数已由 `sim/arena_v3.py` 传入 `sim/arena_fields.py:place_rocks(..., max_cells=...)` 真实读取，**不再出现在未读清单中**；`arena_keywords.TEMPLATES` 全部 100 个参数未读数已从 `100 → 0`（详见 `reports/keyword-templates-params-2026-12-06.md`）。'
+        f'- **标杆验证**：原标杆项 `field.link`（撒钉）与 `field.deepen`（扩张）的 `cells` 参数已由 `sim/arena_v3.py` 传入 `sim/arena_fields.py:place_rocks(..., max_cells=...)` 真实读取，**不再出现在未读清单中**；`arena_keywords.TEMPLATES` 全部 {tmpl_row["declared"]} 个参数未读数均为 `0`（详见 `reports/keyword-templates-params-2026-12-06.md`）。'
         if tmpl_done else
         '- **标杆验证**：明确检出 `field.link`（**撒钉 `cells`**，`sim/arena_keywords.py:416`）与 `field.deepen`（**扩张 `cells`**，`sim/arena_keywords.py:415`）。'
     )
     tmpl_arch_line = (
-        f'  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `{tmpl_row["declared"]}` 个声明参数 **0 个未读（100% 读取）**——`sim/arena_v3.py` 与 `sim/arena_fields.py` 均通过 `_tp()` 实时读取 `TEMPLATES` 参数表（表值与现网行为存在差异的条目已保持现网玩法并整理至 `reports/keyword-templates-params-2026-12-06.md` 待拍板）。'
+        f'  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `{tmpl_row["declared"]}` 个声明参数 **0 个未读（100% 读取）**——`sim/arena_v3.py` 与 `sim/arena_fields.py` 均通过 `_tp()` 实时读取 `TEMPLATES` 参数表（5 处差异与 §B 常数收口详见 `reports/keyword-templates-params-2026-12-06.md`）。'
         if tmpl_done else
         f'  - `arena_keywords.TEMPLATES`（72 条 `_t(...)`）的 `{tmpl_row["declared"]}` 个声明参数有 `{tmpl_row["unread"]}` 个未被战斗规则读取。'
     )
