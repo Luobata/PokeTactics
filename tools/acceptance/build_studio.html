@@ -14,7 +14,7 @@
       <div class="st-brand">
         <span class="st-pixel" aria-hidden="true"></span>
         <div>
-          <div class="st-eyebrow">POKETACTICS · GAMEPLAY &amp; BUILD STUDIO (PHASE 1)</div>
+          <div class="st-eyebrow">POKETACTICS · GAMEPLAY &amp; BUILD STUDIO (PHASE 2)</div>
           <strong>玩法与构筑编辑器</strong>
         </div>
       </div>
@@ -195,12 +195,75 @@
         </div>
       </section>
 
-      <!-- Right: Playtest Arena -->
-      <section class="st-col" aria-label="即时试玩靶场">
-        <!-- Controls + Replay -->
+      <!-- Right: Build Canvas + Playtest Arena -->
+      <section class="st-col" aria-label="构筑联动图与即时试玩靶场">
+        <!-- 03. Build Canvas & 3-Column Layered Synergy Graph (Phase 2) -->
+        <div id="st-build-panel" class="st-panel">
+          <div class="st-panel-head">
+            <h2>03 / 构筑组合板 &amp; 三列分层联动图（6人阵容）</h2>
+            <small id="st-pool-count">正在导出全卡池 provides/needs…</small>
+          </div>
+          <div class="st-body st-build-body">
+            <!-- Preset + Pack export/import -->
+            <div class="st-build-toolbar">
+              <select id="st-build-preset" class="st-select st-preset-select" aria-label="选择构筑模板">
+                <option value="">载入示例构筑…</option>
+              </select>
+              <button id="st-build-sync-cur" class="st-btn sm" type="button" title="把左侧当前编辑的角色加入阵容">+ 加当前角色</button>
+              <button id="st-build-export" class="st-btn sm" type="button">导出构筑 JSON</button>
+              <button id="st-build-import" class="st-btn sm" type="button">导入构筑</button>
+              <input id="st-build-import-file" type="file" accept=".json,application/json" hidden>
+              <label class="st-check st-use-build-check">
+                <input id="st-use-build" type="checkbox" checked> 用阵容进靶场
+              </label>
+            </div>
+
+            <!-- 6-unit roster slots + attached techniques/items -->
+            <div class="st-roster-head">
+              <span>我方阵容（最多 6 名角色，点击单位载入左侧编辑）</span>
+              <small id="st-roster-count">0 / 6 角色</small>
+            </div>
+            <div id="st-roster-slots" class="st-roster-slots" aria-label="6人阵容槽位"></div>
+            <div id="st-extras-strip" class="st-extras-strip" hidden aria-label="学习机与机制装备"></div>
+
+            <!-- Pool piece adder -->
+            <div class="st-pool-adder">
+              <div class="st-row" role="tablist" aria-label="卡池分类">
+                <button type="button" class="st-chip active" data-pool-kind="all">全部</button>
+                <button type="button" class="st-chip" data-pool-kind="unit">角色 (73)</button>
+                <button type="button" class="st-chip" data-pool-kind="technique">学习机 (18)</button>
+                <button type="button" class="st-chip" data-pool-kind="item">机制装备 (18)</button>
+              </div>
+              <div class="st-pool-pick-row">
+                <input id="st-pool-search" class="st-input" type="search" autocomplete="off" placeholder="搜卡池：名称 / 提供或需要标签（如 岩墙、受控、下雨）" aria-label="搜索全卡池">
+                <select id="st-pool-select" class="st-select" aria-label="选择卡池零件"></select>
+                <button id="st-pool-add" class="st-btn primary sm" type="button">+ 加入</button>
+              </div>
+            </div>
+
+            <!-- 3-Column Layered Synergy Graph (Makers -> Resources -> Consumers) -->
+            <div class="st-graph-box">
+              <div class="st-graph-box-head">
+                <strong>三列分层联动图（制造者 → 资源 / 条件 → 兑现者）</strong>
+                <small>点击任一条边或资源胶囊，过滤下方靶场日志</small>
+              </div>
+              <div id="st-graph-svg-wrap" class="st-graph-svg-wrap" aria-label="三列分层联动图"></div>
+              <div id="st-graph-mobile-wrap" class="st-graph-mobile-wrap" aria-label="移动端分层联动图"></div>
+              <div id="st-graph-islands" class="st-graph-islands" hidden></div>
+            </div>
+
+            <!-- Missing links one-click completion -->
+            <div id="st-missing-fixers" class="st-missing-fixers" hidden aria-label="缺环候选一键补齐"></div>
+
+            <!-- 8-point diagnostics summary -->
+            <div id="st-diag-grid" class="st-diag-grid" aria-label="八项结构诊断"></div>
+          </div>
+        </div>
+
+        <!-- 04. Controls + Replay -->
         <div class="st-panel">
           <div class="st-panel-head">
-            <h2>03 / 即时试玩靶场 · 原版 vs 改版对照</h2>
+            <h2>04 / 即时试玩靶场 · 原版 vs 改版对照</h2>
             <small id="st-timing">同一种子确定性对照 · 不跑胜率</small>
           </div>
           <div class="st-body">
@@ -295,7 +358,7 @@
         <!-- Single-battle highlights -->
         <div class="st-panel">
           <div class="st-panel-head">
-            <h2>04 / 本场高光对照（仅本场，无胜率统计）</h2>
+            <h2>05 / 本场高光对照（仅本场，无胜率统计）</h2>
             <small id="st-hl-subtitle">原版 → 改版</small>
           </div>
           <div class="st-body">
@@ -313,10 +376,17 @@
         <!-- Trigger & miss trace log -->
         <div class="st-panel">
           <div class="st-panel-head">
-            <h2>05 / 触发与落空原因日志</h2>
+            <h2>06 / 触发与落空原因日志</h2>
             <small>点击任一行直接定位到该时刻画面</small>
           </div>
           <div class="st-body">
+            <div id="st-edge-filter-bar" class="st-edge-filter-bar" hidden>
+              <span id="st-edge-filter-label">已按边过滤：—</span>
+              <div class="st-row">
+                <button id="st-edge-filter-run" class="st-btn sm primary" type="button">▶ 在靶场看这条边发生</button>
+                <button id="st-edge-filter-clear" class="st-btn sm" type="button">× 清除边过滤</button>
+              </div>
+            </div>
             <div class="st-trace-controls">
               <div class="st-row" role="tablist" aria-label="日志来源">
                 <button type="button" class="st-chip active" data-trace-side="variant">改版日志</button>

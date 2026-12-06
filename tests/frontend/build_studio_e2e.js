@@ -75,11 +75,32 @@ async function run() {
       throw new Error("Expected Machamp auto text, got: " + initialText);
     }
 
-    // Edit: switch condition from blocked_or_controlled to unconditional, bind FX recipe, add ally 隆隆岩 (76)
+    // Verify Phase 2 Build Canvas: full pool loaded, 6-unit roster, missing-link one-click completion, SVG edges
+    await page.waitForFunction(() => {
+      const slots = document.querySelectorAll("#st-roster-slots .st-roster-slot.filled");
+      const edges = document.querySelectorAll("#st-graph-svg-wrap .st-graph-edge");
+      return slots.length === 6 && edges.length > 0;
+    }, { timeout: 15000 });
+
+    // Switch to missing-link preset -> click one-click candidate completion -> missing link count drops
+    await page.selectOption("#st-build-preset", "missing_wall_demo");
+    await page.waitForFunction(() => !document.getElementById("st-missing-fixers").hidden && document.querySelectorAll("[data-add-candidate]").length > 0, { timeout: 10000 });
+    const beforeSlots = await page.locator("#st-roster-slots .st-roster-slot.filled").count();
+    await page.locator("[data-add-candidate]").first().click();
+    await page.waitForFunction((prev) => {
+      const filled = document.querySelectorAll("#st-roster-slots .st-roster-slot.filled").length;
+      const extras = document.querySelectorAll("#st-extras-strip .st-extra-pill").length;
+      return filled + extras > prev;
+    }, beforeSlots, { timeout: 10000 });
+
+    // Restore 6-unit wall_slam_6 build for full 6v6 playtest & edge filtering
+    await page.selectOption("#st-build-preset", "wall_slam_6");
+    await page.waitForFunction(() => document.querySelectorAll("#st-roster-slots .st-roster-slot.filled").length === 6 && document.querySelectorAll("#st-graph-svg-wrap .st-graph-edge").length > 0, { timeout: 10000 });
+
+    // Edit: switch condition from blocked_or_controlled to unconditional, bind FX recipe
     await page.locator("#st-cond-list button.danger").first().click();
     await page.waitForFunction(() => !document.getElementById("st-cond-empty").hidden);
 
-    // Re-add 'controlled' condition + select 胖可丁 (40) ally for rich miss + fire comparison, or test unconditional
     const editedText = await page.locator("#st-card-text").textContent();
     if (editedText.includes("被挡住")) {
       throw new Error("Card text did not update after removing condition: " + editedText);
@@ -92,8 +113,6 @@ async function run() {
 
     // Pick wall_clash preset so replay visibly showcases arena_v4 rock walls + side-by-side comparison!
     await page.selectOption("#st-opponent", "preset:wall_clash");
-    // Toggle ally 隆隆岩 (76) for rock walls on Team A as well
-    await page.locator('[data-ally="76"]').click();
 
     await page.click("#st-run");
     await page.waitForFunction(() => {
@@ -109,6 +128,12 @@ async function run() {
     if (!basePainted || !varPainted) {
       throw new Error(`Canvas did not render pixels: base=${basePainted} var=${varPainted}`);
     }
+
+    // Click an edge in the SVG synergy graph -> filters trace log & shows edge filter banner
+    await page.locator("#st-graph-svg-wrap .st-graph-edge").first().click({ force: true });
+    await page.waitForFunction(() => !document.getElementById("st-edge-filter-bar").hidden, { timeout: 5000 });
+    await page.click("#st-edge-filter-clear");
+    await page.waitForFunction(() => document.getElementById("st-edge-filter-bar").hidden, { timeout: 5000 });
 
     // Switch trace to split comparison so both original misses and variant fires are visible in desktop screenshot
     await page.locator('[data-trace-side="split"]').click();

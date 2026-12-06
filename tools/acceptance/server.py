@@ -674,8 +674,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path in ("/api/studio/validate", "/api/studio/playtest", "/api/studio/proposals"):
+        if parsed.path in ("/api/studio/validate", "/api/studio/playtest", "/api/studio/proposals", "/api/studio/build-graph"):
             import playtest as playtest_mod
+            import studio_build_graph
             import studio_specs
             data, err = self._read_json_post()
             if err is not None:
@@ -691,6 +692,14 @@ class Handler(SimpleHTTPRequestHandler):
                     spec = data.get("spec", data)
                     saved = studio_specs.save_proposal(spec)
                     return self._json(saved, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/build-graph":
+                    pack = data.get("pack", data)
+                    if not isinstance(pack, dict):
+                        raise ValueError("pack 必须为 build_pack 对象")
+                    if isinstance(data.get("overrides"), dict):
+                        pack = {**pack, "overrides": {**(pack.get("overrides") or {}), **data["overrides"]}}
+                    report = studio_build_graph.analyze_build_graph(pack)
+                    return self._json({"ok": True, "report": report}, 200, {"Cache-Control": "no-store"})
                 # /api/studio/playtest — isolated child subprocess
                 result = playtest_mod.run_playtest(data)
                 status = 200 if result.get("ok") else 400
@@ -886,6 +895,13 @@ class Handler(SimpleHTTPRequestHandler):
             payload["opponents"] = list(playtest_mod.OPPONENTS.values())
             payload["quick_allies"] = playtest_mod.QUICK_ALLIES
             return self._json(payload, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/pool":
+            import studio_build_graph
+            return self._json({
+                "ok": True,
+                "pool": studio_build_graph.export_build_pool(),
+                "presets": studio_build_graph.PRESET_BUILDS,
+            }, 200, {"Cache-Control": "no-cache"})
         elif parsed.path == "/api/studio/proposals":
             import studio_specs
             return self._json({"ok": True, "proposals": studio_specs.list_proposals()}, 200, {"Cache-Control": "no-store"})

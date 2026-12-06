@@ -119,7 +119,7 @@ def _make_piece(final: int, star: int = 3, fam_map: dict[int, int] | None = None
     return fam.make_piece(fmap[final], star, final)
 
 
-def _parse_unit_ref(ref: Any) -> int:
+def _parse_unit_ref(ref: Any) -> int | None:
     if isinstance(ref, int):
         return ref
     if isinstance(ref, dict):
@@ -129,7 +129,46 @@ def _parse_unit_ref(ref: Any) -> int:
         text = text[5:]
     elif text.startswith('sig:'):
         text = text[4:]
-    return int(text)
+    elif ':' in text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _extract_build_pieces(build: Any) -> tuple[list[int], list[str], list[str]]:
+    """Extract (unit_finals, technique_ids, item_ids) from a build_pack dict or list."""
+    raw_items: list[Any] = []
+    if isinstance(build, dict):
+        if isinstance(build.get('pieces'), list):
+            raw_items = build['pieces']
+    elif isinstance(build, list):
+        raw_items = build
+
+    units: list[int] = []
+    techs: list[str] = []
+    items: list[str] = []
+    for entry in raw_items:
+        ref = entry.get('ref', '') if isinstance(entry, dict) else entry
+        if isinstance(ref, int):
+            if ref not in units:
+                units.append(ref)
+            continue
+        text = str(ref).strip()
+        if text.startswith('technique:'):
+            tid = text[10:].strip()
+            if tid and tid not in techs:
+                techs.append(tid)
+        elif text.startswith('item:'):
+            iid = text[5:].strip()
+            if iid and iid not in items:
+                items.append(iid)
+        else:
+            uid = _parse_unit_ref(text)
+            if uid is not None and uid not in units:
+                units.append(uid)
+    return units, techs, items
 
 
 def _layout_positions(pieces: list[Any], team: int) -> list[tuple[int, int]]:
@@ -165,7 +204,7 @@ def _resolve_teams(
     opponent_id: str,
     build: Any = None,
     allies: list[Any] | None = None,
-) -> tuple[list[int], list[int], dict[str, Any]]:
+) -> tuple[list[int], list[int], dict[str, Any], list[str], list[str]]:
     import arena_signatures as sg
 
     preset = OPPONENTS.get(opponent_id)
@@ -174,42 +213,50 @@ def _resolve_teams(
 
     fmap = _family_map()
     team_a: list[int] = []
-    if isinstance(build, list) and build:
-        for item in build:
-            fid = _parse_unit_ref(item)
-            if fid in fmap and fid not in team_a:
-                team_a.append(fid)
-    if focus_final not in team_a:
+    build_units, build_techs, build_items = _extract_build_pieces(build)
+    explicit_build = len(build_units) > 0
+    for fid in build_units:
+        if fid in fmap and fid not in team_a:
+            team_a.append(fid)
+    if not explicit_build and focus_final not in team_a:
         team_a.insert(0, focus_final)
+    elif explicit_build and focus_final not in team_a and len(team_a) < 6:
+        # Keep explicit 6-unit builds untouched; only inject focus if explicitly overridden and room exists
+        pass
 
     if allies:
         for item in allies:
             fid = _parse_unit_ref(item)
-            if fid in fmap and fid not in team_a:
+            if fid is not None and fid in fmap and fid not in team_a:
                 team_a.append(fid)
 
-    desired = preset['size']
-    if len(team_a) < desired:
-        card = sg.build_card(focus_final)
-        for p in (card.get('partners') if card else []) or []:
-            fid = int(p['final'])
-            if fid in fmap and fid not in team_a:
-                team_a.append(fid)
+    # When the caller explicitly passes a multi-unit build (e.g. 2..6 units from Build Canvas),
+    # respect that exact roster instead of silently padding unrelated fillers.
+    if not explicit_build:
+        desired = preset['size']
+        if len(team_a) < desired:
+            card = sg.build_card(focus_final)
+            for p in (card.get('partners') if card else []) or []:
+                fid = int(p['final'])
+                if fid in fmap and fid not in team_a:
+                    team_a.append(fid)
+                if len(team_a) >= desired:
+                    break
+        for fallback in (76, 40, 242, 59, 171, 26):
             if len(team_a) >= desired:
                 break
-    # Fallback fillers if still under desired size
-    for fallback in (76, 40, 242, 59, 171, 26):
-        if len(team_a) >= desired:
-            break
-        if fallback in fmap and fallback not in team_a:
-            team_a.append(fallback)
+            if fallback in fmap and fallback not in team_a:
+                team_a.append(fallback)
+
     team_a = team_a[:6]
+    if not team_a:
+        team_a = [focus_final]
 
     if opponent_id == 'mirror':
         team_b = list(team_a)
     else:
         team_b = list(preset['team_b'])
-    return team_a, team_b, preset
+    return team_a, team_b, preset, build_techs, build_items
 
 
 def _control_label(unit: Any, t: float) -> str:
@@ -456,6 +503,8 @@ def _run_single_in_process(
     weather: str | None = None,
     ruleset: str = 'arena_v4',
     include_script: bool = True,
+    team_a_techs: list[str] | None = None,
+    team_a_items: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run one seeded battle with read-only _sig_fire/_sig_cond probes installed."""
     import arena_keywords as kw
@@ -463,6 +512,8 @@ def _run_single_in_process(
     import battle_script
     import combat
     import demo
+    import items as items_mod
+    import techniques as tech_mod
     from render_battle_gif import BattleAnimation
 
     t_start = time.perf_counter()
@@ -472,16 +523,42 @@ def _run_single_in_process(
     pos_a = _layout_positions(pieces_a, 0)
     pos_b = _layout_positions(pieces_b, 1)
 
+    # Assign optional Build Canvas items onto Team A units
+    comp_a: list[Any] = list(pieces_a)
+    if team_a_items:
+        valid_items = items_mod.catalog(ruleset)
+        usable_items = [iid for iid in team_a_items if iid in valid_items]
+        for idx, iid in enumerate(usable_items[:len(comp_a)]):
+            comp_a[idx] = (comp_a[idx], iid)
+
+    # Assign optional Build Canvas teaching machines onto compatible Team A units
+    learned_a: list[str | None] | None = None
+    if team_a_techs:
+        slots: list[str | None] = [None] * len(pieces_a)
+        for tid in team_a_techs:
+            for idx, piece in enumerate(pieces_a):
+                if slots[idx] is not None:
+                    continue
+                try:
+                    tech_mod.validate_learning(piece.species_id, tid, ruleset=ruleset)
+                    slots[idx] = tid
+                    break
+                except (ValueError, KeyError):
+                    continue
+        if any(slots):
+            learned_a = slots
+
     climate = [(weather, 0.0)] if weather else [('calm', 0.0)]
     use_terrain = terrain or preset.get('terrain') or 'plain'
 
     battle = combat.Battle(
-        pieces_a,
+        comp_a,
         pieces_b,
         random.Random(seed),
         layout='back',
         ruleset=ruleset,
         stat_mode='budget_v1',
+        learned_a=learned_a,
         arena_teams=[[], []],
         arena_terrain=use_terrain,
         arena_climate=climate,
@@ -679,18 +756,29 @@ def _run_single_in_process(
 
     t_sim = time.perf_counter()
 
-    # Append universal reactions from battle.events into trace for synergy visibility
+    # Append universal reactions & arena_v4 engine events (rock walls, collisions, weather)
+    # into trace so clicking any edge in the synergy graph filters matching battle events cleanly.
     by_idx = {u.idx: u for u in battle.units}
+    kw_to_tok = {
+        'burn': '层:burn', 'toxin': '层:toxin', 'shock': '层:shock', 'frost': '层:frost',
+        'exposed': '破绽', 'daunt': '威压', 'control': '受控', 'impact': '位移',
+        'field': '场地', 'charge': '充能', 'echo': '回响', 'drain': '低能量',
+        'shield': '护盾', 'heal': '治疗', 'retaliate': '反伤', 'combo': '连段',
+        'spread': '溅射', 'last_stand': '掉血',
+    }
     for ev in battle.events:
         if ev[1] == 'effect' and len(ev) >= 6 and isinstance(ev[5], dict):
             payload = ev[5]
             if payload.get('source') == 'reaction':
                 rkey = str(ev[4])
                 rshort = rkey[9:] if rkey.startswith('reaction_') else rkey
-                rname = kw.REACTIONS.get(rshort, {}).get('name', payload.get('label') or rshort)
+                rdef = kw.REACTIONS.get(rshort, {})
+                rname = rdef.get('name', payload.get('label') or rshort)
                 src_u = by_idx.get(ev[2])
                 tgt_u = by_idx.get(ev[3])
-                out_info: dict[str, Any] = {}
+                out_info: dict[str, Any] = {
+                    'tokens': [kw_to_tok.get(k, k) for k in rdef.get('keys', ())],
+                }
                 if payload.get('value'):
                     out_info[payload.get('kind') or 'value'] = payload['value']
                 entry = {
@@ -704,10 +792,66 @@ def _run_single_in_process(
                     'target': tgt_u.piece.name if tgt_u else None,
                     'target_idx': int(tgt_u.idx) if tgt_u else None,
                     'why': [f'反应触发 ✸ {rname}'],
+                    'out': out_info,
                 }
-                if out_info:
-                    entry['out'] = out_info
                 trace.append(entry)
+            elif str(ev[4]).startswith('engine_collision'):
+                src_u = by_idx.get(ev[2])
+                tgt_u = by_idx.get(ev[3])
+                kind_lbl = payload.get('label') or '撞墙'
+                is_wall = str(ev[4]) == 'engine_collision_wall'
+                toks = ['岩墙', '被挡住', '位移', '受控'] if is_wall else ['被挡住', '位移', '受控']
+                out_c: dict[str, Any] = {'tokens': toks}
+                if payload.get('value'):
+                    out_c['damage'] = int(payload['value'])
+                trace.append({
+                    't': round(float(ev[0]), 3),
+                    'src': src_u.piece.name if src_u else '引擎',
+                    'src_idx': int(src_u.idx) if src_u else 0,
+                    'team': int(payload.get('team', src_u.team if src_u else 0)),
+                    'key': f'engine:{ev[4]}',
+                    'name': f'引擎·{kind_lbl}',
+                    'result': 'reaction',
+                    'target': tgt_u.piece.name if tgt_u else None,
+                    'target_idx': int(tgt_u.idx) if tgt_u else None,
+                    'why': [f'撞墙引擎 ✓（{kind_lbl}）'],
+                    'out': out_c,
+                })
+        elif ev[1] == 'field_effect' and len(ev) >= 7 and ev[4] == 'rock_wall' and ev[5] == 'place':
+            src_u = by_idx.get(ev[2])
+            tgt_u = by_idx.get(ev[3])
+            cells = ev[6].get('cells') if isinstance(ev[6], dict) else []
+            trace.append({
+                't': round(float(ev[0]), 3),
+                'src': src_u.piece.name if src_u else '岩墙',
+                'src_idx': int(src_u.idx) if src_u else 0,
+                'team': int(src_u.team) if src_u else 0,
+                'key': 'engine:rock_wall',
+                'name': '引擎·立岩墙',
+                'result': 'fired',
+                'target': tgt_u.piece.name if tgt_u else None,
+                'target_idx': int(tgt_u.idx) if tgt_u else None,
+                'why': [f'提供〔岩墙〕/〔被挡住〕✓{f" 格{cells[0]}" if cells else ""}'],
+                'out': {'tokens': ['岩墙', '被挡住']},
+            })
+        elif ev[1] == 'tactical_effect' and len(ev) >= 6 and ev[4] == 'weather_start' and isinstance(ev[5], dict):
+            wname = ev[5].get('weather')
+            if wname in ('rain', 'sun'):
+                src_u = by_idx.get(ev[2])
+                wtok = '下雨' if wname == 'rain' else '放晴'
+                trace.append({
+                    't': round(float(ev[0]), 3),
+                    'src': src_u.piece.name if src_u else '天气',
+                    'src_idx': int(src_u.idx) if src_u else 0,
+                    'team': int(src_u.team) if src_u else 0,
+                    'key': f'engine:weather_{wname}',
+                    'name': f'引擎·{wtok}',
+                    'result': 'fired',
+                    'target': None,
+                    'target_idx': None,
+                    'why': [f'开启全场〔{wtok}〕窗口 ✓'],
+                    'out': {'tokens': [wtok]},
+                })
 
     trace.sort(key=lambda r: (r['t'], 0 if r['result'] != 'reaction' else 1))
 
@@ -818,9 +962,9 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
                 focus_final = int(item[4:])
                 break
     if focus_final is None:
-        build = req.get('build')
-        if isinstance(build, list) and build:
-            focus_final = _parse_unit_ref(build[0])
+        b_units, _, _ = _extract_build_pieces(req.get('build'))
+        if b_units:
+            focus_final = b_units[0]
         else:
             focus_final = 68
 
@@ -841,7 +985,7 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         if not 0 <= s <= 2**32 - 1:
             raise ValueError(f'种子超出范围 (0..4294967295): {s}')
 
-    team_a, team_b, preset = _resolve_teams(
+    team_a, team_b, preset, team_a_techs, team_a_items = _resolve_teams(
         focus_final,
         opponent_id,
         build=req.get('build'),
@@ -865,6 +1009,7 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
             base_res = _run_single_in_process(
                 team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
                 terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
+                team_a_techs=team_a_techs, team_a_items=team_a_items,
             )
             base_total += base_res['timing_ms']['total']
             sim_total += base_res['timing_ms']['sim']
@@ -882,6 +1027,7 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         var_res = _run_single_in_process(
             team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
             terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
+            team_a_techs=team_a_techs, team_a_items=team_a_items,
         )
         var_total += var_res['timing_ms']['total']
         sim_total += var_res['timing_ms']['sim']
@@ -987,6 +1133,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description='PokeTactics Gameplay Studio single-battle playtest CLI')
     ap.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--spec', help='Path to modified effect-spec.v1 JSON file')
+    ap.add_argument('--build', help='Path to build-pack.v1 JSON file or comma-separated refs (e.g. unit:68,unit:76,technique:roar)')
     ap.add_argument('--final', type=int, help='Route final species ID (e.g. 68 for Machamp) when no --spec is given')
     ap.add_argument('--opponent', default='dummy', help=f'Opponent preset ({", ".join(OPPONENTS)})')
     ap.add_argument('--allies', help='Comma-separated ally route final IDs (e.g. 76,40)')
@@ -1035,6 +1182,14 @@ def main(argv: list[str] | None = None) -> int:
     elif args.final:
         focus.append(f'sig:{args.final}')
 
+    build_val: Any = None
+    if args.build:
+        bp = Path(args.build)
+        if bp.is_file():
+            build_val = json.loads(bp.read_text(encoding='utf-8'))
+        else:
+            build_val = [x.strip() for x in args.build.split(',') if x.strip()]
+
     allies = [int(x.strip()) for x in args.allies.split(',') if x.strip()] if args.allies else []
     compare_mode = 'none' if args.no_compare else 'baseline'
     req: dict[str, Any] = {
@@ -1048,6 +1203,8 @@ def main(argv: list[str] | None = None) -> int:
         'focus': focus,
         'include_script': not args.no_script,
     }
+    if build_val is not None:
+        req['build'] = build_val
     if args.seeds:
         req['seeds'] = [int(x.strip()) for x in args.seeds.split(',') if x.strip()]
     else:
