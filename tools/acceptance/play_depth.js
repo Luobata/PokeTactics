@@ -134,6 +134,9 @@
     const threat = depth.threat;
     const early = threat?.early || {};
     const windowSec = Number(threat?.window) || 5;
+    const posUnits = threat?.positioning?.units || depth.positioning?.units || {};
+    const splashByUid = new Map((threat?.splash_risks || []).map((row) => [row.uid, row]));
+    const kbByUid = new Map((threat?.knockback_risks || []).map((row) => [row.uid, row]));
     for (const tile of $("ally-board")?.querySelectorAll("[data-loc]") || []) {
       const p = ctx.pieceAt(tile.getAttribute("data-loc"));
       const n = p && threat?.counts?.[p.uid];
@@ -146,6 +149,21 @@
         pressure = `<span class="depth-pressure${falls ? " falls" : share >= 0.5 ? " heavy" : ""}" style="--share:${Math.round(share * 100)}%" title="前 ${windowSec} 秒承伤约 ${Math.round(share * 100)}% 生命（${Number(row.taken)}）${falls ? `；3 次模拟中 ${falls} 次倒下` : ""}"><i></i>${falls ? "<b>!</b>" : ""}</span>`;
       }
       decoration(tile, "depth-pressure", pressure);
+      const warns = p ? (posUnits[p.uid]?.warnings || []) : [];
+      const splashRisk = p ? splashByUid.get(p.uid) : null;
+      const kbRisk = p ? kbByUid.get(p.uid) : null;
+      tile.classList.toggle("pos-unmet", warns.length > 0);
+      tile.classList.toggle("threat-splash-risk", Boolean(splashRisk));
+      tile.classList.toggle("threat-kb-risk", Boolean(kbRisk));
+      const dotReasons = [
+        ...warns.map((w) => `站位未满足：${w.text}`),
+        ...(splashRisk ? [`溅射风险：${splashRisk.note}`] : []),
+        ...(kbRisk ? [`击退撞晕风险：${kbRisk.note}`] : []),
+      ];
+      const dotCls = warns.length ? "unmet" : kbRisk ? "kb" : splashRisk ? "splash" : "";
+      decoration(tile, "depth-pos-dot", dotCls
+        ? `<span class="depth-pos-dot ${dotCls}" aria-hidden="true" title="${esc(dotReasons.join("；"))}"></span>`
+        : "");
     }
     const byLoc = new Map((threat?.enemies || []).map((e) => [e.loc, e]));
     document.querySelectorAll("#enemy-board [data-enemy-loc]").forEach((tile) => {

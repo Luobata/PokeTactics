@@ -390,7 +390,7 @@ TEMPLATES = {
     'exposed': {
         'deepen': _t('洞悉', 'amplify', '本命命中带〔破绽〕的目标时，破绽延长 2 秒、强度 +4%（最多 30%）', 'zone', 'exposed', change='magnitude', duration=2., bonus=.04),
         'link': _t('看破', 'produce', '【施法后】主目标〔破绽〕10%，持续 3 秒', 'zone', 'exposed', bonus=.10, duration=3.),
-        'keystone': _t('弱点扩散', 'consume', '施加〔破绽〕时同时影响目标邻格敌人', 'count', 'exposed', targets=2),
+        'keystone': _t('弱点扩散', 'consume', '施加〔破绽〕时同时影响目标所有邻格敌人', 'count', 'exposed', targets='adj'),
         'payoff': _t('乘隙', 'consume', '对〔破绽〕目标直接命中追加 25% 追击（每秒一次）', 'count', 'conditional', bonus=.25),
     },
     'daunt': {
@@ -413,13 +413,13 @@ TEMPLATES = {
     },
     'field': {
         'deepen': _t('扩张', 'amplify', '【施法后】在主目标周围铺 3 格岩钉〔布场〕（6 秒）', 'count', 'count', change='magnitude', cells=3),
-        'link': _t('撒钉', 'produce', '【施法后】在主目标格布 1 格岩钉', 'count', 'count', cells=1),
+        'link': _t('撒钉', 'produce', '【施法后】在主目标周围铺 3 格岩钉（6 秒）', 'count', 'count', cells=3),
         'keystone': _t('主场', 'consume', '【开战】在敌方前排铺 3 格岩钉；对站在己方岩钉格上的敌人伤害 +10%', 'zone', 'conditional', bonus=.10),
         'payoff': _t('踩踏', 'consume', '对站在己方岩钉格上的敌人伤害 +15%', 'zone', 'conditional', bonus=.15),
     },
     'charge': {
         'deepen': _t('链式传能', 'amplify', '本命为队友〔充能〕时，再给 2 格内能量最低的另一名队友 5 能量', 'loop', 'count', energy=5),
-        'link': _t('传能', 'produce', '【施法后】为能量最高的未满队友 +10 能量', 'loop', 'count', energy=10),
+        'link': _t('传能', 'produce', '【施法后】为 2 格内能量最高的未满队友 +10 能量', 'loop', 'count', energy=10),
         'keystone': _t('溢能', 'consume', '【施法后】2 格内队友各 +8 能量；因此满能的队友下一次本命 +15%', 'conversion', 'conditional', energy=8, bonus=.15),
         'payoff': _t('蓄势待发', 'consume', '每收到一次队友充能，下一次本命 +8%（最多 3 层）', 'zone', 'conditional', per_stack=.08, cap=3),
     },
@@ -437,13 +437,13 @@ TEMPLATES = {
     },
     'shield': {
         'deepen': _t('加固', 'amplify', '施加的〔护盾〕+30%', 'zone', 'mitigation', change='magnitude', ratio=.30),
-        'link': _t('护持', 'produce', '【施法后】为自己或最虚弱队友施加 8% 最大生命护盾', 'count', 'mitigation', shield=.08),
+        'link': _t('护持', 'produce', '【施法后】为 2 格内自己或最虚弱队友施加 8% 最大生命护盾', 'count', 'mitigation', shield=.08),
         'keystone': _t('破盾冲击', 'consume', '自身〔护盾〕被打破时，对破盾者造成自身最大生命 10% 的伤害（3 秒一次）', 'conversion', 'count', damage=.10),
         'payoff': _t('盾击', 'consume', '携有护盾时直接命中 +15%', 'zone', 'conditional', bonus=.15),
     },
     'heal': {
         'deepen': _t('分流', 'amplify', '本命〔治疗〕队友后，2 格内另一名受伤队友回复其 40%', 'conversion', 'count', ratio=.40),
-        'link': _t('包扎', 'produce', '【施法后】治疗最虚弱的队友 5% 最大生命', 'count', 'count', heal=.05),
+        'link': _t('包扎', 'produce', '【施法后】治疗 2 格内最虚弱的队友 5% 最大生命', 'count', 'count', heal=.05),
         'keystone': _t('生命之泉', 'consume', '本命〔治疗〕把队友治满时，转为其 8% 护盾并为其充能 5', 'conversion', 'mitigation', shield=.08, energy=5),
         'payoff': _t('感恩', 'consume', '【施法后】2 格内生命最低的队友回复 4% 生命，3 秒内造成伤害 +10%〔治疗〕', 'zone', 'power', bonus=.10, heal=.04),
     },

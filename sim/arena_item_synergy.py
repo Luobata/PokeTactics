@@ -239,7 +239,16 @@ def _haste(unit, t, dur, fraction):
     unit.haste_until, unit.haste_fraction = t + dur, max(unit.haste_fraction, fraction)
 
 
-def _taunt_around(battle, unit, t, dur, radius=2):
+# Single-source positioning ranges used by both combat resolution and prep preview.
+GUARD_RESONANCE_RANGE = 1
+GUARD_4_TAUNT_RANGE = 2
+ARCANE_RESONANCE_RANGE = 2
+STRIKE_4_RANGE = 2
+IMPACT_2_SPLASH_RANGE = 1
+DUO_FIRST_STRIKE_RANGE = 2
+
+
+def _taunt_around(battle, unit, t, dur, radius=GUARD_4_TAUNT_RANGE):
     taunted = 0
     for enemy in _enemies_near(battle, unit, unit, radius):
         enemy.taunt_source_idx, enemy.taunt_until = unit.idx, t + dur
@@ -403,7 +412,7 @@ def _h_duo_first_strike(battle, inst, t, **_):
     d = _d()
     hasted = 0
     for mate in battle.units:
-        if mate.alive and mate.team == unit.team and d._dist(mate, unit) <= 2:
+        if mate.alive and mate.team == unit.team and d._dist(mate, unit) <= DUO_FIRST_STRIKE_RANGE:
             _haste(mate, t, 4., .25)
             battle._emit_state(mate, t)
             hasted += 1
@@ -452,7 +461,7 @@ def _h_res_impact_2(battle, inst, source, target, t, **_):
     d = _d()
     # arena_v3 (docs/79): impact families are already strong bodies there; 25%.
     amount = max(source.attack, source.sp_attack) * (.25 if getattr(battle, 'keywords', False) else .35)
-    victims = [target] + _enemies_near(battle, source, target, 1, exclude=(target,))
+    victims = [target] + _enemies_near(battle, source, target, IMPACT_2_SPLASH_RANGE, exclude=(target,))
     dealt = 0
     for i, victim in enumerate(victims):
         if victim.alive:
@@ -475,7 +484,7 @@ def _h_res_arcane_2(battle, inst, unit, t, **_):
         return
     d = _d()
     mates = [m for m in battle.units if m.alive and m.team == unit.team and m is not unit
-             and d._dist(m, unit) <= 2]
+             and d._dist(m, unit) <= ARCANE_RESONANCE_RANGE]
     if not mates:
         return
     mate = min(mates, key=lambda m: (m.energy, m.local_idx))
@@ -501,7 +510,7 @@ def _h_res_guard_2(battle, inst, t, **_):
         if not holder.alive:
             continue
         mates = [m for m in battle.units if m.alive and m.team == holder.team and m is not holder
-                 and d._dist(m, holder) == 1]
+                 and d._dist(m, holder) == GUARD_RESONANCE_RANGE]
         if not mates:
             continue
         mate = min(mates, key=lambda m: (m.max_hp, m.local_idx))
@@ -551,7 +560,7 @@ def _h_res_strike_4(battle, inst, unit, killer, t, **_):
     d = _d()
     hasted = 0
     for mate in battle.units:
-        if mate.alive and mate.team == killer.team and mate is not killer and d._dist(mate, killer) <= 2:
+        if mate.alive and mate.team == killer.team and mate is not killer and d._dist(mate, killer) <= STRIKE_4_RANGE:
             _haste(mate, t, *((3., .30) if getattr(battle, 'keywords', False) else (2., .20)))
             battle._emit_state(mate, t)
             hasted += 1

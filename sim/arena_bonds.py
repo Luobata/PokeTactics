@@ -116,6 +116,10 @@ TACTICS = {
 }
 
 
+MINDSONG_RANGE = 2
+DRAGON_PRESSURE_SPLASH_RANGE = 1
+
+
 def _species_id(entry):
     if isinstance(entry, tuple):
         entry = entry[0]
@@ -446,7 +450,7 @@ def after_native_cast(battle, source, t, cast_index):
                 or mate.energy >= ENERGY_MAX):
             continue
         distance = abs(mate.pos[0] - source.pos[0]) + abs(mate.pos[1] - source.pos[1])
-        if distance <= 2 and _ready(mate, key, t, 3., 3):
+        if distance <= MINDSONG_RANGE and _ready(mate, key, t, 3., 3):
             candidates.append((distance, -(ENERGY_MAX - mate.energy),
                                battle._target_key(source, mate), mate))
     _, _, _, patient = min(candidates, default=(None, None, None, None))
@@ -484,7 +488,7 @@ def after_native_hit(battle, source, target, t, cast_index, actual_hp):
     if tier >= 2:
         victims.extend(enemy for enemy in battle.units
                         if enemy is not target and enemy.alive and enemy.team != source.team
-                        and abs(enemy.pos[0] - target.pos[0]) + abs(enemy.pos[1] - target.pos[1]) <= 1
+                        and abs(enemy.pos[0] - target.pos[0]) + abs(enemy.pos[1] - target.pos[1]) <= DRAGON_PRESSURE_SPLASH_RANGE
                         and (enemy.vulnerable_fraction if enemy.vulnerable_until > t + EPS else 0.)
                         < effects['fraction'])
     if not victims:

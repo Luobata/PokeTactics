@@ -14,6 +14,13 @@ from arena_effects import EffectSpec, fire
 RETIRED_IN_V2 = frozenset({'choice_band', 'swift_feather', 'focus_lens', 'scarf_fire', 'scarf_water',
                            'scarf_electric', 'weather_stone', 'bright_powder'})
 
+# Single-source positioning ranges used by both combat resolution and prep preview.
+TAUNT_BELL_RANGE = 2
+REVIVAL_SEED_RANGE = 1
+RALLY_WHISTLE_RANGE = 2
+BOOMERANG_RANGE = 2
+KINGS_ROCK_RANGE = 2
+
 MECH_ITEMS = {
     'boomerang': {'name': '回旋镖', 'pairs': (('band', 'magnet'),),
                   'description': '有效普攻后弹射到目标 2 格内最近的另一名敌人，造成本次实际伤害的 50%。'},
@@ -130,7 +137,7 @@ def _h_boomerang(battle, inst, unit, target, t, actual_hp, **_):
         return
     d = _d()
     victims = sorted((v for v in battle.units if v.alive and v.team != unit.team and v is not target
-                      and d._dist(v, target) <= 2), key=lambda v: (d._dist(v, target), v.local_idx))
+                      and d._dist(v, target) <= BOOMERANG_RANGE), key=lambda v: (d._dist(v, target), v.local_idx))
     if victims:
         dealt = d._indirect_damage(battle, unit, victims[0], actual_hp * .5, t)
         if dealt:
@@ -138,7 +145,7 @@ def _h_boomerang(battle, inst, unit, target, t, actual_hp, **_):
         if _syn().is_awakened(unit, 'boomerang'):
             first = victims[0]
             again = sorted((v for v in battle.units if v.alive and v.team != unit.team
-                            and v is not target and v is not first and d._dist(v, first) <= 2),
+                            and v is not target and v is not first and d._dist(v, first) <= BOOMERANG_RANGE),
                            key=lambda v: (d._dist(v, first), v.local_idx))
             if again:
                 dealt = d._indirect_damage(battle, unit, again[0], actual_hp * .35, t)
@@ -223,7 +230,7 @@ def _h_taunt_bell(battle, inst, t, **_):
         return
     taunted = 0
     for enemy in battle.units:
-        if enemy.alive and enemy.team != unit.team and _d()._dist(enemy, unit) <= 2:
+        if enemy.alive and enemy.team != unit.team and _d()._dist(enemy, unit) <= TAUNT_BELL_RANGE:
             enemy.taunt_source_idx, enemy.taunt_until = unit.idx, t + 2.5
             enemy.target_idx = unit.idx
             taunted += 1
@@ -289,7 +296,7 @@ def _h_whistle(battle, inst, unit, t, cast_index, **_):
         return
     hasted = 0
     for mate in battle.units:
-        if mate.alive and mate.team == unit.team and _d()._dist(mate, unit) <= 2:
+        if mate.alive and mate.team == unit.team and _d()._dist(mate, unit) <= RALLY_WHISTLE_RANGE:
             mate.haste_until, mate.haste_fraction = t + 3., max(mate.haste_fraction, .20)
             hasted += 1
     if hasted:
@@ -355,7 +362,7 @@ def _h_kings_kill(battle, inst, unit, killer, t, **_):
     if killer is not owner or not owner.alive or unit.team == owner.team:
         return
     import status
-    hit = sum(1 for v in battle.units if v.alive and v.team != owner.team and _d()._dist(v, unit) <= 2
+    hit = sum(1 for v in battle.units if v.alive and v.team != owner.team and _d()._dist(v, unit) <= KINGS_ROCK_RANGE
               and status.apply_flinch(battle, v, t))
     if hit:
         fire(battle, inst, owner, t, label='王者威压', kind='debuff', value=hit, spend=False)
@@ -366,7 +373,7 @@ def revival_save(battle, unit, t):
     d = _d()
     for holder in battle.units:
         if (holder is unit or not holder.alive or holder.team != unit.team
-                or not d.has_item(holder, 'revival_seed') or d._dist(holder, unit) > 1
+                or not d.has_item(holder, 'revival_seed') or d._dist(holder, unit) > REVIVAL_SEED_RANGE
                 or 'revival_seed' in holder.threshold_used):
             continue
         holder.threshold_used.add('revival_seed')

@@ -26,6 +26,8 @@ from data import ENERGY_MAX
 import arena_keywords as kw
 
 EPS = 1e-9
+ALLY_EFFECT_RANGE = 2
+ADJ_RANGE = 1
 MARKS = ('burn', 'toxin', 'shock', 'frost')
 MARK_IMMUNE = {'burn': ('FIRE',), 'toxin': ('POISON', 'STEEL'), 'shock': ('ELECTRIC',), 'frost': ('ICE',)}
 MARK_CAP = {'burn': 6, 'toxin': 8, 'shock': 3, 'frost': 4}
@@ -977,7 +979,7 @@ def _on_cast(battle, unit, t, cast_index, **_):
     unit.kw_next_cast_bonus = 0.
     unit.kw_charge_stacks = 0
     if has(unit, 'charge.link'):
-        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= 2 and m.energy < ENERGY_MAX]
+        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= ALLY_EFFECT_RANGE and m.energy < ENERGY_MAX]
         if mates:
             mate = max(mates, key=lambda m: (m.arena_role == 'attack', m.energy, -m.local_idx))
             gained = _energy(mate, 10)
@@ -987,7 +989,7 @@ def _on_cast(battle, unit, t, cast_index, **_):
                 _book(battle, unit, mate, 'charge.link', t, 'energy', gained)
     if has(unit, 'charge.keystone'):
         total = 0
-        for mate in [m for m in _allies(battle, unit) if _dist(m, unit) <= 2]:
+        for mate in [m for m in _allies(battle, unit) if _dist(m, unit) <= ALLY_EFFECT_RANGE]:
             gained = _energy(mate, 8)
             total += gained
             if gained:
@@ -998,20 +1000,20 @@ def _on_cast(battle, unit, t, cast_index, **_):
         if total:
             _book(battle, unit, unit, 'charge.keystone', t, 'energy', total)
     if has(unit, 'shield.link'):
-        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2]
+        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= ALLY_EFFECT_RANGE]
         patient = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
         amount = int(patient.max_hp * .08 * unit.kw_shield_mult)
         if _shield(battle, unit, patient, amount, t, 'kw_shield_link'):
             _book(battle, unit, patient, 'shield.link', t, 'shield', amount)
     if has(unit, 'heal.link'):
-        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2 and m.hp < m.max_hp]
+        mates = [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= ALLY_EFFECT_RANGE and m.hp < m.max_hp]
         if mates:
             patient = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
             healed = _heal(battle, unit, patient, patient.max_hp * .05, t)
             if healed:
                 _book(battle, unit, patient, 'heal.link', t, 'heal', healed)
     if has(unit, 'heal.payoff'):
-        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= 2]
+        mates = [m for m in _allies(battle, unit) if _dist(m, unit) <= ALLY_EFFECT_RANGE]
         if mates:
             mate = min(mates, key=lambda m: (m.hp / m.max_hp, m.local_idx))
             healed = _heal(battle, unit, mate, mate.max_hp * .04, t)
@@ -1324,7 +1326,7 @@ def _pick(battle, owner, who, ctx, t):
     if who in ('adj', 'adj1'):
         if target is None:
             return []
-        rows = [e for e in enemies if e is not target and _dist(e, target) == 1]
+        rows = [e for e in enemies if e is not target and _dist(e, target) == ADJ_RANGE]
         rows.sort(key=lambda e: e.local_idx)
         return rows[:1] if who == 'adj1' else rows
     if who in ('near1', 'near2', 'near3'):
@@ -1355,14 +1357,14 @@ def _pick(battle, owner, who, ctx, t):
                 and getattr(e, 'taunt_until', 0.) > t + EPS]
     mates = [m for m in battle.units if m.alive and m.team == owner.team]
     if who == 'ally_low':
-        pool = [m for m in mates if _dist(m, owner) <= 2]
+        pool = [m for m in mates if _dist(m, owner) <= ALLY_EFFECT_RANGE]
         return [min(pool, key=lambda m: (m.hp / m.max_hp, m.local_idx))] if pool else []
     if who == 'ally_atk':
-        pool = [m for m in mates if m is not owner and _dist(m, owner) <= 2]
+        pool = [m for m in mates if m is not owner and _dist(m, owner) <= ALLY_EFFECT_RANGE]
         return [max(pool, key=lambda m: (m.arena_role == 'attack', max(m.attack, m.sp_attack), -m.local_idx))] \
             if pool else []
     if who == 'allies2':
-        return [m for m in mates if _dist(m, owner) <= 2]
+        return [m for m in mates if _dist(m, owner) <= ALLY_EFFECT_RANGE]
     if who == 'team':
         return mates
     raise KeyError(who)

@@ -102,9 +102,9 @@ def _archetype(counts):
     return '+'.join(sorted(ranked[:2], key=kw.AXIS_ORDER.index))
 
 
-def _positions(comp, team, terrain):
+def _positions(comp, team, terrain, opponent=None):
     import arena_depth
-    return arena_depth.formation([c[0] if isinstance(c, tuple) else c for c in comp], team, terrain or 'plain')
+    return arena_depth.formation(comp, team, terrain or 'plain', opponent=opponent, ruleset=RULESET)
 
 
 def play(args):
@@ -120,7 +120,8 @@ def play(args):
     comp_a, comp_b = [x[0] for x in a], [x[0] for x in b]
     battle = combat.Battle(comp_a, comp_b, random.Random(seed), layout='back', ruleset=RULESET,
                            stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
-                           positions_a=_positions(comp_a, 0, terrain), positions_b=_positions(comp_b, 1, terrain))
+                           positions_a=_positions(comp_a, 0, terrain, opponent=comp_b),
+                           positions_b=_positions(comp_b, 1, terrain, opponent=comp_a))
     sides = [_features(a, battle, 0), _features(b, battle, 1)]
     result = battle.run()
     winner = result['winner']
@@ -217,7 +218,8 @@ def play_plans(args):
     b, chosen_b = _plan_team(rng, pb, item_pool, stage)
     battle = combat.Battle(a, b, random.Random(seed), layout='back', ruleset=RULESET,
                            stat_mode='budget_v1', arena_teams=[[], []], arena_terrain=terrain,
-                           positions_a=_positions(a, 0, terrain), positions_b=_positions(b, 1, terrain))
+                           positions_a=_positions(a, 0, terrain, opponent=b),
+                           positions_b=_positions(b, 1, terrain, opponent=a))
     winner = battle.run()['winner']
     win = 1. if winner == 0 else .5 if winner is None else 0.
     return {'a': pa, 'b': pb, 'win': win, 'chosen_a': chosen_a, 'chosen_b': chosen_b, 'stage': stage}
