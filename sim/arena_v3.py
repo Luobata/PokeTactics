@@ -228,6 +228,11 @@ def _tp(impl, key):
     return kw.TEMPLATES[word][kind]['params'][key]
 
 
+def _sp(impl, key):
+    """Read a declared gameplay parameter from ``arena_keywords.SIGNATURE_SPECS``."""
+    return kw.SIGNATURE_SPECS[impl]['params'][key]
+
+
 def _spread_copy_stacks():
     """Stacks copied by ``spread.keystone`` (洪流)."""
     return max(0, int(_tp('spread.keystone', 'stacks')))
@@ -573,17 +578,19 @@ def _on_start(battle, t, **_):
                           t, 'buff', cells, origin='keyword' if is_ks else 'axis',
                           label=None if is_ks else '阵地·6')
         if has(unit, 'sig_static_field'):
-            targets = sorted(_enemies(battle, unit), key=lambda e: (_dist(e, unit), e.local_idx))[:2]
-            added = sum(add_marks(battle, unit, e, 'shock', 2, t) for e in targets)
+            targets = sorted(_enemies(battle, unit), key=lambda e: (_dist(e, unit), e.local_idx))[:int(_sp('sig_static_field', 'targets'))]
+            stacks = _sp('sig_static_field', 'stacks')
+            added = sum(add_marks(battle, unit, e, 'shock', stacks, t) for e in targets)
             if added:
                 _book(battle, unit, targets[0], 'sig_static_field', t, 'debuff', added)
         if has(unit, 'sig_ride_wind'):
             enemies = _enemies(battle, unit)
             if enemies:
                 # docs/79: no leap (Charizard is ranged; jumping in lost 10pp); burn the two nearest.
-                targets = sorted(enemies, key=lambda e: (_dist(unit, e), e.local_idx))[:2]
-                _shield(battle, unit, unit, unit.max_hp * .10, t, 'kw_ride_wind')
-                added = sum(add_marks(battle, unit, e, 'burn', 2, t) for e in targets)
+                targets = sorted(enemies, key=lambda e: (_dist(unit, e), e.local_idx))[:int(_sp('sig_ride_wind', 'targets'))]
+                _shield(battle, unit, unit, unit.max_hp * _sp('sig_ride_wind', 'shield'), t, 'kw_ride_wind')
+                stacks = _sp('sig_ride_wind', 'stacks')
+                added = sum(add_marks(battle, unit, e, 'burn', stacks, t) for e in targets)
                 _book(battle, unit, targets[0], 'sig_ride_wind', t, 'debuff', added)
         unit.kw_prev_shield = unit.shield if unit.shield_until > t + EPS else 0
         if tier(battle, unit.team, 'offense') >= 1 and _on_axis(unit.kw_keys, 'offense'):
@@ -737,12 +744,13 @@ def _attacker_side(battle, source, target, actual_hp, t, move, basic):
             and _ready(source, ('beacon', tid), t, 1.):
         if add_marks(battle, source, target, 'shock', 1, t):
             battle.fx.ledger.add(source.team, 'keyword', beacon[2], triggers=1)
-    if has(source, 'sig_adversity_fire') and source.hp <= source.max_hp * .5 and target.alive:
-        if add_marks(battle, source, target, 'burn', 1, t):
-            _book(battle, source, target, 'sig_adversity_fire', t, 'debuff', 1)
+    if has(source, 'sig_adversity_fire') and source.hp <= source.max_hp * _sp('sig_adversity_fire', 'threshold') and target.alive:
+        stacks = _sp('sig_adversity_fire', 'stacks')
+        if add_marks(battle, source, target, 'burn', stacks, t):
+            _book(battle, source, target, 'sig_adversity_fire', t, 'debuff', stacks)
     if target.alive and target.kw_marks['frost'] > 0 and team_has(battle, source.team, 'sig_ice_age') \
-            and _ready(source, ('ice_age', tid), t, 2.):
-        add_marks(battle, source, target, 'frost', 1, t)
+            and _ready(source, ('ice_age', tid), t, _sp('sig_ice_age', 'every')):
+        add_marks(battle, source, target, 'frost', _sp('sig_ice_age', 'stacks'), t)
         battle.fx.ledger.add(source.team, 'keyword', 'sig_ice_age', triggers=1)
     if has(source, 'drain.link') and target.alive and target.energy > 0 \
             and _ready(source, ('drain', tid), t, _tp('drain.link', 'every')):
@@ -849,8 +857,9 @@ def _defender_side(battle, source, target, actual_hp, t, move):
         battle._kw_absorbed = absorbed
         _reaction(battle, source, target, 'shield_bash', t)
     if shield_now > 0 and has(target, 'sig_frost_shell') and source.alive:
-        if add_marks(battle, target, source, 'frost', 1, t):
-            _book(battle, target, source, 'sig_frost_shell', t, 'debuff', 1)
+        stacks = _sp('sig_frost_shell', 'stacks')
+        if add_marks(battle, target, source, 'frost', stacks, t):
+            _book(battle, target, source, 'sig_frost_shell', t, 'debuff', stacks)
     if broken:
         if has(target, 'shield.keystone') and source.alive \
                 and _ready(target, 'shield.keystone', t, _tp('shield.keystone', 'every')):
@@ -872,7 +881,7 @@ def _defender_side(battle, source, target, actual_hp, t, move):
         target.kw_stand_until = t + _tp('last_stand.keystone', 'duration')
         _book(battle, target, target, 'last_stand.keystone', t, 'buff', 0)
     if (target.alive and has(target, 'sig_last_flame') and not target.kw_flame_used
-            and target.hp <= target.max_hp * .30):
+            and target.hp <= target.max_hp * _sp('sig_last_flame', 'threshold')):
         target.kw_flame_used = True
         total = sum(_ignite(battle, target, e, t, 'sig_last_flame') for e in _enemies(battle, target)
                     if e.kw_marks['burn'] > 0)
@@ -898,11 +907,16 @@ def _on_primary(battle, unit, target, t, cast_index, lost_hp, move, **_):
         if _copy_marks(battle, unit, target, _near(battle, unit, target, 1), t, _spread_copy_stacks()):
             _book(battle, unit, target, 'spread.keystone', t, 'debuff', 1)
     if has(unit, 'sig_ember_spread'):
-        added = sum(add_marks(battle, unit, side, 'burn', 2, t) for side in _near(battle, unit, target, 1, limit=2))
+        stacks = _sp('sig_ember_spread', 'stacks')
+        added = sum(add_marks(battle, unit, side, 'burn', stacks, t)
+                    for side in _near(battle, unit, target, 1, limit=int(_sp('sig_ember_spread', 'targets'))))
         if added:
             _book(battle, unit, target, 'sig_ember_spread', t, 'debuff', added)
     if has(unit, 'sig_high_voltage'):
-        added = sum(add_marks(battle, unit, side, 'shock', 1, t) for side in _near(battle, unit, target, 2, limit=2))
+        stacks = _sp('sig_high_voltage', 'stacks')
+        added = sum(add_marks(battle, unit, side, 'shock', stacks, t)
+                    for side in _near(battle, unit, target, int(_sp('sig_high_voltage', 'range')),
+                                      limit=int(_sp('sig_high_voltage', 'targets'))))
         if added:
             _book(battle, unit, target, 'sig_high_voltage', t, 'debuff', added)
     # 破绽
@@ -1066,9 +1080,11 @@ def _on_cast(battle, unit, t, cast_index, **_):
             _book(battle, unit, mate, 'heal.payoff', t, 'heal', healed or 0)
     if has(unit, 'sig_tidal'):
         total = 0
-        for mate in [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= 2
+        radius = int(_sp('sig_tidal', 'range'))
+        frac = _sp('sig_tidal', 'heal')
+        for mate in [m for m in _allies(battle, unit, others=False) if _dist(m, unit) <= radius
                      and m.shield_until > t + EPS and m.shield > 0]:
-            total += _heal(battle, unit, mate, mate.max_hp * .06, t) or 0
+            total += _heal(battle, unit, mate, mate.max_hp * frac, t) or 0
         if total:
             _book(battle, unit, unit, 'sig_tidal', t, 'heal', total)
 
@@ -1216,7 +1232,7 @@ def damage_factors(battle, attacker, target, move, t):
     if has(attacker, 'shock.payoff') and (marks['shock'] or paralyzed):
         rows.append((team, 'keyword', 'shock.payoff', 1. + _tp('shock.payoff', 'bonus')))
     if has(attacker, 'sig_thunder_net') and move is not None and (marks['shock'] or paralyzed):
-        rows.append((team, 'keyword', 'sig_thunder_net', 1.30))
+        rows.append((team, 'keyword', 'sig_thunder_net', 1. + _sp('sig_thunder_net', 'bonus')))
     if has(attacker, 'drain.payoff') and target.energy < _tp('drain.payoff', 'threshold'):
         rows.append((team, 'keyword', 'drain.payoff', 1. + _tp('drain.payoff', 'bonus')))
     if has(attacker, 'control.payoff') and controlled(target, t):
