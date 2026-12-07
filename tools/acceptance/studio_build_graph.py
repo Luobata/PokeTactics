@@ -86,27 +86,58 @@ ENGINE_NEED_TOKEN: dict[str, str] = {
     'sun': '放晴',
 }
 
-# Mechanism items (sim/arena_mech_items.MECH_ITEMS) -> provides / needs tokens
+# Mechanism items (sim/arena_mech_items.MECH_ITEMS) -> provides / tiered needs tokens
 MECH_ITEM_TOKENS: dict[str, dict[str, list[str]]] = {
-    'boomerang': {'provides': ['溅射', '连段'], 'needs': []},
-    'impact_gauntlet': {'provides': ['位移'], 'needs': ['被挡住']},
-    'echo_bell': {'provides': ['回响'], 'needs': ['充能']},
-    'flame_orb': {'provides': ['层:burn'], 'needs': []},
-    'toxic_orb': {'provides': ['层:toxin'], 'needs': []},
-    'static_glove': {'provides': ['受控', '麻痹', '层:shock'], 'needs': []},
-    'taunt_bell': {'provides': ['受控', '被攻击'], 'needs': ['反伤|护盾']},
-    'red_card': {'provides': ['位移'], 'needs': ['被攻击', '被挡住']},
-    'weakness_policy': {'provides': ['充能'], 'needs': ['掉血']},
-    'reaper_scale': {'provides': ['充能'], 'needs': ['残血敌人']},
-    'revival_seed': {'provides': ['护盾', '治疗'], 'needs': ['队友掉血']},
-    'rally_whistle': {'provides': ['充能'], 'needs': []},
-    'mirror_coat': {'provides': ['反伤'], 'needs': ['被攻击']},
-    'lightning_rod': {'provides': ['低能量', '层:shock'], 'needs': []},
-    'safety_goggles': {'provides': [], 'needs': ['下雨|放晴']},
-    'light_clay': {'provides': ['护盾'], 'needs': ['护盾']},
-    'expert_belt': {'provides': ['破绽'], 'needs': []},
-    'kings_rock': {'provides': ['受控'], 'needs': ['残血敌人']},
+    'boomerang': {'provides': ['溅射', '连段'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'impact_gauntlet': {'provides': ['位移'], 'needs': [], 'needs_bonus': ['被挡住'], 'needs_natural': []},
+    'echo_bell': {'provides': ['回响'], 'needs': [], 'needs_bonus': ['充能'], 'needs_natural': []},
+    'flame_orb': {'provides': ['层:burn'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'toxic_orb': {'provides': ['层:toxin'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'static_glove': {'provides': ['受控', '麻痹', '层:shock'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'taunt_bell': {'provides': ['受控', '被攻击'], 'needs': [], 'needs_bonus': ['反伤|护盾'], 'needs_natural': []},
+    'red_card': {'provides': ['位移'], 'needs': [], 'needs_bonus': ['被挡住'], 'needs_natural': ['被攻击']},
+    'weakness_policy': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['掉血']},
+    'reaper_scale': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['残血敌人']},
+    'revival_seed': {'provides': ['护盾', '治疗'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['队友掉血']},
+    'rally_whistle': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'mirror_coat': {'provides': ['反伤'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['被攻击']},
+    'lightning_rod': {'provides': ['低能量', '层:shock'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'safety_goggles': {'provides': [], 'needs': [], 'needs_bonus': ['下雨|放晴'], 'needs_natural': []},
+    'light_clay': {'provides': ['护盾'], 'needs': ['护盾'], 'needs_bonus': [], 'needs_natural': []},
+    'expert_belt': {'provides': ['破绽'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'kings_rock': {'provides': ['受控'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['残血敌人']},
 }
+
+# Normal obtainable items (25 non-mech items in items.obtainable('arena_v4')) -> provides / tiered needs tokens
+NORMAL_ITEM_TOKENS: dict[str, dict[str, list[str]]] = {
+    'blast_core': {'provides': ['溅射'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'clarity_charm': {'provides': ['护盾'], 'needs': [], 'needs_bonus': ['治疗'], 'needs_natural': []},
+    'contagion_orb': {'provides': ['溅射'], 'needs': [], 'needs_bonus': ['层:burn|层:toxin'], 'needs_natural': []},
+    'damp_rock': {'provides': ['下雨'], 'needs': [], 'needs_bonus': ['下雨'], 'needs_natural': []},
+    'dew_charm': {'provides': ['治疗'], 'needs': [], 'needs_bonus': ['治疗'], 'needs_natural': []},
+    'drain_fang': {'provides': ['治疗'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'escape_pack': {'provides': ['位移', '护盾'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['掉血']},
+    'grounding_cloak': {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'healing_needle': {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'heart_bell': {'provides': ['护盾'], 'needs': [], 'needs_bonus': ['治疗'], 'needs_natural': []},
+    'heat_rock': {'provides': ['放晴'], 'needs': [], 'needs_bonus': ['放晴'], 'needs_natural': []},
+    'heavy_boots': {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'leftovers': {'provides': ['治疗'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'life_orb': {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'metronome': {'provides': ['连段'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'mind_crystal': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'pulse_band': {'provides': ['充能'], 'needs': [], 'needs_bonus': ['连段'], 'needs_natural': []},
+    'quick_claw': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'relay_coil': {'provides': ['护盾'], 'needs': [], 'needs_bonus': ['充能'], 'needs_natural': []},
+    'sash': {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': ['掉血']},
+    'storm_chime': {'provides': ['充能'], 'needs': [], 'needs_bonus': ['位移'], 'needs_natural': []},
+    'tide_shell': {'provides': ['护盾'], 'needs': [], 'needs_bonus': [], 'needs_natural': ['被攻击']},
+    'torrent_orb': {'provides': ['充能'], 'needs': [], 'needs_bonus': [], 'needs_natural': []},
+    'trap_lens': {'provides': ['场地'], 'needs': [], 'needs_bonus': ['场地'], 'needs_natural': []},
+    'ward_bracer': {'provides': [], 'needs': [], 'needs_bonus': ['护盾'], 'needs_natural': []},
+}
+
+NATURAL_NEED_TOKENS: frozenset[str] = frozenset({'被攻击', '掉血', '队友掉血', '残血敌人', '近身贴脸'})
 
 EXTRA_TOKENS: dict[str, dict[str, Any]] = {
     '岩墙': {'label': '岩墙', 'rare': True, 'engine': 'wall', 'color': '#c0a47a', 'implies': ['被挡住']},
@@ -128,10 +159,11 @@ EXTRA_TOKENS: dict[str, dict[str, Any]] = {
     '反伤': {'label': '反伤', 'rare': False, 'color': '#d88252'},
     '连段': {'label': '连段', 'rare': False, 'color': '#e68c50'},
     '溅射': {'label': '溅射', 'rare': False, 'color': '#6cb8e6'},
-    '被攻击': {'label': '被攻击', 'rare': False, 'color': '#c97c5d'},
-    '掉血': {'label': '掉血', 'rare': False, 'color': '#d06262'},
-    '队友掉血': {'label': '队友掉血', 'rare': False, 'color': '#d06262'},
-    '残血敌人': {'label': '残血敌人', 'rare': False, 'color': '#c45252'},
+    '被攻击': {'label': '被攻击', 'rare': False, 'color': '#c97c5d', 'needTier': 'natural'},
+    '掉血': {'label': '掉血', 'rare': False, 'color': '#d06262', 'needTier': 'natural'},
+    '队友掉血': {'label': '队友掉血', 'rare': False, 'color': '#d06262', 'needTier': 'natural'},
+    '残血敌人': {'label': '残血敌人', 'rare': False, 'color': '#c45252', 'needTier': 'natural'},
+    '近身贴脸': {'label': '近身贴脸', 'rare': False, 'color': '#c97c5d', 'needTier': 'natural'},
     '层:burn': {'label': '灼烧', 'rare': False, 'color': '#ff8a3c'},
     '层:toxin': {'label': '剧毒', 'rare': False, 'color': '#b56ae0'},
     '层:shock': {'label': '感电', 'rare': False, 'color': '#ffd84a'},
@@ -162,11 +194,11 @@ PRESET_BUILDS: list[dict[str, Any]] = [
         'game': 'poketactics',
         'id': 'missing_wall_demo',
         'name': '缺环演示（待补岩墙）',
-        'pitch': '怪力需要被挡住但尚未配置岩墙制造者，点击缺环候选一键补齐',
+        'pitch': '怪力需要被挡住或受控但尚未配置岩墙/控制制造者，点击缺环候选一键补齐',
         'pieces': [
             {'ref': 'unit:68', 'note': '怪力 · 缺岩墙与控场'},
-            {'ref': 'unit:130', 'note': '暴鲤龙 · 缺雨天'},
-            {'ref': 'unit:59', 'note': '风速狗 · 灼烧前排'},
+            {'ref': 'unit:130', 'note': '暴鲤龙 · 雨天前排'},
+            {'ref': 'unit:6', 'note': '喷火龙 · 灼烧远程'},
         ],
         'playtest': {'opponent': 'bot:final', 'stage': 'final', 'use_formation': True, 'seed': 7, 'seeds': [7, 19, 42]},
     },
@@ -239,12 +271,17 @@ def _expand_provided(raw_token: str, token_defs: dict[str, dict[str, Any]]) -> l
 
 
 def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Export full PokeTactics card pool (units + techniques + mech items) as build-pack.v1 build_pool."""
+    """Export full PokeTactics card pool (73 units + 18 teaching machines + 43 obtainable items)
+    as build-pack.v1/v2 build_pool (including innate skill provides, 3-tier needs, and groups)."""
+    import arena_bonds
     import arena_engines as eng
     import arena_families as fam
     import arena_keywords as kw
     import arena_mech_items as mi
     import arena_signatures as sg
+    import arena_skills
+    import items as items_mod
+    import studio_unit_profiles as sup
     import techniques as tech_mod
     from data import pokedex
 
@@ -305,12 +342,41 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             'description': str(rdef.get('desc') or rdef.get('text') or ''),
         })
 
+    # 3b. Group definitions (6 resonance axes + 17 element bonds + 8 tactic bonds)
+    groups: list[dict[str, Any]] = []
+    res_texts = kw.resonance_for('arena_v4')
+    for axis in kw.AXIS_ORDER:
+        spec_ax = kw.AXES[axis]
+        groups.append({
+            'id': f'axis:{axis}',
+            'name': f"共鸣·{spec_ax['name']}",
+            'category': 'resonance',
+            'color': spec_ax['color'],
+            'thresholds': [
+                {'count': int(t), 'label': f'{t}档', 'effect': str(eff)}
+                for t, eff in zip(kw.RESONANCE_THRESHOLDS, res_texts[axis])
+            ],
+            'description': spec_ax.get('brief', ''),
+        })
+    for brow in arena_bonds.catalog():
+        groups.append({
+            'id': f"bond:{brow['id']}",
+            'name': brow['name'],
+            'category': brow['category'],
+            'color': TYPE_COLORS.get(brow.get('element') or '', '#6f5938'),
+            'thresholds': [
+                {'count': int(st['count']), 'label': f"{st['count']}档", 'effect': str(st['effect'])}
+                for st in brow['thresholds']
+            ],
+            'description': str(brow.get('description') or '')[:240],
+        })
+
     pieces: list[dict[str, Any]] = []
     existing_cores: list[dict[str, Any]] = []
 
-    # 4. All 73 units
+    # 4. All 73 units (sorted by cost -> dex for clean default ordering)
     arena_tech_ids = list(tech_mod.ids_for('arena_v4'))
-    for final in sorted(sg.SIGNATURES):
+    for final in sorted(sg.SIGNATURES, key=lambda f: (kw.route_cost(f), f)):
         sid = f'sig:{final}'
         spec = specs[sid]
         raw_sig = sg.SIGNATURES[final]
@@ -320,14 +386,56 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
         derived = studio_specs.derive_tokens(spec, vocab)
         eng_tags = eng.tags(final, types)
 
-        provides = list(derived['provides'])
-        needs = list(derived['needs'])
+        # Innate skill provides (from sim/arena_keywords.SKILL_KEYWORDS + arena_skills.skill_of)
+        innate_sk = arena_skills.skill_of(final)
+        innate_provides: list[str] = []
+        for sk_kw, sk_role in kw.SKILL_KEYWORDS.get(innate_sk.get('arch', ''), ()):
+            if sk_role == 'produce' and sk_kw in KEYWORD_TO_TOKEN:
+                innate_provides.append(KEYWORD_TO_TOKEN[sk_kw])
+        if innate_sk.get('category') in ('heal', 'cleanse') and '治疗' not in innate_provides:
+            innate_provides.append('治疗')
+        if innate_sk.get('category') in ('shield', 'guard') and '护盾' not in innate_provides:
+            innate_provides.append('护盾')
+        if innate_sk.get('category') == 'energy' and '充能' not in innate_provides:
+            innate_provides.append('充能')
+
+        provides = list(derived['provides']) + list(innate_provides)
+        # Classify signature needs: trigger/condition needs are required (unless natural combat condition);
+        # effect-only amplification needs (e.g. `push` -> `被挡住`) are optional bonus gains.
+        trig_cond_spec = {**spec, 'effects': []}
+        tc_derived = studio_specs.derive_tokens(trig_cond_spec, vocab)
+        tc_needs_set = set(tc_derived['needs'])
+        raw_sig_needs = list(derived['needs'])
+        needs: list[str] = []
+        needs_bonus: list[str] = []
+        needs_natural: list[str] = []
+
+        for tok in raw_sig_needs:
+            alts = _split_alts(tok)
+            if alts and all(a in NATURAL_NEED_TOKENS for a in alts):
+                needs_natural.append(tok)
+            elif tok in tc_needs_set:
+                needs.append(tok)
+            else:
+                needs_bonus.append(tok)
+
         for eid in eng_tags['provides']:
             if eid in ENGINE_PROVIDE_TOKEN:
                 provides.append(ENGINE_PROVIDE_TOKEN[eid])
+        # Engine amplification tags (rain/sun/wall from type/knockback) are optional bonus gains
+        # unless already required by the signature itself (e.g. Machamp's 被挡住|受控).
+        sig_need_alts = {alt for t in needs for alt in _split_alts(t)}
         for eid in eng_tags['needs']:
-            if eid in ENGINE_NEED_TOKEN:
-                needs.append(ENGINE_NEED_TOKEN[eid])
+            etok = ENGINE_NEED_TOKEN.get(eid)
+            if not etok:
+                continue
+            if etok in sig_need_alts:
+                continue
+            # If this unit itself already provides this engine (e.g. Ludicolo provides rain),
+            # no need to list it as an unmet bonus either.
+            if eid in eng_tags['provides']:
+                continue
+            needs_bonus.append(etok)
 
         # Include primary keyword token (if not already provided or needed)
         fam_kws = list(kw.FAMILY_AXES.get(final, ()))
@@ -335,9 +443,7 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             ktok = KEYWORD_TO_TOKEN.get(kword)
             if not ktok:
                 continue
-            # If the signature doesn't already mention this keyword token in needs, expose it as a tag provided
-            # when the unit's signature belongs to this keyword or produces marks/effects on it.
-            if kword == spec['keyword'] and ktok not in needs:
+            if kword == spec['keyword'] and ktok not in needs and ktok not in needs_natural:
                 provides.append(ktok)
 
         axis = kw.KEYWORDS[spec['keyword']]['axis']
@@ -353,13 +459,15 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
         types_zh = [TYPE_ZH.get(t, t) for t in types]
         type_colors = [TYPE_COLORS.get(t, axis_color) for t in types]
 
-        # Per-star learnable teaching machines & star-stage names (exact match to combat.Battle validation)
+        # Per-star learnable teaching machines, star-stage names & bonds (exact match to combat.Battle)
         learnable_by_star: dict[str, list[str]] = {}
         star_names: dict[str, str] = {}
+        bonds_by_star: dict[str, list[str]] = {}
         for st_lv in (1, 2, 3):
             eff_st = 1 if is_rare else st_lv
             st_piece = fam.make_piece(fid, eff_st, final)
             star_names[str(st_lv)] = st_piece.name
+            bonds_by_star[str(st_lv)] = list(arena_bonds.memberships(st_piece.species_id))
             learnable_by_star[str(st_lv)] = [
                 tid for tid in arena_tech_ids
                 if tech_mod.compatible_species(st_piece.species_id, tid, 'arena_v4')
@@ -378,6 +486,9 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             for r in kw.routes_for(final)
         ]
 
+        unit_axes = _uniq([kw.KEYWORDS[k]['axis'] for k in fam_kws if k in kw.KEYWORDS])
+        unit_groups = [f'axis:{ax}' for ax in unit_axes] + [f'bond:{bid}' for bid in arena_bonds.memberships(final)]
+
         pieces.append({
             'ref': f'unit:{final}',
             'kind': 'unit',
@@ -388,7 +499,12 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             'sprite': f'/demo/sprite/{final}.png',
             'tags': _uniq(types + fam_kws + [spec['keyword']]),
             'provides': _uniq(provides),
+            'innate_provides': _uniq(innate_provides),
             'needs': _uniq(needs),
+            'needs_bonus': _uniq(needs_bonus),
+            'needs_natural': _uniq(needs_natural),
+            'groups': unit_groups,
+            'group_identity': f'fam:{fid}',
             'engines_provides': list(eng_tags['provides']),
             'engines_needs': list(eng_tags['needs']),
             'spec_id': sid,
@@ -408,10 +524,13 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
                 'type_colors': type_colors,
                 'axis': axis,
                 'axis_name': axis_name,
+                'axes': unit_axes,
                 'keyword': spec['keyword'],
                 'keyword_name': kw_name,
+                'innate_skill_name': innate_sk['name'],
                 'learnable_by_star': learnable_by_star,
                 'star_names': star_names,
+                'bonds_by_star': bonds_by_star,
                 'routes': routes_meta,
             },
         })
@@ -426,13 +545,13 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
             'effects': eff_keys,
         })
 
-    # 5. All 18 teaching machines
+    # 5. All 18 teaching machines (with real Chinese effect descriptions, not placeholder copy)
     for row in tech_mod.catalog('arena_v4'):
         tid = row['id']
         t_kw = eng.TECHNIQUE_KEYWORDS.get(tid)
         t_tags = eng.TECHNIQUE_TAGS.get(tid, {})
         provides: list[str] = []
-        needs: list[str] = []
+        needs_bonus: list[str] = []
         if tid in eng.TECHNIQUE_MARKS:
             mark, _n = eng.TECHNIQUE_MARKS[tid]
             provides.append(f'层:{mark}')
@@ -443,19 +562,24 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
                 provides.append(ENGINE_PROVIDE_TOKEN[eid])
         for eid in t_tags.get('needs', ()):
             if eid in ENGINE_NEED_TOKEN:
-                needs.append(ENGINE_NEED_TOKEN[eid])
-        color = kw.AXES[kw.KEYWORDS[t_kw]['axis']]['color'] if t_kw in kw.KEYWORDS else '#646854'
+                needs_bonus.append(ENGINE_NEED_TOKEN[eid])
+        t_axis = kw.KEYWORDS[t_kw]['axis'] if t_kw in kw.KEYWORDS else None
+        color = kw.AXES[t_axis]['color'] if t_axis else '#646854'
         tm_cat = str(row.get('category') or tech_mod.category_of(tid) or 'support')
+        full_desc = str(row.get('description') or '')
+        eff_text = full_desc.split('【构筑】', 1)[0].strip() if '【构筑】' in full_desc else full_desc
         pieces.append({
             'ref': f'technique:{tid}',
             'kind': 'technique',
             'name': f"学习机·{row['name']}",
-            'subtitle': eng.TECHNIQUE_NOTES.get(tid) or (f"赋予〔{kw.KEYWORDS[t_kw]['name']}〕词条" if t_kw in kw.KEYWORDS else '技能机'),
+            'subtitle': eff_text[:90] if eff_text else (eng.TECHNIQUE_NOTES.get(tid) or '技能机'),
             'cost': 2,
             'color': color,
             'tags': _uniq([t_kw] if t_kw else []),
             'provides': _uniq(provides),
-            'needs': _uniq(needs),
+            'needs': [],
+            'needs_bonus': _uniq(needs_bonus),
+            'groups': [f'axis:{t_axis}'] if t_axis else [],
             'engines_provides': list(t_tags.get('provides', ())),
             'engines_needs': list(t_tags.get('needs', ())),
             'meta': {
@@ -464,32 +588,58 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
                 'category_zh': TM_CATEGORY_ZH.get(tm_cat, tm_cat),
                 'keyword': t_kw,
                 'keyword_name': kw.KEYWORDS[t_kw]['name'] if t_kw in kw.KEYWORDS else None,
+                'axis': t_axis,
                 'compatibility': row.get('compatibility') or '',
                 'learn_types': list(row.get('learn_types') or ()),
-                'description': str(row.get('description') or ''),
+                'effect_text': eff_text,
+                'description': full_desc,
             },
         })
 
-    # 6. All 18 mechanism items
-    for iid, idef in mi.MECH_ITEMS.items():
-        tok_row = MECH_ITEM_TOKENS.get(iid, {'provides': [], 'needs': []})
+    # 6. All 43 obtainable items (18 mechanism items + 25 normal items)
+    item_cat = items_mod.catalog('arena_v4')
+    obtainable_ordered = (
+        [iid for iid in mi.MECH_ITEMS if iid in item_cat]
+        + sorted(iid for iid in items_mod.obtainable('arena_v4') if iid not in mi.MECH_ITEMS and iid in item_cat)
+    )
+    for iid in obtainable_ordered:
+        idef = item_cat[iid]
+        is_mech = iid in mi.MECH_ITEMS
         is_treasure = bool(idef.get('treasure'))
+        tok_row = MECH_ITEM_TOKENS.get(iid) if is_mech else NORMAL_ITEM_TOKENS.get(iid)
+        tok_row = tok_row or {'provides': [], 'needs': [], 'needs_bonus': [], 'needs_natural': []}
+        full_desc = sup._item_description(iid)
+        item_kws = [k for k, _ in kw.ITEM_KEYWORDS.get(iid, ()) if k in kw.KEYWORDS]
+        item_axes = _uniq([kw.KEYWORDS[k]['axis'] for k in item_kws])
+        guide = mi.GUIDE.get(iid)
+        cat_zh = ('机制装备·秘宝' if is_treasure else '机制装备') if is_mech else '普通道具'
         pieces.append({
             'ref': f'item:{iid}',
             'kind': 'item',
             'name': f"装备·{idef['name']}",
-            'subtitle': str(idef.get('description', ''))[:64],
+            'subtitle': full_desc[:90] if full_desc else idef['name'],
             'cost': 2 if is_treasure else 1,
-            'color': '#b8923f' if is_treasure else '#5c7c6c',
-            'tags': ['treasure'] if is_treasure else ['mech_item'],
-            'provides': _uniq(tok_row['provides']),
-            'needs': _uniq(tok_row['needs']),
-            'engines_provides': [],
-            'engines_needs': ['wall'] if '被挡住' in tok_row['needs'] else [],
+            'color': '#b8923f' if is_treasure else ('#5c7c6c' if is_mech else '#6c7a89'),
+            'tags': _uniq((['treasure'] if is_treasure else (['mech_item'] if is_mech else ['normal_item'])) + item_kws),
+            'provides': _uniq(list(tok_row.get('provides') or [])),
+            'needs': _uniq(list(tok_row.get('needs') or [])),
+            'needs_bonus': _uniq(list(tok_row.get('needs_bonus') or [])),
+            'needs_natural': _uniq(list(tok_row.get('needs_natural') or [])),
+            'groups': [f'axis:{ax}' for ax in item_axes],
+            'engines_provides': ['rain'] if iid == 'damp_rock' else (['sun'] if iid == 'heat_rock' else []),
+            'engines_needs': ['wall'] if '被挡住' in (tok_row.get('needs') or []) else [],
             'meta': {
                 'item_id': iid,
+                'is_mech': is_mech,
+                'item_group': 'mech' if is_mech else 'normal',
                 'treasure': is_treasure,
-                'category_zh': '秘宝装备' if is_treasure else '机制装备',
+                'category_zh': cat_zh,
+                'description': full_desc,
+                'keywords': item_kws,
+                'keyword_names': [kw.KEYWORDS[k]['name'] for k in item_kws],
+                'axes': item_axes,
+                'guide_role': guide[0] if guide else None,
+                'guide_line': guide[1] if guide else None,
             },
         })
 
@@ -498,10 +648,11 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
         'kind': 'build_pool',
         'game': 'poketactics',
         'version': 'arena_v4',
-        'description': 'PokeTactics full arena_v4 build pool (73 units + 18 teaching machines + 18 mechanism items).',
+        'description': 'PokeTactics full arena_v4 build pool (73 units + 18 teaching machines + 43 obtainable items).',
         'tokens': tokens,
         'engines': engines,
         'reactions': reactions,
+        'groups': groups,
         'pieces': pieces,
         'existing_cores': existing_cores,
     }
@@ -589,6 +740,61 @@ def _rank_candidates(
     return len(rows), rows[:max_candidates]
 
 
+def _is_accessory_kind(kind: str) -> bool:
+    return kind in ('item', 'technique')
+
+
+def _resolve_need_tier(
+    need_raw: str,
+    piece: dict[str, Any],
+    token_defs: dict[str, dict[str, Any]],
+) -> str:
+    explicit = (piece.get('needTiers') or {}).get(need_raw)
+    if explicit in ('required', 'bonus', 'natural'):
+        return explicit
+    if need_raw in (piece.get('needsNatural') or ()):
+        return 'natural'
+    if need_raw in (piece.get('needsBonus') or ()):
+        return 'bonus'
+    exact_tier = (token_defs.get(need_raw) or {}).get('needTier')
+    if exact_tier in ('required', 'bonus', 'natural'):
+        return exact_tier
+    alts = _split_alts(need_raw)
+    if alts:
+        tiers = [
+            (piece.get('needTiers') or {}).get(a)
+            or (token_defs.get(a) or {}).get('needTier')
+            or 'required'
+            for a in alts
+        ]
+        if all(t == 'natural' for t in tiers):
+            return 'natural'
+        if all(t in ('bonus', 'natural') for t in tiers):
+            return 'bonus'
+    return 'required'
+
+
+def _collect_tiered_needs(
+    piece: dict[str, Any],
+    token_defs: dict[str, dict[str, Any]],
+) -> list[tuple[str, str]]:
+    seen: dict[str, str] = {}
+    rank = {'required': 3, 'bonus': 2, 'natural': 1}
+
+    def _add(tok: str, tier: str) -> None:
+        prev = seen.get(tok)
+        if not prev or rank[tier] > rank[prev]:
+            seen[tok] = tier
+
+    for tok in piece.get('needs') or ():
+        _add(tok, _resolve_need_tier(tok, piece, token_defs))
+    for tok in piece.get('needsBonus') or ():
+        _add(tok, (piece.get('needTiers') or {}).get(tok) or 'bonus')
+    for tok in piece.get('needsNatural') or ():
+        _add(tok, (piece.get('needTiers') or {}).get(tok) or 'natural')
+    return list(seen.items())
+
+
 def analyze_build_graph(
     pack: dict[str, Any],
     pool: dict[str, Any] | None = None,
@@ -650,7 +856,13 @@ def analyze_build_graph(
             'sprite': base.get('sprite'),
             'tags': list(base.get('tags') or []),
             'provides': _uniq(list(ov.get('provides') if ov.get('provides') is not None else (base.get('provides') or []))),
+            'innateProvides': _uniq(list(ov.get('innate_provides') if ov.get('innate_provides') is not None else (base.get('innate_provides') or []))),
             'needs': _uniq(list(ov.get('needs') if ov.get('needs') is not None else (base.get('needs') or []))),
+            'needsBonus': _uniq(list(ov.get('needs_bonus') if ov.get('needs_bonus') is not None else (base.get('needs_bonus') or []))),
+            'needsNatural': _uniq(list(ov.get('needs_natural') if ov.get('needs_natural') is not None else (base.get('needs_natural') or []))),
+            'needTiers': {**(base.get('need_tiers') or {}), **(ov.get('need_tiers') or {})},
+            'groups': _uniq(list(ov.get('groups') if ov.get('groups') is not None else (base.get('groups') or []))),
+            'groupIdentity': ov.get('group_identity') or base.get('group_identity'),
             'enginesProvides': _uniq(list(ov.get('engines_provides') or base.get('engines_provides') or [])),
             'enginesNeeds': _uniq(list(ov.get('engines_needs') or base.get('engines_needs') or [])),
             'specId': base.get('spec_id'),
@@ -690,8 +902,17 @@ def analyze_build_graph(
             derived = studio_specs.derive_tokens(matched_spec, vocab)
             eng_provs = [t for t in resolved['provides'] if _token_engine(t, token_defs)]
             eng_needs = [t for t in resolved['needs'] if _token_engine(t, token_defs)]
-            resolved['provides'] = _uniq(eng_provs + derived['provides'])
-            resolved['needs'] = _uniq(eng_needs + derived['needs'])
+            resolved['provides'] = _uniq(eng_provs + resolved['innateProvides'] + derived['provides'])
+            sig_req: list[str] = []
+            sig_nat: list[str] = []
+            for t in derived['needs']:
+                alts = _split_alts(t)
+                if alts and all(a in NATURAL_NEED_TOKENS for a in alts):
+                    sig_nat.append(t)
+                else:
+                    sig_req.append(t)
+            resolved['needs'] = _uniq(eng_needs + sig_req)
+            resolved['needsNatural'] = _uniq(sig_nat)
         pieces.append(resolved)
 
     for att_ref, owner_ref in pending_attached:
@@ -716,7 +937,13 @@ def analyze_build_graph(
             'attachedTo': owner_ref,
             'tags': list(base.get('tags') or []),
             'provides': _uniq(list(base.get('provides') or [])),
+            'innateProvides': _uniq(list(base.get('innate_provides') or [])),
             'needs': _uniq(list(base.get('needs') or [])),
+            'needsBonus': _uniq(list(base.get('needs_bonus') or [])),
+            'needsNatural': _uniq(list(base.get('needs_natural') or [])),
+            'needTiers': dict(base.get('need_tiers') or {}),
+            'groups': _uniq(list(base.get('groups') or [])),
+            'groupIdentity': base.get('group_identity'),
             'enginesProvides': _uniq(list(base.get('engines_provides') or [])),
             'enginesNeeds': _uniq(list(base.get('engines_needs') or [])),
             'specId': base.get('spec_id'),
@@ -731,7 +958,49 @@ def analyze_build_graph(
 
     piece_by_ref = {p['ref']: p for p in pieces}
     in_build_refs = set(piece_by_ref)
-    piece_pmaps = {p['ref']: _effective_provides(p['provides'], token_defs) for p in pieces}
+
+    # Identify mounted accessories (unit-bound techniques & items in v2)
+    mounted_refs: set[str] = set()
+    attachments_by_host: dict[str, list[dict[str, Any]]] = {}
+    for p in pieces:
+        att_to = p.get('attachedTo')
+        if att_to and att_to != p['ref'] and att_to in piece_by_ref:
+            mounted_refs.add(p['ref'])
+            attachments_by_host.setdefault(att_to, []).append(p)
+    top_level_pieces = [p for p in pieces if p['ref'] not in mounted_refs]
+
+    host_raw_provides: dict[str, list[str]] = {}
+    piece_pmaps: dict[str, dict[str, list[str]]] = {}
+    host_self_trigger_maps: dict[str, dict[str, list[str]]] = {}
+    host_tiered_needs: dict[str, list[tuple[str, str, bool]]] = {}
+    tier_rank = {'required': 3, 'bonus': 2, 'natural': 1}
+
+    for host in top_level_pieces:
+        atts = attachments_by_host.get(host['ref'], [])
+        combined_provs = _uniq(
+            list(host['provides'])
+            + list(host.get('innateProvides') or [])
+            + [tok for a in atts for tok in a['provides']]
+        )
+        host_raw_provides[host['ref']] = combined_provs
+        piece_pmaps[host['ref']] = _effective_provides(combined_provs, token_defs)
+        self_trig_toks = _uniq(
+            list(host.get('innateProvides') or [])
+            + [tok for a in atts for tok in a['provides']]
+        )
+        host_self_trigger_maps[host['ref']] = _effective_provides(self_trig_toks, token_defs)
+
+        merged_needs: dict[str, tuple[str, bool]] = {}
+        for tok, tier in _collect_tiered_needs(host, token_defs):
+            prev = merged_needs.get(tok)
+            if not prev or tier_rank[tier] > tier_rank[prev[0]]:
+                merged_needs[tok] = (tier, False)
+        for a in atts:
+            for tok, tier in _collect_tiered_needs(a, token_defs):
+                prev = merged_needs.get(tok)
+                if not prev or tier_rank[tier] > tier_rank[prev[0]]:
+                    merged_needs[tok] = (tier, True)
+        host_tiered_needs[host['ref']] = [(tok, info[0], info[1]) for tok, info in merged_needs.items()]
 
     def _summary(p: dict[str, Any]) -> dict[str, Any]:
         s: dict[str, Any] = {'ref': p['ref'], 'name': p['name'], 'kind': p['kind']}
@@ -739,7 +1008,7 @@ def analyze_build_graph(
             s['draft'] = True
         return s
 
-    # 2. Match providers -> resources -> consumers
+    # 2. Match providers -> resources -> consumers (cross-host edges; mounted accessories route via host)
     resources_acc: dict[str, dict[str, Any]] = {}
 
     def _ensure_res(tok: str) -> dict[str, Any]:
@@ -768,14 +1037,16 @@ def analyze_build_graph(
         piece_links.append({'from': frm, 'to': to, 'token': tok, 'via': via})
 
     missing_by_need: dict[str, dict[str, Any]] = {}
+    bonus_by_need: dict[str, dict[str, Any]] = {}
+    natural_by_need: dict[str, dict[str, Any]] = {}
 
-    for consumer in pieces:
-        for need_raw in consumer['needs']:
+    for consumer in top_level_pieces:
+        for need_raw, tier, from_att in host_tiered_needs.get(consumer['ref'], ()):
             alts = _split_alts(need_raw)
             matched_any = False
             for alt in alts:
                 matched_provs = []
-                for provider in pieces:
+                for provider in top_level_pieces:
                     if provider['ref'] == consumer['ref']:
                         continue
                     vias = piece_pmaps[provider['ref']].get(alt)
@@ -795,14 +1066,45 @@ def analyze_build_graph(
                             consumed_raw.add((provider['ref'], v))
                         _add_link(provider['ref'], consumer['ref'], alt, vias[0] if vias[0] != alt else None)
             if not matched_any:
-                mentry = missing_by_need.setdefault(
-                    need_raw,
-                    {'token': need_raw, 'alternatives': alts, 'needed_by': {}},
-                )
-                mentry['needed_by'][consumer['ref']] = _summary(consumer)
-                acc = _ensure_res(need_raw)
-                acc['consumers'][consumer['ref']] = _summary(consumer)
-                acc['missing'] = True
+                # Non-circular self-satisfaction (innate skill or mounted accessory; host provides for mounted accessory)
+                if from_att:
+                    self_map = _effective_provides(
+                        _uniq(list(consumer['provides']) + list(consumer.get('innateProvides') or [])),
+                        token_defs,
+                    )
+                else:
+                    self_map = host_self_trigger_maps[consumer['ref']]
+                self_matched = False
+                for alt in alts:
+                    svias = self_map.get(alt)
+                    if svias:
+                        self_matched = True
+                        for v in svias:
+                            consumed_raw.add((consumer['ref'], v))
+                if self_matched:
+                    continue
+
+                if tier == 'natural':
+                    nentry = natural_by_need.setdefault(
+                        need_raw,
+                        {'token': need_raw, 'alternatives': alts, 'needed_by': {}},
+                    )
+                    nentry['needed_by'][consumer['ref']] = _summary(consumer)
+                elif tier == 'bonus':
+                    bentry = bonus_by_need.setdefault(
+                        need_raw,
+                        {'token': need_raw, 'alternatives': alts, 'needed_by': {}},
+                    )
+                    bentry['needed_by'][consumer['ref']] = _summary(consumer)
+                else:
+                    mentry = missing_by_need.setdefault(
+                        need_raw,
+                        {'token': need_raw, 'alternatives': alts, 'needed_by': {}},
+                    )
+                    mentry['needed_by'][consumer['ref']] = _summary(consumer)
+                    acc = _ensure_res(need_raw)
+                    acc['consumers'][consumer['ref']] = _summary(consumer)
+                    acc['missing'] = True
 
     # 3. Reactions
     edges: list[dict[str, Any]] = []
@@ -821,7 +1123,7 @@ def analyze_build_graph(
             alts = _split_alts(req_tok)
             found: list[dict[str, Any]] = []
             seen_f: set[str] = set()
-            for provider in pieces:
+            for provider in top_level_pieces:
                 for alt in alts:
                     if piece_pmaps[provider['ref']].get(alt) and provider['ref'] not in seen_f:
                         seen_f.add(provider['ref'])
@@ -833,7 +1135,7 @@ def analyze_build_graph(
         if not missing_reqs:
             for req_tok in reaction['requires']:
                 for alt in _split_alts(req_tok):
-                    for provider in pieces:
+                    for provider in top_level_pieces:
                         vias = piece_pmaps[provider['ref']].get(alt)
                         if vias:
                             acc = _ensure_res(alt)
@@ -883,8 +1185,8 @@ def analyze_build_graph(
 
     # 4. Unconsumed providers (铺了没人收)
     unconsumed_by_tok: dict[str, dict[str, dict[str, Any]]] = {}
-    for p in pieces:
-        for raw in p['provides']:
+    for p in top_level_pieces:
+        for raw in host_raw_provides.get(p['ref'], ()):
             if (p['ref'], raw) not in consumed_raw:
                 unconsumed_by_tok.setdefault(raw, {})[p['ref']] = _summary(p)
     unconsumed_providers = []
@@ -1033,9 +1335,10 @@ def analyze_build_graph(
             in_deg[edge['to']] = in_deg.get(edge['to'], 0) + 1
             fed_tokens.setdefault(edge['to'], set()).add(edge['token'])
 
-    # 8. Core (核心)
-    payoffs = [p for p in pieces if in_deg[p['ref']] > 0]
-    core_pool = payoffs or [p for p in pieces if out_deg[p['ref']] > 0]
+    # 8. Core (核心 — items & techniques NEVER win core)
+    core_eligible = [p for p in top_level_pieces if not _is_accessory_kind(p['kind'])]
+    payoffs = [p for p in core_eligible if in_deg[p['ref']] > 0]
+    core_pool = payoffs or [p for p in core_eligible if out_deg[p['ref']] > 0]
     core = None
     if core_pool:
         best = sorted(
@@ -1084,10 +1387,33 @@ def analyze_build_graph(
             row['engine'] = eng_id
         missing_links.append(row)
 
-    # 10. Islands (孤岛)
+    bonus_needs = [
+        {
+            'token': tok,
+            'alternatives': bentry['alternatives'],
+            'label': _token_label(tok, token_defs),
+            'tier': 'bonus',
+            'neededBy': list(bentry['needed_by'].values()),
+            'summary': f"{' / '.join(p['name'] for p in bentry['needed_by'].values())} 可选吃〔{_token_label(tok, token_defs)}〕增益（非必需，不报缺环）",
+        }
+        for tok, bentry in sorted(bonus_by_need.items())
+    ]
+    natural_needs = [
+        {
+            'token': tok,
+            'alternatives': nentry['alternatives'],
+            'label': _token_label(tok, token_defs),
+            'tier': 'natural',
+            'neededBy': list(nentry['needed_by'].values()),
+            'summary': f"{' / '.join(p['name'] for p in nentry['needed_by'].values())} 依赖战斗自然条件〔{_token_label(tok, token_defs)}〕（无需制造者）",
+        }
+        for tok, nentry in sorted(natural_by_need.items())
+    ]
+
+    # 10. Islands (孤岛 — mounted accessories nest inside carrier, never standalone islands)
     islands = [
         {'piece': _summary(p), 'summary': f"「{p['name']}」和当前阵容没有任何联动边"}
-        for p in pieces
+        for p in top_level_pieces
         if in_deg[p['ref']] == 0 and out_deg[p['ref']] == 0
     ]
 
@@ -1095,12 +1421,33 @@ def analyze_build_graph(
     rare_tokens = sorted({r['token'] for r in resource_nodes if r['rare'] and r['status'] != 'unconsumed'})
     active_engines_set = {r['engine'] for r in resource_nodes if r.get('engine') and r['status'] == 'active'}
     missing_engines_set = {r['engine'] for r in resource_nodes if r.get('engine') and r['status'] == 'missing'}
-    for p in pieces:
-        for e in p['enginesProvides']:
-            if any(q['ref'] != p['ref'] and e in q['enginesNeeds'] for q in pieces):
+
+    def _has_required_eng_need(p: dict[str, Any], eid: str) -> bool:
+        tneeds = host_tiered_needs.get(p['ref'], ())
+        matching = [tier for tok, tier, _fa in tneeds if _token_engine(tok, token_defs) == eid]
+        if matching:
+            return any(t == 'required' for t in matching)
+        return eid in p['enginesNeeds']
+
+    for p in top_level_pieces:
+        atts = attachments_by_host.get(p['ref'], [])
+        p_eng_provs = _uniq(list(p['enginesProvides']) + [e for a in atts for e in a['enginesProvides']])
+        p_eng_needs = _uniq(list(p['enginesNeeds']) + [e for a in atts for e in a['enginesNeeds']])
+        for e in p_eng_provs:
+            if any(
+                q['ref'] != p['ref']
+                and (e in q['enginesNeeds'] or any(e in a['enginesNeeds'] for a in attachments_by_host.get(q['ref'], [])))
+                for q in top_level_pieces
+            ):
                 active_engines_set.add(e)
-        for e in p['enginesNeeds']:
-            if not any(q['ref'] != p['ref'] and e in q['enginesProvides'] for q in pieces):
+        for e in p_eng_needs:
+            if not _has_required_eng_need(p, e):
+                continue
+            if not any(
+                q['ref'] != p['ref']
+                and (e in q['enginesProvides'] or any(e in a['enginesProvides'] for a in attachments_by_host.get(q['ref'], [])))
+                for q in top_level_pieces
+            ):
                 missing_engines_set.add(e)
     missing_engines_set -= active_engines_set
     is_engine = bool(rare_tokens or active_engines_set or missing_engines_set)
@@ -1213,13 +1560,33 @@ def analyze_build_graph(
                 ),
             })
 
-    # 14. 3-column layered layout
-    connected = [p for p in pieces if in_deg[p['ref']] > 0 or out_deg[p['ref']] > 0]
+    # 14. 3-column layered layout (mounted accessories nest inside carrier `attachments`)
+    connected = [p for p in top_level_pieces if in_deg[p['ref']] > 0 or out_deg[p['ref']] > 0]
     pure_makers = sum(1 for p in connected if in_deg[p['ref']] == 0 and out_deg[p['ref']] > 0)
     pure_consumers = sum(1 for p in connected if in_deg[p['ref']] > 0 and out_deg[p['ref']] == 0)
     piece_nodes: list[dict[str, Any]] = []
     relay_idx = 0
     for p in pieces:
+        if p['ref'] in mounted_refs:
+            anode: dict[str, Any] = {
+                'ref': p['ref'],
+                'name': p['name'],
+                'kind': p['kind'],
+                'draft': p['draft'],
+                'role': 'attached',
+                'column': 'attached',
+                'inDegree': 0,
+                'outDegree': 0,
+                'isCore': False,
+                'provides': p['provides'],
+                'needs': p['needs'],
+            }
+            for opt in ('subtitle', 'cost', 'color', 'sprite', 'attachedTo'):
+                if p.get(opt) is not None:
+                    anode[opt] = p[opt]
+            piece_nodes.append(anode)
+            continue
+
         ind, outd = in_deg[p['ref']], out_deg[p['ref']]
         if ind == 0 and outd == 0:
             role, col = 'island', 'islands'
@@ -1240,6 +1607,19 @@ def analyze_build_graph(
                 col = 'makers'
             else:
                 col = 'consumers'
+        raw_atts = attachments_by_host.get(p['ref'], [])
+        attachments = [
+            {
+                'ref': a['ref'],
+                'name': a['name'],
+                'kind': a['kind'],
+                **({'subtitle': a['subtitle']} if a.get('subtitle') else {}),
+                **({'color': a['color']} if a.get('color') else {}),
+                'provides': a['provides'],
+                'needs': a['needs'],
+            }
+            for a in raw_atts
+        ]
         pnode: dict[str, Any] = {
             'ref': p['ref'],
             'name': p['name'],
@@ -1250,9 +1630,11 @@ def analyze_build_graph(
             'inDegree': ind,
             'outDegree': outd,
             'isCore': bool(core and core['piece']['ref'] == p['ref']),
-            'provides': p['provides'],
+            'provides': host_raw_provides.get(p['ref'], p['provides']),
             'needs': p['needs'],
         }
+        if attachments:
+            pnode['attachments'] = attachments
         for opt in ('subtitle', 'cost', 'color', 'sprite', 'star', 'route', 'technique', 'item', 'pos', 'attachedTo'):
             if p.get(opt) is not None:
                 pnode[opt] = p[opt]
@@ -1263,15 +1645,24 @@ def analyze_build_graph(
         if edge['kind'] == 'provides' and col_by_ref.get(edge['from']) == 'consumers':
             edge['kind'] = 'feedback'
 
+    # 15. Exact battle-aligned resonance & bonds group counts (P1-4)
+    import studio_unit_profiles as sup
+    team_groups = sup.compute_team_groups(pack)
+    groups_list = team_groups['groups']
+    active_groups = [g for g in groups_list if g['tierIndex'] > 0]
+
     diagnostics = {
         'core': core,
         'missingLinks': missing_links,
+        'bonusNeeds': bonus_needs,
+        'naturalNeeds': natural_needs,
         'islands': islands,
         'unconsumedProviders': unconsumed_providers,
         'cycles': cycles,
         'buildType': build_type,
         'chains': chains,
         'collisions': collisions,
+        'activeGroups': active_groups,
     }
     return {
         'schema_version': 1,
@@ -1294,6 +1685,8 @@ def analyze_build_graph(
             'islands': [n for n in piece_nodes if n['column'] == 'islands'],
             'reactions': reaction_nodes,
         },
+        'groups': groups_list,
+        'teamGroups': team_groups,
         'diagnostics': diagnostics,
     }
 

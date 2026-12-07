@@ -683,12 +683,14 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/studio/stages",
             "/api/studio/strength-sim",
             "/api/studio/migrate-pack",
+            "/api/studio/team-groups",
         ):
             import playtest as playtest_mod
             import studio_build_graph
             import studio_build_pack
             import studio_build_planner
             import studio_specs
+            import studio_unit_profiles
             data, err = self._read_json_post(max_bytes=256 * 1024)
             if err is not None:
                 return self._json(err[1], err[0], {"Cache-Control": "no-store"})
@@ -739,6 +741,12 @@ class Handler(SimpleHTTPRequestHandler):
                     if not isinstance(pack, dict):
                         raise ValueError("pack 必须为 build_pack 对象")
                     res = studio_build_pack.migrate_build_pack_to_v2(pack)
+                    return self._json({"ok": True, **res}, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/team-groups":
+                    pack = data.get("pack", data)
+                    if not isinstance(pack, dict):
+                        raise ValueError("pack 必须为 build_pack 对象")
+                    res = studio_unit_profiles.compute_team_groups(pack)
                     return self._json({"ok": True, **res}, 200, {"Cache-Control": "no-store"})
                 if parsed.path == "/api/studio/strength-sim":
                     if data.get("sync"):
@@ -949,6 +957,15 @@ class Handler(SimpleHTTPRequestHandler):
             payload["opponents"] = list(playtest_mod.OPPONENTS.values())
             payload["quick_allies"] = playtest_mod.QUICK_ALLIES
             return self._json(payload, 200, {"Cache-Control": "no-cache"})
+        elif parsed.path == "/api/studio/unit-profiles":
+            import studio_unit_profiles
+            unit_q = (qs.get("unit", [""])[0] or "").strip()
+            if unit_q:
+                prof = studio_unit_profiles.get_unit_profile(unit_q)
+                if prof is None:
+                    return self._json({"ok": False, "error": f"未找到宝可梦：{unit_q}"}, 404, {"Cache-Control": "no-cache"})
+                return self._json({"ok": True, "unit": prof}, 200, {"Cache-Control": "no-cache"})
+            return self._json(studio_unit_profiles.export_unit_profiles(), 200, {"Cache-Control": "no-cache"})
         elif parsed.path == "/api/studio/pool":
             import studio_build_graph
             import studio_build_planner

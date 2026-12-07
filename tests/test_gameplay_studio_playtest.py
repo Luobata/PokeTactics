@@ -231,7 +231,7 @@ class StudioHttpApiAndE2ETest(unittest.TestCase):
         with urlopen(self.base_url + '/studio', timeout=10) as resp:
             self.assertEqual(resp.status, 200)
             html = resp.read().decode('utf-8')
-            self.assertIn('玩法与构筑编辑器', html)
+            self.assertIn('宝可梦构筑台', html)
 
         status, vocab = self._get_json('/api/studio/vocab')
         self.assertEqual(status, 200)

@@ -1,4 +1,4 @@
-/* Vendored from game-kit/tools/studio/picker.css v0.2.1 (07f5ed7) */
+/* Vendored from game-kit/tools/studio/picker.css v0.3.0 (147b52d) */
 /* Unified Studio Picker & Modal / Mobile Bottom-Drawer Styles
  * Source: game-kit/tools/studio/picker.css (v0.2.0)
  * Harmonized with PokeTactics parchment + deep forest green + gold theme. */
@@ -691,6 +691,336 @@
   }
 
   .gk-pk-kbd-hint {
+    display: none;
+  }
+}
+
+/* ---- In-Build Inline Badge (v0.3.0) ---- */
+.gk-pk-inbuild {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #e1efe5;
+  border: 1px solid #26694a;
+  color: #1c5338;
+  white-space: nowrap;
+  flex: none;
+}
+
+.gk-pk-inbuild.sm {
+  font-size: 9.5px;
+  padding: 0 5px;
+}
+
+.gk-pk-item.is-in-build {
+  background: #f5fbf6;
+}
+
+/* ---- Persistent Master-Detail List (v0.3.0) ---- */
+.gk-plist {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--card, #faf4df);
+  border: 1px solid var(--line, #b9ad90);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.gk-pl-toolbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 6px;
+  background: var(--paper, #f2e8c9);
+  border-bottom: 1px solid var(--line, #b9ad90);
+}
+
+.gk-pl-search {
+  padding: 6px 28px 6px 28px;
+  font-size: 12.5px;
+}
+
+.gk-pl-modes,
+.gk-pl-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gk-pl-mode-btn,
+.gk-pl-filter-btn,
+.gk-pl-filter-reset {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line, #b9ad90);
+  background: var(--card-hi, #fffaf0);
+  color: var(--ink, #242830);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gk-pl-mode-btn.is-active,
+.gk-pl-filter-btn.is-active {
+  background: var(--green, #2d4a3d);
+  border-color: var(--green, #2d4a3d);
+  color: #fffaf0;
+}
+
+.gk-pl-filter-reset {
+  border-color: #c89635;
+  background: #fcf1cf;
+  color: #6b4506;
+}
+
+.gk-pl-tabs {
+  gap: 4px;
+}
+
+.gk-pl-tabs .gk-pk-tab {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.gk-pl-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gk-pl-nav-btn {
+  padding: 4px 8px;
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--line, #b9ad90);
+  background: var(--card-hi, #fffaf0);
+  color: var(--ink, #242830);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gk-pl-nav-btn:hover:not(:disabled) {
+  border-color: var(--green, #2d4a3d);
+  background: #fffdf8;
+}
+
+.gk-pl-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gk-pl-pos {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted, #646854);
+  font-variant-numeric: tabular-nums;
+}
+
+.gk-pl-list {
+  flex: 1 1 0;
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 6px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overscroll-behavior: contain;
+}
+
+.gk-pl-group-head {
+  top: -6px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.gk-pl-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-soft, #d9cfaf);
+  border-radius: 8px;
+  background: var(--card-hi, #fffaf0);
+  overflow: hidden;
+  transition: border-color 0.1s ease, background 0.1s ease;
+}
+
+.gk-pl-row:hover {
+  border-color: var(--green, #2d4a3d);
+  background: #f5eed8;
+}
+
+.gk-pl-row.is-selected {
+  border-color: var(--gold, #b8923f);
+  background: #fcf4dc;
+  box-shadow: inset 0 0 0 1px rgba(184, 146, 63, 0.45);
+}
+
+.gk-pl-row-main {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 6px 6px 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink, #242830);
+  text-align: left;
+  cursor: pointer;
+}
+
+.gk-pl-row-text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gk-pl-row-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.gk-pl-row-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink, #242830);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-pl-row-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gk-pl-sub-txt {
+  font-size: 10.5px;
+  color: var(--muted, #646854);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-pl-status-btn {
+  flex: none;
+  margin-right: 5px;
+  padding: 3px 6px;
+  min-height: 26px;
+  min-width: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft, #d9cfaf);
+  background: #f3ecda;
+  color: #646854;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gk-pl-status-btn.status-configured {
+  background: #f8eed4;
+  border-color: #b8923f;
+  color: #7a4e0f;
+}
+
+.gk-pl-status-btn.status-verified {
+  background: #e1efe5;
+  border-color: #26694a;
+  color: #1f5a3e;
+}
+
+.gk-pl-status-btn.status-issue {
+  background: #f9e7e0;
+  border-color: #9e3d30;
+  color: #9e3d30;
+}
+
+.gk-pl-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--paper, #f2e8c9);
+  border-top: 1px solid var(--line, #b9ad90);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--green, #2d4a3d);
+}
+
+.gk-pl-kbd {
+  font-size: 10px;
+  color: var(--muted, #646854);
+}
+
+/* ---- Build Graph Group Count Bar (v0.3.0) ---- */
+.gk-bg-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.gk-bg-group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #b9ad90);
+  background: #f3ecda;
+  color: var(--muted, #646854);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.gk-bg-group-pill.is-active {
+  border-color: var(--gk-grp-accent, #2d4a3d);
+  background: color-mix(in srgb, var(--gk-grp-accent, #2d4a3d) 14%, #fffdf8);
+  color: var(--ink, #242830);
+}
+
+.gk-bg-group-pill small {
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+@media (max-width: 640px) {
+  .gk-pl-nav-btn,
+  .gk-pl-status-btn {
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 12px;
+  }
+
+  .gk-pl-row-main {
+    min-height: 46px;
+    padding: 8px 6px 8px 10px;
+  }
+
+  .gk-pl-kbd {
     display: none;
   }
 }
