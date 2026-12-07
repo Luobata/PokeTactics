@@ -30,7 +30,17 @@ for _p in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'mockup
         sys.path.insert(0, str(_p))
 
 import studio_build_graph  # noqa: E402
+import studio_build_pack  # noqa: E402
 import studio_specs  # noqa: E402
+
+
+class RuleValidationError(ValueError):
+    """Structured team rule violation raised by unified legality validation (P0-5)."""
+
+    def __init__(self, errors: list[str], codes: list[str] | None = None):
+        self.errors = list(errors)
+        self.codes = list(codes or [])
+        super().__init__('；'.join(self.errors))
 
 PYTHON_BIN = '/usr/bin/python3' if Path('/usr/bin/python3').exists() else sys.executable
 
@@ -177,67 +187,9 @@ def _extract_star(entry: Any, *, is_rare: bool = False, default: int = 2) -> int
 
 
 def _parse_pack_entries(pack: Any) -> tuple[list[dict[str, Any]], list[str], list[str]]:
-    """Extract normalized unit entries [{ref, final, family_id, name, cost, star, rare}], techniques, items."""
-    import arena_families as fam
-    from data import pokedex
-
-    raw_items: list[Any] = []
-    if isinstance(pack, dict):
-        raw_items = list(pack.get('pieces') or [])
-    elif isinstance(pack, list):
-        raw_items = list(pack)
-
-    fmap = _family_map()
-    dex = pokedex()
-    units: list[dict[str, Any]] = []
-    techs: list[str] = []
-    items: list[str] = []
-    seen_units: set[int] = set()
-
-    for entry in raw_items:
-        ref = entry.get('ref', '') if isinstance(entry, dict) else str(entry)
-        text = str(ref).strip()
-        if text.startswith('technique:'):
-            tid = text[10:].strip()
-            if tid and tid not in techs:
-                techs.append(tid)
-            continue
-        if text.startswith('item:'):
-            iid = text[5:].strip()
-            if iid and iid not in items:
-                items.append(iid)
-            continue
-        if text.startswith('unit:'):
-            num_str = text[5:]
-        elif text.startswith('sig:'):
-            num_str = text[4:]
-        else:
-            num_str = text
-        try:
-            final = int(num_str)
-        except ValueError:
-            continue
-        if final not in fmap or final in seen_units:
-            continue
-        seen_units.add(final)
-        fid = fmap[final]
-        cost = int(fam.FAMILIES[fid][0])
-        is_rare = fid in fam.RARE
-        star = _extract_star(entry, is_rare=is_rare, default=2)
-        rec = dex.species_record(final)
-        units.append({
-            'ref': f'unit:{final}',
-            'final': final,
-            'family_id': fid,
-            'name': rec.get('name_zh') or str(final),
-            'cost': cost,
-            'star': star,
-            'rare': is_rare,
-            'role': fam.role_of(final),
-            'sprite': f'/demo/sprite/{final}.png',
-            'note': entry.get('note', '') if isinstance(entry, dict) else '',
-        })
-    return units, techs, items
+    """Extract normalized unit entries (including v2 route/technique/item/pos), loose techniques, loose items."""
+    parsed = studio_build_pack.parse_build_pack(pack, default_star=2)
+    return parsed['units'], parsed['loose_techs'], parsed['loose_items']
 
 
 def _min_level_for_cost(cost: int) -> int:
@@ -326,11 +278,15 @@ def estimate_feasibility(
     trials = max(20, min(200, int(trials)))
     target_round = max(4, min(35, int(target_round)))
 
-    units, _techs, _items = _parse_pack_entries(pack)
-    if not units:
+    rule_check = studio_build_pack.validate_build_rules(pack, allow_empty=True, check_star_pool=True)
+    parsed_pack = rule_check['parsed']
+    units = parsed_pack['units']
+    if not units and rule_check['ok']:
         return {
             'ok': True,
             'empty': True,
+            'rule_valid': True,
+            'rule_errors': [],
             'grade': 'easy',
             'grade_label': '尚未添加角色',
             'is_unrealistic': False,
@@ -351,17 +307,9 @@ def estimate_feasibility(
         core_ref = None
     recommended_stars = _recommend_stars(units, core_ref=core_ref)
 
-    # Check hard rule impossibilities
-    hard_issues: list[str] = []
+    # Unified hard rule validation (P0-5: legendaries, rare star, pop cap, duplicates, shared pool)
+    hard_issues: list[str] = list(rule_check['errors'])
     rare_units = [u for u in units if u['rare']]
-    if len(rare_units) > 1:
-        names = '、'.join(u['name'] for u in rare_units)
-        hard_issues.append(f'规则冲突：传说单位每队限 1 只，当前同时选择了 {len(rare_units)} 只（{names}）')
-    for u in rare_units:
-        if u['star'] > 1:
-            hard_issues.append(f'规则冲突：{u["name"]} 为 {u["cost"]} 费传说单位，不可升星（最高 1★）')
-    if len(units) > economy.pop_of(economy.MAX_LEVEL):
-        hard_issues.append(f'人口超限：当前 {len(units)} 名角色，超过满级（Lv{economy.MAX_LEVEL}）上限 {economy.pop_of(economy.MAX_LEVEL)} 人口')
 
     # Family demand accounting (handles shared families like Eevee / Tyrogue!)
     family_need: dict[int, int] = defaultdict(int)
@@ -373,12 +321,6 @@ def estimate_feasibility(
         family_need[u['family_id']] += copies
         family_units[u['family_id']].append(u)
 
-    for fid, need in family_need.items():
-        cap = fam.POOL_BY_COST.get(fam.FAMILIES[fid][0], 18)
-        if need > cap:
-            names = ' + '.join(f'{u["name"]}{u["star"]}★' for u in family_units[fid])
-            hard_issues.append(f'卡池不足：{names} 共享同一家族卡池，共需 {need} 张，但全池仅 {cap} 张')
-
     templates = fam.build_templates('families_v2')
     base_caps = fam.pool_caps('families_v2')
     families_by_cost: dict[int, int] = defaultdict(int)
@@ -389,7 +331,7 @@ def estimate_feasibility(
         (lv for lv in sorted(economy.LEVEL_POP) if economy.LEVEL_POP[lv] >= len(units)),
         economy.MAX_LEVEL,
     )
-    max_unit_cost = max(u['cost'] for u in units)
+    max_unit_cost = max((u['cost'] for u in units), default=1)
     min_required_level = max(pop_needed_lv, _min_level_for_cost(max_unit_cost))
     raw_card_gold = sum(u['cost'] * u['copies_needed'] for u in units)
     total_copies = sum(u['copies_needed'] for u in units)
@@ -417,7 +359,7 @@ def estimate_feasibility(
         bottlenecks = []
         for u in sorted(units, key=lambda x: (-x['star'], -x['cost'], x['final'])):
             reasons = []
-            if u['rare'] and u['star'] > 1:
+            if u['rare'] and (u.get('raw_star') or 1) > 1:
                 reasons.append('传说单位规则限制最高 1★')
             if u['rare'] and len(rare_units) > 1:
                 reasons.append('每队限 1 只传说单位')
@@ -442,6 +384,9 @@ def estimate_feasibility(
         return {
             'ok': True,
             'empty': False,
+            'rule_valid': False,
+            'rule_errors': hard_issues,
+            'error': '；'.join(hard_issues),
             'trials': 0,
             'seed': seed,
             'grade': 'unrealistic',
@@ -806,6 +751,8 @@ def estimate_feasibility(
     return {
         'ok': True,
         'empty': False,
+        'rule_valid': True,
+        'rule_errors': [],
         'trials': trials,
         'seed': seed,
         'grade': grade,
@@ -1090,8 +1037,9 @@ def generate_staged_plan(
     def _build_auto_stage(stage_id: str) -> list[dict[str, Any]]:
         sdef = STAGE_DEFS[stage_id]
         if stage_id == 'final':
-            out = [
-                {
+            out = []
+            for u in final_units:
+                row: dict[str, Any] = {
                     'ref': u['ref'],
                     'name': u['name'],
                     'cost': u['cost'],
@@ -1101,8 +1049,10 @@ def generate_staged_plan(
                     'transition': False,
                     'note': u.get('note', ''),
                 }
-                for u in final_units
-            ]
+                for opt in ('route', 'technique', 'item', 'pos'):
+                    if u.get(opt) is not None:
+                        row[opt] = u[opt]
+                out.append(row)
             for tid in final_techs:
                 bp = pool_by_ref.get(f'technique:{tid}')
                 if bp:
@@ -1135,6 +1085,8 @@ def generate_staged_plan(
         ranked = sorted(eligible, key=_elig_rank, reverse=True)
         picked_units: list[dict[str, Any]] = []
         kept_refs: set[str] = set()
+        mid_bound_techs = 0
+        mid_bound_items = 0
         for u in ranked[:target_n]:
             if stage_id == 'early':
                 s_star = 2 if (u['cost'] == 1 and u['star'] >= 3 and len(picked_units) == 0) else 1
@@ -1147,7 +1099,7 @@ def generate_staged_plan(
                     s_star = min(u['star'], 2)
                 else:
                     s_star = 1
-            picked_units.append({
+            row = {
                 'ref': u['ref'],
                 'name': u['name'],
                 'cost': u['cost'],
@@ -1156,7 +1108,17 @@ def generate_staged_plan(
                 'sprite': u['sprite'],
                 'transition': False,
                 'note': u.get('note', ''),
-            })
+            }
+            if s_star >= 2 and u.get('route'):
+                row['route'] = u['route']
+            if stage_id == 'mid':
+                if u.get('technique') and mid_bound_techs < 1:
+                    row['technique'] = u['technique']
+                    mid_bound_techs += 1
+                if u.get('item') and mid_bound_items < 1:
+                    row['item'] = u['item']
+                    mid_bound_items += 1
+            picked_units.append(row)
             kept_refs.add(u['ref'])
 
         # Fill remaining slots with smart low-cost transition units if high-cost final units were excluded
@@ -1167,17 +1129,19 @@ def generate_staged_plan(
             picked_units.append(sub)
             kept_refs.add(sub['ref'])
 
-        # Carry over 1 technique / 1 item in mid stage if present in final build
+        # Carry over 1 loose technique / 1 loose item in mid stage if not already bound on a unit
         extras: list[dict[str, Any]] = []
         if stage_id == 'mid':
-            for tid in final_techs[:1]:
-                bp = pool_by_ref.get(f'technique:{tid}')
-                if bp:
-                    extras.append({'ref': bp['ref'], 'name': bp['name'], 'cost': bp.get('cost', 2), 'star': 1, 'transition': False})
-            for iid in final_items[:1]:
-                bp = pool_by_ref.get(f'item:{iid}')
-                if bp:
-                    extras.append({'ref': bp['ref'], 'name': bp['name'], 'cost': bp.get('cost', 1), 'star': 1, 'transition': False})
+            if mid_bound_techs == 0:
+                for tid in final_techs[:1]:
+                    bp = pool_by_ref.get(f'technique:{tid}')
+                    if bp:
+                        extras.append({'ref': bp['ref'], 'name': bp['name'], 'cost': bp.get('cost', 2), 'star': 1, 'transition': False})
+            if mid_bound_items == 0:
+                for iid in final_items[:1]:
+                    bp = pool_by_ref.get(f'item:{iid}')
+                    if bp:
+                        extras.append({'ref': bp['ref'], 'name': bp['name'], 'cost': bp.get('cost', 1), 'star': 1, 'transition': False})
         return picked_units + extras
 
     stages_out: dict[str, dict[str, Any]] = {}
@@ -1197,7 +1161,7 @@ def generate_staged_plan(
                 star = _extract_star(raw, is_rare=is_rare, default=1 if sid == 'early' else 2)
                 if is_rare:
                     star = 1
-                stage_pieces.append({
+                row_st: dict[str, Any] = {
                     'ref': ref,
                     'name': bp.get('name') or (raw.get('name') if isinstance(raw, dict) else ref),
                     'cost': int(bp.get('cost') or 1),
@@ -1208,19 +1172,34 @@ def generate_staged_plan(
                     'replaces': raw.get('replaces') if isinstance(raw, dict) else None,
                     'transition_reason': raw.get('transition_reason') if isinstance(raw, dict) else None,
                     'note': raw.get('note', '') if isinstance(raw, dict) else '',
-                })
+                }
+                if isinstance(raw, dict):
+                    for opt in ('route', 'technique', 'item', 'pos'):
+                        if raw.get(opt) is not None:
+                            row_st[opt] = raw[opt]
+                stage_pieces.append(row_st)
             edited = True
         else:
             stage_pieces = _build_auto_stage(sid)
             edited = False
 
+        stage_pack_pieces = []
+        for p in stage_pieces:
+            sp_entry: dict[str, Any] = {'ref': p['ref']}
+            if p['ref'].startswith('unit:'):
+                sp_entry['star'] = p['star']
+                for opt in ('route', 'technique', 'item', 'pos'):
+                    if p.get(opt) is not None:
+                        sp_entry[opt] = p[opt]
+            stage_pack_pieces.append(sp_entry)
+
         stage_pack = {
-            'schema_version': 1,
+            'schema_version': 2,
             'kind': 'build_pack',
             'game': 'poketactics',
             'id': f'{pack.get("id", "build")}_{sid}',
             'name': f'{pack.get("name", "构筑")} · {sdef["label"]}',
-            'pieces': [{'ref': p['ref'], 'meta': {'star': p['star']}} for p in stage_pieces],
+            'pieces': stage_pack_pieces,
             'overrides': overrides,
         }
         analysis = _summarize_stage_graph(stage_pack, pool, vocab, sdef, final_core_ref, final_refs)
@@ -1439,6 +1418,44 @@ def _select_stage_opponents(
     return picked
 
 
+def resolve_stage_bot_opponent(
+    stage_id: str,
+    seed: int,
+    *,
+    archetype_filter: str = 'all',
+    team_a_size: int = 6,
+    match_index: int = 0,
+    sim_seed: int | None = None,
+    terrain_override: str | None = None,
+) -> dict[str, Any]:
+    """Deterministically resolve the EXACT same real-bot opponent snapshot & terrain as Strength Simulation.
+
+    When called with `match_index=0, sim_seed=seed`, the returned bot roster and terrain match
+    `run_strength_sim({'stage': stage_id, 'seed': seed, 'opponent_filter': archetype_filter})['stages'][stage_id]['matches'][0]`
+    bit-for-bit.
+    """
+    sid = stage_id if stage_id in STAGE_DEFS else 'final'
+    base_seed = seed if sim_seed is None else sim_seed
+    opps = _select_stage_opponents(sid, archetype_filter, match_index + 1, base_seed)
+    opp = opps[match_index]
+    stage_min_pop = STAGE_DEFS[sid]['recommended_pop']
+    opp_pop_target = max(stage_min_pop, max(1, int(team_a_size)))
+    opp_units = copy.deepcopy(opp['units'][:opp_pop_target])
+    terrain = terrain_override or SIM_TERRAINS[(seed + match_index) % len(SIM_TERRAINS)]
+    return {
+        'stage': sid,
+        'stage_label': STAGE_DEFS[sid]['label'],
+        'archetype': opp['archetype'],
+        'bot_name': opp['bot_name'],
+        'plan_name': opp['plan_name'],
+        'round_no': opp['round_no'],
+        'level': opp['level'],
+        'label': f"{opp['bot_name']} · {opp['plan_name']} (R{opp['round_no']} Lv{opp['level']})",
+        'terrain': terrain,
+        'units': opp_units,
+    }
+
+
 def wilson_ci(wins: float, n: int, z: float = 1.96) -> tuple[float, float]:
     """95% Wilson score confidence interval (clamped cleanly to [0, 1])."""
     if n <= 0:
@@ -1500,10 +1517,7 @@ def _run_sim_battle_in_worker(job: dict[str, Any]) -> dict[str, Any]:
     """Run one seeded arena_v4 battle inside an isolated subprocess worker."""
     import arena_depth
     import arena_families as fam
-    import arena_keywords as kw
     import combat
-    import items as items_mod
-    import techniques as tech_mod
 
     fmap = _family_map()
     team_a_spec = job['team_a']
@@ -1512,49 +1526,9 @@ def _run_sim_battle_in_worker(job: dict[str, Any]) -> dict[str, Any]:
     items_a = job.get('items_a') or []
     seed = int(job['seed'])
     terrain = str(job.get('terrain') or 'plain')
+    source_version = job.get('source_version', 2)
 
-    # Pre-count team A axes for deterministic arena_v4 star-up routes
-    axis_a: dict[str, int] = defaultdict(int)
-    for row in team_a_spec:
-        for kword in kw.FAMILY_AXES.get(int(row['final']), ()):
-            if kword in kw.KEYWORDS:
-                axis_a[kw.KEYWORDS[kword]['axis']] += 1
-
-    pieces_a = []
-    for row in team_a_spec:
-        final = int(row['final'])
-        fid = fmap[final]
-        star = 1 if fid in fam.RARE else max(1, min(3, int(row.get('star', 2))))
-        piece = fam.make_piece(fid, star, final)
-        mods = _auto_pick_route_mod(final, star, axis_a)
-        if mods:
-            piece.skill_mods = mods
-        pieces_a.append(piece)
-
-    comp_a: list[Any] = list(pieces_a)
-    if items_a:
-        valid_items = items_mod.catalog('arena_v4')
-        usable = [iid for iid in items_a if iid in valid_items]
-        for idx, iid in enumerate(usable[:len(comp_a)]):
-            comp_a[idx] = (comp_a[idx], iid)
-
-    learned_a: list[str | None] | None = None
-    if techs_a:
-        slots: list[str | None] = [None] * len(pieces_a)
-        for tid in techs_a:
-            for idx, piece in enumerate(pieces_a):
-                if slots[idx] is not None:
-                    continue
-                try:
-                    tech_mod.validate_learning(piece.species_id, tid, ruleset='arena_v4')
-                    slots[idx] = tid
-                    break
-                except (ValueError, KeyError):
-                    continue
-        if any(slots):
-            learned_a = slots
-
-    # Build Team B from real bot snapshot
+    # Build Team B from real bot snapshot first so formation can inspect opponent
     comp_b: list[Any] = []
     learned_b_list: list[str | None] = []
     for row in team_b_spec:
@@ -1570,7 +1544,21 @@ def _run_sim_battle_in_worker(job: dict[str, Any]) -> dict[str, Any]:
         learned_b_list.append(row.get('technique'))
     learned_b = learned_b_list if any(learned_b_list) else None
 
-    pos_a = arena_depth.formation(comp_a, 0, terrain, opponent=comp_b, ruleset='arena_v4')
+    # Resolve Team A with v2 unit-level bindings first, then v1 loose fallback & drop audit
+    loadout = studio_build_pack.resolve_team_loadout(
+        team_a_spec,
+        loose_techs=techs_a,
+        loose_items=items_a,
+        ruleset='arena_v4',
+        enable_routes=True,
+        source_version=source_version,
+        terrain=terrain,
+        comp_b=comp_b,
+        use_formation=True,
+    )
+    comp_a = loadout['comp_a']
+    learned_a = loadout['learned_a']
+    pos_a = loadout['positions_a']
     pos_b = arena_depth.formation(comp_b, 1, terrain, opponent=comp_a, ruleset='arena_v4')
 
     battle = combat.Battle(
@@ -1639,10 +1627,14 @@ def _run_sim_battle_in_worker(job: dict[str, Any]) -> dict[str, Any]:
         'survivors_a': int(res['survivors'].get(0, 0)),
         'survivors_b': int(res['survivors'].get(1, 0)),
         'duration': round(float(res['duration']), 2),
+        'duration_exact': round(float(res['duration']), 3),
         'opponent_label': job['opponent_label'],
         'opponent_archetype': job['opponent_archetype'],
         'opponent_plan_name': job['opponent_plan_name'],
         'opponent_team': team_b_spec,
+        'actual_loadout': loadout['actual_loadout'],
+        'dropped_accessories': loadout['dropped_accessories'],
+        'loadout_source': loadout['loadout_source'],
         'units': unit_rows,
         'ledger': ledger_rows,
     }
@@ -1783,6 +1775,7 @@ def _aggregate_strength_results(
                 'survivors_a': m['survivors_a'],
                 'survivors_b': m['survivors_b'],
                 'duration': m['duration'],
+                'duration_exact': m.get('duration_exact', m['duration']),
                 'opponent_label': m['opponent_label'],
                 'opponent_archetype': m['opponent_archetype'],
                 'opponent_plan_name': m['opponent_plan_name'],
@@ -1792,6 +1785,7 @@ def _aggregate_strength_results(
         ]
 
         smeta = stage_meta[sid]
+        sample_m = matches[0] if matches else {}
         stages_summary[sid] = {
             'stage': sid,
             'label': STAGE_DEFS[sid]['label'],
@@ -1807,6 +1801,9 @@ def _aggregate_strength_results(
             'avg_survivors': avg_surv_a,
             'avg_enemy_survivors': avg_surv_b,
             'avg_duration': avg_dur,
+            'actual_loadout': sample_m.get('actual_loadout', []),
+            'dropped_accessories': sample_m.get('dropped_accessories', []),
+            'loadout_source': sample_m.get('loadout_source', smeta.get('loadout_source', 'v2')),
             'unit_stats': unit_stats,
             'mechanic_contributions': mech_contribs[:8],
             'by_opponent': by_opponent,
@@ -1843,6 +1840,8 @@ def _aggregate_strength_results(
             extra_tip = f'；核心输出为 {top_u}' + (f'，关键机制贡献「{top_m}」' if top_m else '')
     diagnosis = '阶段强度曲线：' + ' → '.join(diag_parts) + extra_tip + '。'
 
+    primary_sid = 'final' if 'final' in stages_summary else (stage_ids[0] if stage_ids else None)
+    primary_stage = stages_summary.get(primary_sid) if primary_sid else {}
     return {
         'ok': True,
         'seed': seed,
@@ -1851,6 +1850,9 @@ def _aggregate_strength_results(
         'elapsed_ms': round(elapsed_ms, 1),
         'curve': curve,
         'stages': stages_summary,
+        'actual_loadout': primary_stage.get('actual_loadout', []),
+        'dropped_accessories': primary_stage.get('dropped_accessories', []),
+        'loadout_source': primary_stage.get('loadout_source', 'v2'),
         'diagnosis': diagnosis,
     }
 
@@ -1862,6 +1864,12 @@ def _prepare_strength_jobs(request: dict[str, Any]) -> tuple[list[str], dict[str
     opponent_filter = str(request.get('opponent_filter') or 'all')
     seed = max(0, min(2**32 - 1, int(request.get('seed', 2026))))
     battles_per_stage = max(6, min(48, int(request.get('battles_per_stage', 18 if stage_param == 'all' else 24))))
+
+    # P0-5: Unified legality check BEFORE launching any simulation workers
+    rule_check = studio_build_pack.validate_build_rules(pack, allow_empty=False, check_star_pool=True)
+    if not rule_check['ok']:
+        raise RuleValidationError(rule_check['errors'], rule_check['codes'])
+    root_source_version = rule_check['parsed']['source_version']
 
     plan = generate_staged_plan(pack, custom_stages=custom_stages if isinstance(custom_stages, dict) else None)
     stage_ids = list(STAGE_ORDER) if stage_param == 'all' else [stage_param if stage_param in STAGE_DEFS else 'final']
@@ -1877,13 +1885,24 @@ def _prepare_strength_jobs(request: dict[str, Any]) -> tuple[list[str], dict[str
 
     for s_idx, sid in enumerate(stage_ids):
         st = plan['stages'][sid]
-        u_entries, techs_a, items_a = _parse_pack_entries({'pieces': st['pieces']})
-        if not u_entries:
-            raise ValueError(f'{STAGE_DEFS[sid]["label"]}阶段至少需要 1 名角色才能进行强度模拟')
-        stage_meta[sid] = {'unit_count': len(u_entries)}
+        stage_check = studio_build_pack.validate_build_rules(
+            {'schema_version': root_source_version if root_source_version == 2 else 1, 'pieces': st['pieces']},
+            pop_cap=STAGE_DEFS[sid]['pop_cap'],
+            allow_empty=False,
+            check_star_pool=True,
+        )
+        if not stage_check['ok']:
+            raise RuleValidationError(
+                [f'{STAGE_DEFS[sid]["label"]}阶段{e}' for e in stage_check['errors']],
+                stage_check['codes'],
+            )
+        parsed_st = stage_check['parsed']
+        u_entries = parsed_st['units']
+        techs_a = parsed_st['loose_techs']
+        items_a = parsed_st['loose_items']
+        stage_meta[sid] = {'unit_count': len(u_entries), 'loadout_source': parsed_st['loadout_source']}
 
         # Match real bot opponent team population fairly against stage standard pop
-        # (if user under-fields below stage standard pop, they face full stage bots; if user fields 6+, match equal pop)
         stage_min_pop = STAGE_DEFS[sid]['recommended_pop']
         opp_pop_target = max(stage_min_pop, len(u_entries))
 
@@ -1897,7 +1916,20 @@ def _prepare_strength_jobs(request: dict[str, Any]) -> tuple[list[str], dict[str
                 'stage': sid,
                 'seed': b_seed,
                 'terrain': terrain,
-                'team_a': [{'final': u['final'], 'name': u['name'], 'star': u['star']} for u in u_entries],
+                'source_version': root_source_version,
+                'team_a': [
+                    {
+                        'ref': u['ref'],
+                        'final': u['final'],
+                        'name': u['name'],
+                        'star': u['star'],
+                        'route': u.get('route'),
+                        'technique': u.get('technique'),
+                        'item': u.get('item'),
+                        'pos': u.get('pos'),
+                    }
+                    for u in u_entries
+                ],
                 'techs_a': techs_a,
                 'items_a': items_a,
                 'team_b': opp_units,

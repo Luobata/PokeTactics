@@ -207,13 +207,13 @@
               </label>
             </div>
 
-            <!-- Roster slots with target star selectors -->
+            <!-- Roster slots with target star selectors & unit-level loadout slots (P0-2) -->
             <div class="st-roster-head">
-              <span>最终构筑阵容（每只可设 1★–3★ 目标星级，点击角色载入左侧编辑）</span>
+              <span>最终构筑阵容（每只可设星级 / 路线 / 技能机 / 道具，点击角色载入左侧编辑）</span>
               <small id="st-roster-count">0 / 6 角色</small>
             </div>
             <div id="st-roster-slots" class="st-roster-slots" aria-label="构筑阵容槽位"></div>
-            <div id="st-extras-strip" class="st-extras-strip" hidden aria-label="学习机与机制装备"></div>
+            <div id="st-extras-strip" class="st-extras-strip" hidden aria-label="未绑定学习机与机制装备"></div>
 
             <!-- Unified Custom Pool Picker launcher (replaces native <select>) -->
             <div class="st-pool-adder">
@@ -373,6 +373,12 @@
               </div>
               <div id="st-allies-chips" class="st-chip-group"></div>
             </div>
+
+            <!-- Inline rule/playtest error alert (P0-5) -->
+            <div id="st-arena-error" class="st-feas-alerts" hidden role="alert" style="margin-top:10px"></div>
+
+            <!-- Actual battle loadout & dropped-accessory audit (P0-1 / P0-2 / P0-3) -->
+            <div id="st-arena-loadout" class="st-loadout-audit" hidden aria-label="本场实际出战装配核对"></div>
 
             <!-- Multi-seed switcher -->
             <div id="st-seeds-bar" class="st-seeds-bar" hidden></div>

@@ -66,17 +66,22 @@ async function run() {
   const executablePath = findChromium();
   const browser = await chromium.launch({
     headless: true,
+    args: ["--no-proxy-server"],
     ...(executablePath ? { executablePath } : {}),
   });
 
   const errors = [];
+  let allowExpected400 = false;
   try {
     // ====================================================================== 1. Desktop 1440x900
     const ctxDesktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctxDesktop.newPage();
     page.on("pageerror", (e) => errors.push("desktop pageerror: " + e.message));
     page.on("console", (msg) => {
-      if (msg.type() === "error") errors.push("desktop console.error: " + msg.text());
+      if (msg.type() === "error") {
+        if (allowExpected400 && msg.text().includes("status of 400")) return;
+        errors.push("desktop console.error: " + msg.text());
+      }
     });
 
     await page.goto(baseUrl + "/studio?sig=68", { waitUntil: "networkidle", timeout: 25000 });
@@ -101,6 +106,206 @@ async function run() {
     if (!initialText || !initialText.includes("施法命中")) {
       throw new Error("Expected Machamp auto text, got: " + initialText);
     }
+
+    // 1.0 P0-3 Default opponent MUST be same-stage real bot (`bot:final`), and presets labeled 压力测试（全 3★ 预设）
+    const defaultOppText = await page.locator("#st-opponent-picker .gk-picker-trigger").textContent();
+    if (!defaultOppText || !defaultOppText.includes("同阶段真实机器人")) {
+      throw new Error("Expected default opponent to be 同阶段真实机器人 (bot:final), got: " + defaultOppText);
+    }
+    await page.locator("#st-opponent-picker .gk-picker-trigger").click();
+    await page.waitForSelector('[data-gk-picker-dialog="true"] .gk-pk-item', { timeout: 5000 });
+    const oppDialogText = await page.locator('[data-gk-picker-dialog="true"]').textContent();
+    if (!oppDialogText.includes("压力测试") || !oppDialogText.includes("全 3★") || !oppDialogText.includes("同阶段真实机器人")) {
+      throw new Error("Opponent picker missing stress-test / stage-bot labels: " + oppDialogText.slice(0, 300));
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+
+    // 1.1 P0-4 Verify all 4 official presets produce non-empty trace panel under default settings & test 0-trigger diagnostic card
+    for (const presetId of ["wall_slam_6", "missing_wall_demo", "rain_shock_6", "control_exec_6"]) {
+      await selectFromPickerField(page, "#st-build-preset-picker", presetId);
+      await page.waitForTimeout(150);
+      await page.click("#st-run");
+      await page.waitForFunction(
+        () => {
+          const btn = document.getElementById("st-play");
+          const traceBox = document.getElementById("st-trace-container");
+          return btn && !btn.disabled && traceBox && traceBox.textContent.trim().length > 0;
+        },
+        { timeout: 25000 },
+      );
+      const traceSummary = await page.evaluate(() => {
+        const box = document.getElementById("st-trace-container");
+        const items = box.querySelectorAll(".st-trace-item").length;
+        const zeroCard = box.querySelector(".st-zero-trigger-card");
+        return {
+          items,
+          hasZeroCard: Boolean(zeroCard),
+          zeroText: zeroCard ? zeroCard.textContent : "",
+          hasSwitchAll: Boolean(box.querySelector("[data-switch-trace-all]")),
+        };
+      });
+      if (traceSummary.items === 0 && !traceSummary.hasZeroCard) {
+        throw new Error(`Preset ${presetId} rendered empty trace panel!`);
+      }
+      if (presetId === "wall_slam_6" && traceSummary.hasZeroCard) {
+        if (!traceSummary.zeroText.includes("施法") || (!traceSummary.zeroText.includes("阵亡") && !traceSummary.zeroText.includes("存活"))) {
+          throw new Error("Zero-trigger card missing survival/cast info: " + traceSummary.zeroText);
+        }
+        if (shotDir) {
+          await page.locator("#st-trace-container").scrollIntoViewIfNeeded();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: path.join(shotDir, "p0-desktop-zero-trigger-1440.png"), fullPage: false });
+        }
+        if (traceSummary.hasSwitchAll) {
+          await page.locator("#st-trace-container [data-switch-trace-all]").first().click();
+          await page.waitForFunction(
+            () => document.querySelectorAll("#st-trace-container .st-trace-item").length > 0,
+            { timeout: 5000 },
+          );
+          // Switch back to default focus filter
+          await page.locator('[data-trace-filter="focus"]').click();
+        }
+      }
+    }
+
+    // 1.2 P0-2 Unit-level equipment slots (technique with unlearnable grayed out & reason, item, route, v2 export & 1-to-1 playtest loadout audit)
+    await selectFromPickerField(page, "#st-build-preset-picker", "rain_shock_6");
+    await page.waitForSelector('#st-roster-slots [data-unit-tech="unit:272"]', { timeout: 10000 });
+    await page.waitForTimeout(300);
+    await page.locator("#st-roster-slots").scrollIntoViewIfNeeded();
+    await page.locator('#st-roster-slots [data-unit-tech="unit:272"]').click();
+    await page.waitForSelector('[data-gk-picker-dialog="true"] .gk-pk-item', { timeout: 5000 });
+    const ludiPickerInfo = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-gk-picker-dialog="true"]');
+      const rain = dlg.querySelector('[data-pk-value="rain_dance"]');
+      const eq = dlg.querySelector('[data-pk-value="earthquake"]');
+      const disabledNotes = [...dlg.querySelectorAll(".gk-pk-item.is-disabled .gk-pk-disabled-note")].map((el) => el.textContent.trim());
+      return {
+        rainEnabled: Boolean(rain) && !rain.classList.contains("is-disabled"),
+        eqDisabled: Boolean(eq) && eq.classList.contains("is-disabled"),
+        eqReason: eq?.querySelector(".gk-pk-disabled-note")?.textContent?.trim() || "",
+        disabledCount: disabledNotes.length,
+      };
+    });
+    if (!ludiPickerInfo.rainEnabled || !ludiPickerInfo.eqDisabled || !ludiPickerInfo.eqReason || ludiPickerInfo.disabledCount < 3) {
+      throw new Error("Unit technique picker learnability check failed: " + JSON.stringify(ludiPickerInfo));
+    }
+    if (shotDir) {
+      await page.click('[data-gk-picker-dialog="true"] [data-pk-group="locked"]');
+      await page.waitForTimeout(120);
+      await page.screenshot({ path: path.join(shotDir, "p0-desktop-tech-picker-1440.png"), fullPage: false });
+      await page.click('[data-gk-picker-dialog="true"] [data-pk-group="learnable"]');
+      await page.waitForTimeout(120);
+    }
+    await page.locator('[data-gk-picker-dialog="true"] [data-pk-value="rain_dance"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+    await page.waitForTimeout(250);
+
+    // Assign item `rally_whistle` & first star-up route to Ludicolo (`unit:272`)
+    await page.locator('#st-roster-slots [data-unit-item="unit:272"]').click();
+    await page.waitForSelector('[data-gk-picker-dialog="true"] [data-pk-value="rally_whistle"]', { timeout: 5000 });
+    await page.locator('[data-gk-picker-dialog="true"] [data-pk-value="rally_whistle"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+    await page.waitForTimeout(250);
+
+    await page.locator('#st-roster-slots [data-unit-route="unit:272"]').click();
+    await page.waitForSelector('[data-gk-picker-dialog="true"] .gk-pk-item', { timeout: 5000 });
+    await page.locator('[data-gk-picker-dialog="true"] .gk-pk-item:not([data-pk-value="__auto__"])').first().click();
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+    await page.waitForTimeout(250);
+
+    // Export build-pack.v2 JSON and verify unit-level bindings
+    await page.click("#st-build-export");
+    await page.waitForSelector('[data-gk-sheet="true"] .st-code', { timeout: 5000 });
+    const exportedBuildText = await page.locator('[data-gk-sheet="true"] .st-code').textContent();
+    const exportedBuild = JSON.parse(exportedBuildText);
+    if (exportedBuild.schema_version !== 2) {
+      throw new Error(`Expected exported build schema_version=2, got ${exportedBuild.schema_version}`);
+    }
+    const ludiPiece = exportedBuild.pieces.find((p) => p.ref === "unit:272");
+    if (!ludiPiece || ludiPiece.technique !== "rain_dance" || ludiPiece.item !== "rally_whistle" || !ludiPiece.route) {
+      throw new Error("Exported build-pack.v2 missing Ludicolo bindings: " + JSON.stringify(ludiPiece));
+    }
+    await page.click('[data-gk-sheet="true"] [data-gk-close]');
+    await page.waitForFunction(() => !document.querySelector('[data-gk-sheet="true"]'), { timeout: 5000 });
+
+    // Run Target Range playtest and verify `#st-arena-loadout` reflects exact Ludicolo bindings
+    await page.click("#st-run");
+    await page.waitForFunction(() => {
+      const box = document.getElementById("st-arena-loadout");
+      return box && !box.hidden && box.textContent.includes("求雨") && box.textContent.includes("号令哨");
+    }, { timeout: 25000 });
+    const auditLudiText = await page.locator('#st-arena-loadout [data-actual-unit="unit:272"]').textContent();
+    if (!auditLudiText.includes("求雨") || !auditLudiText.includes("号令哨") || !auditLudiText.includes("手选")) {
+      throw new Error("Loadout audit card missing Ludicolo exact bindings: " + auditLudiText);
+    }
+    if (shotDir) {
+      await page.locator("#st-roster-slots").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: path.join(shotDir, "p0-desktop-loadout-1440.png"), fullPage: false });
+      await page.locator("#st-arena-loadout").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: path.join(shotDir, "p0-desktop-audit-1440.png"), fullPage: false });
+    }
+
+    // 1.3 P0-5 Double-legendary interception (Mewtwo 150 + Mew 151) across feasibility, strength-sim, and playtest
+    // Also test Dragonite (`unit:149`) rest-only disabled reason on the way!
+    await page.click("#st-pool-open-btn");
+    await page.waitForSelector('[data-gk-picker-dialog="true"] [data-pk-search]', { timeout: 5000 });
+    for (const pickVal of ["unit:149", "unit:150", "unit:151"]) {
+      const q = pickVal === "unit:149" ? "快龙" : pickVal === "unit:150" ? "超梦" : "梦幻";
+      await page.fill('[data-gk-picker-dialog="true"] [data-pk-search]', q);
+      await page.waitForSelector(`[data-gk-picker-dialog="true"] [data-pk-value="${pickVal}"]`, { timeout: 5000 });
+      await page.locator(`[data-gk-picker-dialog="true"] [data-pk-value="${pickVal}"]`).first().click();
+      await page.waitForTimeout(100);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+    await page.waitForTimeout(300);
+
+    // Verify Dragonite's technique picker explains "仅可学睡觉"
+    await page.locator("#st-roster-slots").scrollIntoViewIfNeeded();
+    await page.locator('#st-roster-slots [data-unit-tech="unit:149"]').click();
+    await page.waitForSelector('[data-gk-picker-dialog="true"] .gk-pk-item', { timeout: 5000 });
+    const dragoniteText = await page.locator('[data-gk-picker-dialog="true"]').textContent();
+    if (!dragoniteText.includes("仅可学睡觉")) {
+      throw new Error("Expected Dragonite technique picker to show 仅可学睡觉 reason");
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+
+    // Wait for feasibility red alert on double legendary
+    await page.waitForFunction(
+      () => !document.getElementById("st-feas-hard").hidden && document.getElementById("st-feas-hard").textContent.includes("传说单位每队限 1 只"),
+      { timeout: 15000 },
+    );
+    allowExpected400 = true;
+    await page.click("#st-sim-run");
+    await page.waitForFunction(
+      () =>
+        document.getElementById("st-sim-results").textContent.includes("传说单位每队限 1 只") &&
+        !document.querySelector("#st-sim-results .st-sim-curve-svg"),
+      { timeout: 15000 },
+    );
+    await page.click("#st-run");
+    await page.waitForFunction(
+      () => !document.getElementById("st-arena-error").hidden && document.getElementById("st-arena-error").textContent.includes("传说单位每队限 1 只"),
+      { timeout: 15000 },
+    );
+    allowExpected400 = false;
+    if (shotDir) {
+      await page.locator("#st-arena-error").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: path.join(shotDir, "p0-desktop-rule-block-1440.png"), fullPage: false });
+    }
+
+    // Restore wall_slam_6 + sig:68 before continuing existing Phase 1-4 regression tests
+    await selectFromPickerField(page, "#st-build-preset-picker", "wall_slam_6");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#st-roster-slots .st-roster-slot.filled").length === 6 && document.getElementById("st-arena-error").hidden,
+      { timeout: 15000 },
+    );
 
     // 1A. Test Unified Custom Pool Picker: grouping, search in Chinese, colored tags, ZERO raw `层:burn`, keyboard nav
     await page.click('[data-pool-open="technique"]');
@@ -394,6 +599,28 @@ async function run() {
     }
     await mPage.click('[data-gk-picker-dialog="true"] [data-gk-close]');
     await mPage.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+
+    // Mobile P0-2 check: open unit-level technique slot on phone, verify disabled reason & assign without clipping/overflow
+    await mPage.waitForTimeout(300);
+    await mPage.locator("#st-roster-slots").scrollIntoViewIfNeeded();
+    await mPage.locator('#st-roster-slots [data-unit-tech="unit:68"]').click();
+    await mPage.waitForSelector('[data-gk-picker-dialog="true"] .gk-pk-item', { timeout: 5000 });
+    const mobileTechCheck = await mPage.evaluate(() => {
+      const dlg = document.querySelector('[data-gk-picker-dialog="true"]');
+      const disabledNotes = dlg.querySelectorAll(".gk-pk-item.is-disabled .gk-pk-disabled-note").length;
+      const roar = dlg.querySelector('[data-pk-value="roar"]');
+      return { disabledNotes, roarEnabled: Boolean(roar) && !roar.classList.contains("is-disabled") };
+    });
+    if (!mobileTechCheck.roarEnabled || mobileTechCheck.disabledNotes < 3) {
+      throw new Error("Mobile unit technique picker check failed: " + JSON.stringify(mobileTechCheck));
+    }
+    await mPage.locator('[data-gk-picker-dialog="true"] [data-pk-value="roar"]').click();
+    await mPage.waitForFunction(() => !document.querySelector('[data-gk-picker-dialog="true"]'), { timeout: 5000 });
+    if (shotDir) {
+      await mPage.locator("#st-roster-slots").scrollIntoViewIfNeeded();
+      await mPage.waitForTimeout(150);
+      await mPage.screenshot({ path: path.join(shotDir, "p0-mobile-loadout-390.png"), fullPage: false });
+    }
 
     // Remove condition and run target-range playtest on phone
     await mPage.locator("#st-cond-list button.danger").first().click();

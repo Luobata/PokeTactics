@@ -140,25 +140,24 @@ EXTRA_TOKENS: dict[str, dict[str, Any]] = {
 
 PRESET_BUILDS: list[dict[str, Any]] = [
     {
-        'schema_version': 1,
+        'schema_version': 2,
         'kind': 'build_pack',
         'game': 'poketactics',
         'id': 'wall_slam_6',
         'name': '钉墙推阵（6人）',
-        'pitch': '隆隆岩与大钢蛇立岩墙，怪力与吼叫打撞墙擒拿，配幸福蛋护航',
+        'pitch': '隆隆岩与大钢蛇立岩墙，怪力带吼叫打撞墙擒拿，配幸福蛋护航',
         'pieces': [
-            {'ref': 'unit:68', 'note': '怪力 · 墙角擒拿'},
+            {'ref': 'unit:68', 'note': '怪力 · 墙角擒拿', 'technique': 'roar'},
             {'ref': 'unit:76', 'note': '隆隆岩 · 立岩墙'},
             {'ref': 'unit:208', 'note': '大钢蛇 · 岩墙+拉拽'},
             {'ref': 'unit:248', 'note': '班基拉斯 · 岩墙前排'},
             {'ref': 'unit:40', 'note': '胖可丁 · 睡眠控场'},
             {'ref': 'unit:242', 'note': '幸福蛋 · 治疗护盾'},
-            {'ref': 'technique:roar', 'note': '学习机·吼叫'},
         ],
-        'playtest': {'opponent': 'preset:wall_clash', 'seed': 7, 'seeds': [7, 19, 42]},
+        'playtest': {'opponent': 'bot:final', 'stage': 'final', 'use_formation': True, 'seed': 7, 'seeds': [7, 19, 42]},
     },
     {
-        'schema_version': 1,
+        'schema_version': 2,
         'kind': 'build_pack',
         'game': 'poketactics',
         'id': 'missing_wall_demo',
@@ -169,28 +168,27 @@ PRESET_BUILDS: list[dict[str, Any]] = [
             {'ref': 'unit:130', 'note': '暴鲤龙 · 缺雨天'},
             {'ref': 'unit:59', 'note': '风速狗 · 灼烧前排'},
         ],
-        'playtest': {'opponent': 'dummy', 'seed': 7, 'seeds': [7, 19, 42]},
+        'playtest': {'opponent': 'bot:final', 'stage': 'final', 'use_formation': True, 'seed': 7, 'seeds': [7, 19, 42]},
     },
     {
-        'schema_version': 1,
+        'schema_version': 2,
         'kind': 'build_pack',
         'game': 'poketactics',
         'id': 'rain_shock_6',
         'name': '雨天感电队（6人）',
-        'pitch': '乐天河童与暴鲤龙开雨天，雷丘、电灯怪与水系联动打感电与充能',
+        'pitch': '乐天河童与暴鲤龙开雨天，雷丘带打雷配合电灯怪与水系打感电与充能',
         'pieces': [
             {'ref': 'unit:272', 'note': '乐天河童 · 下雨制造者'},
             {'ref': 'unit:130', 'note': '暴鲤龙 · 雨天前排'},
-            {'ref': 'unit:26', 'note': '雷丘 · 感电爆发'},
+            {'ref': 'unit:26', 'note': '雷丘 · 感电爆发', 'technique': 'thunder'},
             {'ref': 'unit:171', 'note': '电灯怪 · 破绽充能'},
             {'ref': 'unit:9', 'note': '水箭龟 · 远程水系'},
             {'ref': 'unit:134', 'note': '水伊布 · 续航护盾'},
-            {'ref': 'technique:thunder', 'note': '学习机·打雷'},
         ],
-        'playtest': {'opponent': 'preset:weather_duel', 'seed': 7, 'seeds': [7, 19, 42]},
+        'playtest': {'opponent': 'bot:final', 'stage': 'final', 'use_formation': True, 'seed': 7, 'seeds': [7, 19, 42]},
     },
     {
-        'schema_version': 1,
+        'schema_version': 2,
         'kind': 'build_pack',
         'game': 'poketactics',
         'id': 'control_exec_6',
@@ -204,7 +202,7 @@ PRESET_BUILDS: list[dict[str, Any]] = [
             {'ref': 'unit:31', 'note': '尼多后 · 剧毒前排'},
             {'ref': 'unit:242', 'note': '幸福蛋 · 治疗护盾'},
         ],
-        'playtest': {'opponent': 'preset:control_squad', 'seed': 7, 'seeds': [7, 19, 42]},
+        'playtest': {'opponent': 'bot:final', 'stage': 'final', 'use_formation': True, 'seed': 7, 'seeds': [7, 19, 42]},
     },
 ]
 
@@ -311,6 +309,7 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
     existing_cores: list[dict[str, Any]] = []
 
     # 4. All 73 units
+    arena_tech_ids = list(tech_mod.ids_for('arena_v4'))
     for final in sorted(sg.SIGNATURES):
         sid = f'sig:{final}'
         spec = specs[sid]
@@ -354,6 +353,31 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
         types_zh = [TYPE_ZH.get(t, t) for t in types]
         type_colors = [TYPE_COLORS.get(t, axis_color) for t in types]
 
+        # Per-star learnable teaching machines & star-stage names (exact match to combat.Battle validation)
+        learnable_by_star: dict[str, list[str]] = {}
+        star_names: dict[str, str] = {}
+        for st_lv in (1, 2, 3):
+            eff_st = 1 if is_rare else st_lv
+            st_piece = fam.make_piece(fid, eff_st, final)
+            star_names[str(st_lv)] = st_piece.name
+            learnable_by_star[str(st_lv)] = [
+                tid for tid in arena_tech_ids
+                if tech_mod.compatible_species(st_piece.species_id, tid, 'arena_v4')
+            ]
+        routes_meta = [
+            {
+                'id': r['id'],
+                'name': r['name'],
+                'two_name': r['two']['name'],
+                'two_text': r['two']['text'],
+                'three_name': r['three']['name'],
+                'three_text': r['three']['text'],
+                'axis': r['two']['axis'],
+                'keyword_name': r['two']['keyword_name'],
+            }
+            for r in kw.routes_for(final)
+        ]
+
         pieces.append({
             'ref': f'unit:{final}',
             'kind': 'unit',
@@ -386,6 +410,9 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
                 'axis_name': axis_name,
                 'keyword': spec['keyword'],
                 'keyword_name': kw_name,
+                'learnable_by_star': learnable_by_star,
+                'star_names': star_names,
+                'routes': routes_meta,
             },
         })
 
@@ -437,6 +464,9 @@ def export_build_pool(vocab: dict[str, Any] | None = None) -> dict[str, Any]:
                 'category_zh': TM_CATEGORY_ZH.get(tm_cat, tm_cat),
                 'keyword': t_kw,
                 'keyword_name': kw.KEYWORDS[t_kw]['name'] if t_kw in kw.KEYWORDS else None,
+                'compatibility': row.get('compatibility') or '',
+                'learn_types': list(row.get('learn_types') or ()),
+                'description': str(row.get('description') or ''),
             },
         })
 
@@ -589,9 +619,10 @@ def analyze_build_graph(
                 return True
         return False
 
-    # 1. Resolve pieces
+    # 1. Resolve pieces (supporting both build-pack.v1 and v2 unit-bound technique/item)
     pieces: list[dict[str, Any]] = []
     seen_refs: set[str] = set()
+    pending_attached: list[tuple[str, str]] = []
     for entry in pack.get('pieces') or []:
         if isinstance(entry, str):
             ref, ov = entry, {}
@@ -603,6 +634,11 @@ def analyze_build_graph(
             continue
         seen_refs.add(ref)
         base = pool_by_ref.get(ref) or {}
+        tech_raw = ov.get('technique')
+        item_raw = ov.get('item')
+        tech_id = (str(tech_raw).strip()[10:] if str(tech_raw).strip().startswith('technique:') else str(tech_raw).strip()) if isinstance(tech_raw, str) and tech_raw.strip() else None
+        item_id = (str(item_raw).strip()[5:] if str(item_raw).strip().startswith('item:') else str(item_raw).strip()) if isinstance(item_raw, str) and item_raw.strip() else None
+
         resolved: dict[str, Any] = {
             'ref': ref,
             'kind': ov.get('kind') or base.get('kind') or 'other',
@@ -626,6 +662,19 @@ def analyze_build_graph(
             'inPool': bool(base),
             'meta': {**(base.get('meta') or {}), **(ov.get('meta') or {})},
         }
+        if ov.get('star') is not None:
+            resolved['star'] = ov['star']
+        if ov.get('route') is not None:
+            resolved['route'] = ov['route']
+        if tech_id is not None:
+            resolved['technique'] = tech_id
+            pending_attached.append((f'technique:{tech_id}', ref))
+        if item_id is not None:
+            resolved['item'] = item_id
+            pending_attached.append((f'item:{item_id}', ref))
+        if ov.get('pos') is not None:
+            resolved['pos'] = ov['pos']
+
         matched_spec = next((sp for sp in inline_specs if _spec_matches_piece(sp, resolved)), None)
         if matched_spec:
             resolved['draft'] = True
@@ -644,6 +693,41 @@ def analyze_build_graph(
             resolved['provides'] = _uniq(eng_provs + derived['provides'])
             resolved['needs'] = _uniq(eng_needs + derived['needs'])
         pieces.append(resolved)
+
+    for att_ref, owner_ref in pending_attached:
+        if att_ref in seen_refs:
+            existing = next((p for p in pieces if p['ref'] == att_ref), None)
+            if existing and not existing.get('attachedTo'):
+                existing['attachedTo'] = owner_ref
+            continue
+        base = pool_by_ref.get(att_ref)
+        if not base:
+            continue
+        seen_refs.add(att_ref)
+        pieces.append({
+            'ref': att_ref,
+            'kind': base.get('kind') or 'other',
+            'name': base.get('name') or att_ref,
+            'subtitle': base.get('subtitle'),
+            'note': None,
+            'cost': base.get('cost'),
+            'color': base.get('color'),
+            'sprite': base.get('sprite'),
+            'attachedTo': owner_ref,
+            'tags': list(base.get('tags') or []),
+            'provides': _uniq(list(base.get('provides') or [])),
+            'needs': _uniq(list(base.get('needs') or [])),
+            'enginesProvides': _uniq(list(base.get('engines_provides') or [])),
+            'enginesNeeds': _uniq(list(base.get('engines_needs') or [])),
+            'specId': base.get('spec_id'),
+            'core': base.get('core'),
+            'trigger': base.get('trigger'),
+            'conditions': list(base.get('conditions') or []) if base.get('conditions') is not None else None,
+            'effects': list(base.get('effects') or []) if base.get('effects') is not None else None,
+            'draft': False,
+            'inPool': True,
+            'meta': {**(base.get('meta') or {}), 'attachedTo': owner_ref},
+        })
 
     piece_by_ref = {p['ref']: p for p in pieces}
     in_build_refs = set(piece_by_ref)
@@ -1169,7 +1253,7 @@ def analyze_build_graph(
             'provides': p['provides'],
             'needs': p['needs'],
         }
-        for opt in ('subtitle', 'cost', 'color', 'sprite'):
+        for opt in ('subtitle', 'cost', 'color', 'sprite', 'star', 'route', 'technique', 'item', 'pos', 'attachedTo'):
             if p.get(opt) is not None:
                 pnode[opt] = p[opt]
         piece_nodes.append(pnode)

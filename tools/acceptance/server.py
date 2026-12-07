@@ -682,9 +682,11 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/studio/feasibility",
             "/api/studio/stages",
             "/api/studio/strength-sim",
+            "/api/studio/migrate-pack",
         ):
             import playtest as playtest_mod
             import studio_build_graph
+            import studio_build_pack
             import studio_build_planner
             import studio_specs
             data, err = self._read_json_post(max_bytes=256 * 1024)
@@ -732,6 +734,12 @@ class Handler(SimpleHTTPRequestHandler):
                         custom_stages=custom_stages if isinstance(custom_stages, dict) else None,
                     )
                     return self._json(res, 200, {"Cache-Control": "no-store"})
+                if parsed.path == "/api/studio/migrate-pack":
+                    pack = data.get("pack", data)
+                    if not isinstance(pack, dict):
+                        raise ValueError("pack 必须为 build_pack 对象")
+                    res = studio_build_pack.migrate_build_pack_to_v2(pack)
+                    return self._json({"ok": True, **res}, 200, {"Cache-Control": "no-store"})
                 if parsed.path == "/api/studio/strength-sim":
                     if data.get("sync"):
                         res = studio_build_planner.run_strength_sim(data)
@@ -742,6 +750,12 @@ class Handler(SimpleHTTPRequestHandler):
                 result = playtest_mod.run_playtest(data)
                 status = 200 if result.get("ok") else 400
                 return self._json(result, status, {"Cache-Control": "no-store"})
+            except studio_build_planner.RuleValidationError as exc:
+                return self._json(
+                    {"ok": False, "rule_valid": False, "rule_errors": exc.errors, "error": str(exc)},
+                    400,
+                    {"Cache-Control": "no-store"},
+                )
             except (ValueError, KeyError, TypeError) as exc:
                 return self._json({"ok": False, "error": str(exc)}, 400, {"Cache-Control": "no-store"})
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
