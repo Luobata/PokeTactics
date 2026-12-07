@@ -35,7 +35,7 @@ class BuildPoolAndGraphTest(unittest.TestCase):
             by_kind[p['kind']] = by_kind.get(p['kind'], 0) + 1
         self.assertEqual(by_kind.get('unit'), 73)
         self.assertEqual(by_kind.get('technique'), 18)
-        self.assertEqual(by_kind.get('item'), 18)
+        self.assertEqual(by_kind.get('item'), 43)
         self.assertEqual(len(pool['reactions']), 10)
         self.assertEqual(len(pool['existing_cores']), 73)
         self.assertIn('岩墙', pool['tokens'])
@@ -135,7 +135,7 @@ class BuildPoolAndGraphTest(unittest.TestCase):
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/studio/pool', timeout=10) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
             self.assertTrue(data['ok'])
-            self.assertEqual(len(data['pool']['pieces']), 109)
+            self.assertEqual(len(data['pool']['pieces']), 134)
             self.assertGreaterEqual(len(data['presets']), 3)
 
             body = json.dumps({'pack': data['presets'][0]}).encode('utf-8')

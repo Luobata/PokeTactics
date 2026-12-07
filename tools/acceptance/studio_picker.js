@@ -1,4 +1,4 @@
-/* Vendored from game-kit/tools/studio/picker.ts v0.2.1 (07f5ed7) */
+/* Vendored from game-kit/tools/studio/picker.ts v0.3.0 (147b52d) */
 "use strict";
 (() => {
   var __defProp = Object.defineProperty;
@@ -7,18 +7,40 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
-  // tools/studio/picker.ts
+  // ../game-kit/tools/studio/picker.ts
   var picker_exports = {};
   __export(picker_exports, {
+    PICKER_REVIEW_STATUS_META: () => PICKER_REVIEW_STATUS_META,
+    PICKER_REVIEW_STATUS_ORDER: () => PICKER_REVIEW_STATUS_ORDER,
     STUDIO_PICKER_VERSION: () => STUDIO_PICKER_VERSION,
+    bindHorizontalSwipe: () => bindHorizontalSwipe,
+    cyclePickerReviewStatus: () => cyclePickerReviewStatus,
     filterPickerItems: () => filterPickerItems,
     groupPickerItems: () => groupPickerItems,
+    mountStudioPersistentList: () => mountStudioPersistentList,
     mountStudioPickerField: () => mountStudioPickerField,
     openStudioModal: () => openStudioModal,
     openStudioPicker: () => openStudioPicker,
-    resolvePickerTokenLabel: () => resolvePickerTokenLabel
+    resolvePickerTokenLabel: () => resolvePickerTokenLabel,
+    scorePickerItem: () => scorePickerItem
   });
-  var STUDIO_PICKER_VERSION = "0.2.1";
+  var STUDIO_PICKER_VERSION = "0.3.0";
+  var PICKER_REVIEW_STATUS_ORDER = [
+    "unseen",
+    "configured",
+    "verified",
+    "issue"
+  ];
+  var PICKER_REVIEW_STATUS_META = {
+    unseen: { label: "\u672A\u770B", glyph: "\xB7", tone: "neutral" },
+    configured: { label: "\u5DF2\u914D", glyph: "\u25D0", tone: "warn" },
+    verified: { label: "\u5DF2\u9A8C", glyph: "\u2713", tone: "ok" },
+    issue: { label: "\u6709\u95EE\u9898", glyph: "!", tone: "error" }
+  };
+  function cyclePickerReviewStatus(current) {
+    const idx = PICKER_REVIEW_STATUS_ORDER.indexOf(current ?? "unseen");
+    return PICKER_REVIEW_STATUS_ORDER[(idx + 1) % PICKER_REVIEW_STATUS_ORDER.length] ?? "unseen";
+  }
   function esc(v) {
     return String(v ?? "").replace(/[&<>"']/g, (c) => {
       const map = {
@@ -60,29 +82,88 @@
       rare: Boolean(direct?.rare)
     };
   }
+  function scorePickerItem(item, terms, options = {}) {
+    if (!terms.length) return 1;
+    const allowLowSingle = options.allowLowWeightSingleChar ?? false;
+    const label = item.label.toLowerCase();
+    const typeTexts = (item.typeBadges ?? []).map((b) => b.text.toLowerCase());
+    const costText = (item.costLabel ?? "").toLowerCase();
+    const subtitle = (item.subtitle ?? "").toLowerCase();
+    const primaryExtra = (item.primarySearch ?? "").toLowerCase();
+    const mediumParts = [
+      item.group.toLowerCase(),
+      (item.groupLabel ?? "").toLowerCase(),
+      (item.secondarySearch ?? "").toLowerCase(),
+      ...(item.provides ?? []).map((b) => b.text.toLowerCase()),
+      ...(item.needs ?? []).map((b) => b.text.toLowerCase()),
+      ...(item.metaBadges ?? []).map((b) => b.text.toLowerCase())
+    ].filter(Boolean);
+    const lowText = `${item.searchText ?? ""} ${item.value}`.toLowerCase();
+    let totalScore = 0;
+    for (const term of terms) {
+      let termScore = 0;
+      if (label === term) {
+        termScore = Math.max(termScore, 200);
+      } else if (label.startsWith(term)) {
+        termScore = Math.max(termScore, 155);
+      } else if (label.includes(term)) {
+        termScore = Math.max(termScore, 120);
+      }
+      for (const tt of typeTexts) {
+        if (tt === term) termScore = Math.max(termScore, 145);
+        else if (tt.includes(term)) termScore = Math.max(termScore, 100);
+      }
+      if (costText && (costText === term || costText.includes(term))) {
+        termScore = Math.max(termScore, 95);
+      }
+      if (subtitle && subtitle.includes(term)) {
+        termScore = Math.max(termScore, 85);
+      }
+      if (primaryExtra && primaryExtra.includes(term)) {
+        termScore = Math.max(termScore, 80);
+      }
+      if (termScore === 0) {
+        for (const mp of mediumParts) {
+          if (mp === term) {
+            termScore = Math.max(termScore, 55);
+            break;
+          }
+          if (mp.includes(term)) {
+            termScore = Math.max(termScore, 45);
+          }
+        }
+      }
+      if (termScore === 0 && (term.length >= 2 || allowLowSingle)) {
+        if (lowText.includes(term)) {
+          termScore = 15;
+        }
+      }
+      if (termScore === 0) return 0;
+      totalScore += termScore;
+    }
+    return totalScore;
+  }
   function filterPickerItems(items, query, activeGroup = "all") {
     const terms = String(query ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return items.filter((item) => {
-      if (activeGroup && activeGroup !== "all" && item.group !== activeGroup) {
-        return false;
+    const groupFiltered = items.filter(
+      (item) => !activeGroup || activeGroup === "all" || item.group === activeGroup
+    );
+    if (!terms.length) return groupFiltered;
+    const rankWith = (allowLowSingle) => {
+      const scored = [];
+      for (let i = 0; i < groupFiltered.length; i++) {
+        const item = groupFiltered[i];
+        const score = scorePickerItem(item, terms, { allowLowWeightSingleChar: allowLowSingle });
+        if (score > 0) scored.push({ item, score, idx: i });
       }
-      if (!terms.length) return true;
-      const parts = [
-        item.label,
-        item.subtitle ?? "",
-        item.group,
-        item.groupLabel ?? "",
-        item.costLabel ?? "",
-        item.searchText ?? "",
-        item.value,
-        ...(item.typeBadges ?? []).map((b) => b.text),
-        ...(item.provides ?? []).map((b) => b.text),
-        ...(item.needs ?? []).map((b) => b.text),
-        ...(item.metaBadges ?? []).map((b) => b.text)
-      ];
-      const haystack = parts.join(" ").toLowerCase();
-      return terms.every((t) => haystack.includes(t));
-    });
+      scored.sort((a, b) => b.score !== a.score ? b.score - a.score : a.idx - b.idx);
+      return scored.map((s) => s.item);
+    };
+    const strict = rankWith(false);
+    if (strict.length > 0 || terms.every((t) => t.length >= 2)) {
+      return strict;
+    }
+    return rankWith(true);
   }
   function groupPickerItems(items) {
     const map = /* @__PURE__ */ new Map();
@@ -282,8 +363,10 @@
             "gk-pk-item",
             isSel ? "is-selected" : "",
             isAct ? "is-active" : "",
+            item.inBuild ? "is-in-build" : "",
             item.disabled ? "is-disabled" : ""
           ].filter(Boolean).join(" ");
+          const inBuildHtml = item.inBuild ? `<span class="gk-pk-inbuild">${esc(item.inBuildLabel ?? "\u5DF2\u5728\u6784\u7B51\u4E2D")}</span>` : "";
           html.push(`<button type="button" role="option"
           class="${rowCls}"
           aria-selected="${isSel}"
@@ -299,6 +382,7 @@
               ${costHtml}
               ${typesHtml}
               ${metaHtml}
+              ${inBuildHtml}
               ${isSel ? `<span class="gk-pk-check" aria-label="\u5DF2\u9009">\u2713</span>` : ""}
             </span>
             ${item.subtitle ? `<span class="gk-pk-sub">${esc(item.subtitle)}</span>` : ""}
@@ -533,8 +617,511 @@
       }
     };
   }
+  function bindHorizontalSwipe(el, handlers) {
+    const threshold = handlers.threshold ?? 48;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let touchActive = false;
+    const finishGesture = (dx, dy, ev) => {
+      if (handlers.shouldHandle && !handlers.shouldHandle(ev)) return;
+      if (Math.abs(dx) >= threshold && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (dx < 0) handlers.onSwipeLeft();
+        else handlers.onSwipeRight();
+      }
+    };
+    const onTouchStart = (ev) => {
+      const t = ev.touches[0];
+      if (!t || ev.touches.length !== 1) return;
+      if (handlers.shouldHandle && !handlers.shouldHandle(ev)) return;
+      startX = t.clientX;
+      startY = t.clientY;
+      tracking = true;
+      touchActive = true;
+    };
+    const onTouchEnd = (ev) => {
+      if (!tracking) return;
+      tracking = false;
+      const t = ev.changedTouches[0];
+      if (!t) return;
+      finishGesture(t.clientX - startX, t.clientY - startY, ev);
+    };
+    let pActive = false;
+    let pId = -1;
+    let pStartX = 0;
+    let pStartY = 0;
+    const onPointerDown = (ev) => {
+      if (touchActive || ev.pointerType === "mouse") return;
+      if (handlers.shouldHandle && !handlers.shouldHandle(ev)) return;
+      pActive = true;
+      pId = ev.pointerId;
+      pStartX = ev.clientX;
+      pStartY = ev.clientY;
+    };
+    const onPointerUp = (ev) => {
+      if (!pActive || ev.pointerId !== pId) return;
+      pActive = false;
+      finishGesture(ev.clientX - pStartX, ev.clientY - pStartY, ev);
+    };
+    const onPointerCancel = () => {
+      pActive = false;
+    };
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("pointerdown", onPointerDown, { passive: true });
+    el.addEventListener("pointerup", onPointerUp, { passive: true });
+    el.addEventListener("pointercancel", onPointerCancel, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }
+  function isEditableEventTarget(target) {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    return target.isContentEditable;
+  }
+  function mountStudioPersistentList(container, options) {
+    let allItems = [...options.items];
+    let currentValue = options.value ?? null;
+    let query = "";
+    let activeGroup = options.initialGroup ?? "all";
+    let activeGroupMode = options.initialGroupMode ?? options.groupModes?.[0]?.id ?? "";
+    const filterValues = {};
+    for (const f of options.filters ?? []) {
+      filterValues[f.id] = f.defaultValue ?? "all";
+    }
+    let statusMap = { ...options.statusMap ?? {} };
+    for (const item of allItems) {
+      if (item.status && !statusMap[item.value]) {
+        statusMap[item.value] = item.status;
+      }
+    }
+    let visibleFlat = [];
+    const swipeCleanups = [];
+    const root = document.createElement("div");
+    root.className = "gk-plist";
+    root.dataset.gkPersistentList = "true";
+    const showSearch = options.showSearch !== false;
+    const showNav = options.showNavButtons !== false;
+    const showStatus = options.showStatusBadges !== false;
+    const showProgress = options.showProgress !== false;
+    const listboxId = `gk-pl-list-${Math.random().toString(36).slice(2, 9)}`;
+    root.innerHTML = `
+    <div class="gk-pl-toolbar">
+      ${showSearch ? `<div class="gk-pk-search-wrap gk-pl-search-wrap">
+              <span class="gk-pk-search-ico" aria-hidden="true">\u2315</span>
+              <input type="search" class="gk-pk-search gk-pl-search" data-pl-search autocomplete="off"
+                placeholder="${esc(options.placeholder ?? "\u641C\u540D\u79F0\u3001\u5C5E\u6027\u3001\u8D39\u7528\u6216\u673A\u5236\u2026")}"
+                aria-label="\u7B5B\u9009\u5217\u8868" aria-controls="${listboxId}">
+              <button type="button" class="gk-pk-clear" data-pl-clear hidden aria-label="\u6E05\u7A7A\u641C\u7D22">\xD7</button>
+            </div>` : ""}
+      <div class="gk-pl-modes" data-pl-modes hidden></div>
+      <div class="gk-pl-filters" data-pl-filters hidden></div>
+      <div class="gk-pk-tabs gk-pl-tabs" data-pl-tabs role="tablist" aria-label="\u5206\u7EC4\u7B5B\u9009" hidden></div>
+      ${showNav ? `<div class="gk-pl-nav">
+              <button type="button" class="gk-pl-nav-btn" data-pl-prev aria-label="\u4E0A\u4E00\u9879">\u2190 \u4E0A\u4E00\u53EA</button>
+              <span class="gk-pl-pos" data-pl-pos>0 / 0</span>
+              <button type="button" class="gk-pl-nav-btn" data-pl-next aria-label="\u4E0B\u4E00\u9879">\u4E0B\u4E00\u53EA \u2192</button>
+            </div>` : ""}
+    </div>
+    <div class="gk-pl-list" id="${listboxId}" data-pl-list role="listbox" aria-label="${esc(options.ariaLabel ?? "\u5B9D\u53EF\u68A6\u5E8F\u5217")}"></div>
+    ${showProgress ? `<footer class="gk-pl-footer">
+            <span class="gk-pl-progress" data-pl-progress>\u5DF2\u9A8C 0 / 0</span>
+            <span class="gk-pl-kbd" aria-hidden="true">J/K \xB7 \u2191\u2193 \u5207\u89D2</span>
+          </footer>` : ""}
+  `;
+    const searchInput = root.querySelector("[data-pl-search]");
+    const clearBtn = root.querySelector("[data-pl-clear]");
+    const modesEl = root.querySelector("[data-pl-modes]");
+    const filtersEl = root.querySelector("[data-pl-filters]");
+    const tabsEl = root.querySelector("[data-pl-tabs]");
+    const listEl = root.querySelector("[data-pl-list]");
+    const prevBtn = root.querySelector("[data-pl-prev]");
+    const nextBtn = root.querySelector("[data-pl-next]");
+    const posEl = root.querySelector("[data-pl-pos]");
+    const progressEl = root.querySelector("[data-pl-progress]");
+    const getItemStatus = (item) => statusMap[item.value] ?? item.status ?? "unseen";
+    const activeModeObj = () => options.groupModes?.find((m) => m.id === activeGroupMode) ?? options.groupModes?.[0];
+    const preparedItems = () => {
+      const mode = activeModeObj();
+      let list = allItems.map((item) => {
+        if (!mode) return item;
+        const g = mode.getGroup(item);
+        return { ...item, group: g.group, groupLabel: g.groupLabel };
+      });
+      if (mode?.compare) {
+        list = [...list].sort(mode.compare);
+      }
+      return list;
+    };
+    const applyFacetFilters = (items) => {
+      const defs = options.filters ?? [];
+      if (!defs.length) return items;
+      return items.filter((item) => {
+        for (const def of defs) {
+          const wanted = filterValues[def.id];
+          if (!wanted || wanted === "all") continue;
+          if (def.id === "status") {
+            if (getItemStatus(item) !== wanted) return false;
+            continue;
+          }
+          const tags = item.filterTags?.[def.id] ?? [];
+          if (!tags.includes(wanted)) return false;
+        }
+        return true;
+      });
+    };
+    const renderModes = () => {
+      const modes = options.groupModes ?? [];
+      modesEl.hidden = modes.length < 2;
+      if (modes.length < 2) return;
+      modesEl.innerHTML = modes.map(
+        (m) => `<button type="button" class="gk-pl-mode-btn${m.id === activeGroupMode ? " is-active" : ""}" data-pl-mode="${esc(m.id)}">${esc(m.label)}</button>`
+      ).join("");
+    };
+    const renderFilters = () => {
+      const defs = options.filters ?? [];
+      filtersEl.hidden = defs.length === 0;
+      if (!defs.length) return;
+      const anyActive = defs.some((d) => filterValues[d.id] && filterValues[d.id] !== "all");
+      const btns = defs.map((def) => {
+        const cur = filterValues[def.id] ?? "all";
+        const opt = def.options.find((o) => o.value === cur);
+        const isAct = cur !== "all";
+        const labelText = isAct ? `${def.label}:${opt?.label ?? cur}` : def.label;
+        return `<button type="button" class="gk-pl-filter-btn${isAct ? " is-active" : ""}" data-pl-filter-open="${esc(def.id)}">${esc(labelText)} \u25BE</button>`;
+      });
+      if (anyActive) {
+        btns.push(`<button type="button" class="gk-pl-filter-reset" data-pl-filter-reset>\u6E05\u7A7A\u7B5B\u9009</button>`);
+      }
+      filtersEl.innerHTML = btns.join("");
+    };
+    const renderGroupTabs = (itemsAfterFacets) => {
+      const groups = groupPickerItems(itemsAfterFacets);
+      const shouldShow = options.showGroupTabs !== false && groups.length >= 2;
+      tabsEl.hidden = !shouldShow;
+      if (!shouldShow) return;
+      if (activeGroup !== "all" && !groups.some((g) => g.group === activeGroup)) {
+        activeGroup = "all";
+      }
+      tabsEl.innerHTML = [
+        `<button type="button" role="tab" class="gk-pk-tab${activeGroup === "all" ? " is-active" : ""}" aria-selected="${activeGroup === "all"}" data-pl-group="all">\u5168\u90E8 <em>${itemsAfterFacets.length}</em></button>`,
+        ...groups.map(
+          (g) => `<button type="button" role="tab" class="gk-pk-tab${activeGroup === g.group ? " is-active" : ""}" aria-selected="${activeGroup === g.group}" data-pl-group="${esc(g.group)}">${esc(g.groupLabel)} <em>${g.items.length}</em></button>`
+        )
+      ].join("");
+    };
+    const updateProgressAndPos = () => {
+      const curIdx = visibleFlat.findIndex((it) => it.value === currentValue);
+      if (posEl) {
+        posEl.textContent = visibleFlat.length > 0 ? `${curIdx >= 0 ? curIdx + 1 : 0} / ${visibleFlat.length}` : "0 / 0";
+      }
+      if (prevBtn) prevBtn.disabled = visibleFlat.length <= 1;
+      if (nextBtn) nextBtn.disabled = visibleFlat.length <= 1;
+      if (progressEl) {
+        let verified = 0;
+        let configured = 0;
+        let issues = 0;
+        for (const it of allItems) {
+          const st = getItemStatus(it);
+          if (st === "verified") verified += 1;
+          else if (st === "configured") configured += 1;
+          else if (st === "issue") issues += 1;
+        }
+        const total = allItems.length;
+        const done = verified + configured;
+        const parts = [`\u8FDB\u5EA6 ${done}/${total}`, `\u5DF2\u9A8C ${verified}`];
+        if (issues > 0) parts.push(`\u6709\u95EE\u9898 ${issues}`);
+        progressEl.textContent = parts.join(" \xB7 ");
+      }
+    };
+    const scrollActiveIntoView = () => {
+      const activeRow = listEl.querySelector(".gk-pl-row.is-selected");
+      activeRow?.scrollIntoView({ block: "nearest" });
+    };
+    const renderList = (opts = {}) => {
+      const prepared = preparedItems();
+      const faceted = applyFacetFilters(prepared);
+      renderGroupTabs(faceted);
+      const filtered = filterPickerItems(faceted, query, activeGroup);
+      const sections = groupPickerItems(filtered);
+      visibleFlat = [];
+      sections.forEach((sec) => visibleFlat.push(...sec.items));
+      if (visibleFlat.length === 0) {
+        listEl.innerHTML = `<div class="gk-pk-empty">${esc(options.emptyText ?? "\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u5339\u914D\u9879")}</div>`;
+        updateProgressAndPos();
+        options.onVisibleChange?.(visibleFlat, allItems.length);
+        return;
+      }
+      const html = [];
+      for (const sec of sections) {
+        if (sections.length > 1 || activeGroup === "all") {
+          html.push(
+            `<div class="gk-pk-group-head gk-pl-group-head"><span>${esc(sec.groupLabel)}</span><small>${sec.items.length}</small></div>`
+          );
+        }
+        for (const item of sec.items) {
+          const isSel = item.value === currentValue;
+          const st = getItemStatus(item);
+          const stMeta = PICKER_REVIEW_STATUS_META[st];
+          const costHtml = item.costLabel ? `<span class="gk-pk-cost sm" data-cost-tier="${esc(item.costTier ?? 1)}">${esc(item.costLabel)}</span>` : "";
+          const typeHtml = (item.typeBadges ?? []).slice(0, 2).map((b) => renderBadgeHtml({ ...b, tone: b.tone ?? "type" })).join("");
+          const inBuildHtml = item.inBuild ? `<span class="gk-pk-inbuild sm">${esc(item.inBuildLabel ?? "\u5DF2\u5728\u6784\u7B51\u4E2D")}</span>` : "";
+          const statusBtnHtml = showStatus ? `<button type="button" class="gk-pl-status-btn status-${esc(st)}" data-pl-status-btn="${esc(item.value)}" title="\u9A8C\u6536\u72B6\u6001\uFF1A${esc(stMeta.label)}\uFF08\u70B9\u51FB\u5207\u6362\uFF09" aria-label="${esc(item.label)}\u72B6\u6001\uFF1A${esc(stMeta.label)}"><span class="gk-pl-status-glyph" aria-hidden="true">${esc(stMeta.glyph)}</span><span class="gk-pl-status-txt">${esc(stMeta.label)}</span></button>` : "";
+          html.push(`<div class="gk-pl-row${isSel ? " is-selected" : ""}${item.inBuild ? " is-in-build" : ""}" role="option" aria-selected="${isSel}" data-pl-value="${esc(item.value)}" style="--gk-pk-accent:${esc(item.accentColor || "#4e714f")}">
+          <button type="button" class="gk-pl-row-main" data-pl-pick="${esc(item.value)}">
+            <span class="gk-pk-bar" aria-hidden="true"></span>
+            ${renderAvatarHtml(item, "sm")}
+            <span class="gk-pl-row-text">
+              <span class="gk-pl-row-top">
+                <strong class="gk-pl-row-label">${esc(item.label)}</strong>
+                ${costHtml}
+                ${inBuildHtml}
+              </span>
+              <span class="gk-pl-row-sub">
+                ${typeHtml}
+                ${item.subtitle ? `<span class="gk-pl-sub-txt">${esc(item.subtitle)}</span>` : ""}
+              </span>
+            </span>
+          </button>
+          ${statusBtnHtml}
+        </div>`);
+        }
+      }
+      listEl.innerHTML = html.join("");
+      updateProgressAndPos();
+      if (opts.scroll) scrollActiveIntoView();
+      options.onVisibleChange?.(visibleFlat, allItems.length);
+    };
+    const selectValue = (value, opts = {}) => {
+      currentValue = value;
+      const item = visibleFlat.find((it) => it.value === value) ?? allItems.find((it) => it.value === value) ?? null;
+      const rows = listEl.querySelectorAll("[data-pl-value]");
+      rows.forEach((row) => {
+        const isSel = row.dataset.plValue === currentValue;
+        row.classList.toggle("is-selected", isSel);
+        row.setAttribute("aria-selected", String(isSel));
+      });
+      updateProgressAndPos();
+      if (opts.scroll) scrollActiveIntoView();
+      if (opts.notify && item) {
+        options.onSelect(item.value, item);
+      }
+      return item;
+    };
+    const stepBy = (delta) => {
+      if (!visibleFlat.length) return null;
+      const curIdx = visibleFlat.findIndex((it) => it.value === currentValue);
+      let nextIdx;
+      if (curIdx < 0) {
+        nextIdx = delta >= 0 ? 0 : visibleFlat.length - 1;
+      } else {
+        nextIdx = (curIdx + delta + visibleFlat.length) % visibleFlat.length;
+      }
+      const target = visibleFlat[nextIdx];
+      return selectValue(target.value, { scroll: true, notify: true });
+    };
+    const setStatus = (value, status, notify = true) => {
+      statusMap = { ...statusMap, [value]: status };
+      if (filterValues.status && filterValues.status !== "all") {
+        renderList();
+      } else {
+        const btn = listEl.querySelector(`[data-pl-status-btn="${CSS.escape(value)}"]`);
+        if (btn) {
+          const meta = PICKER_REVIEW_STATUS_META[status];
+          btn.className = `gk-pl-status-btn status-${status}`;
+          btn.title = `\u9A8C\u6536\u72B6\u6001\uFF1A${meta.label}\uFF08\u70B9\u51FB\u5207\u6362\uFF09`;
+          const glyphEl = btn.querySelector(".gk-pl-status-glyph");
+          const txtEl = btn.querySelector(".gk-pl-status-txt");
+          if (glyphEl) glyphEl.textContent = meta.glyph;
+          if (txtEl) txtEl.textContent = meta.label;
+        }
+        updateProgressAndPos();
+      }
+      if (notify) {
+        options.onStatusChange?.(value, status, { ...statusMap });
+      }
+    };
+    searchInput?.addEventListener("input", () => {
+      query = searchInput.value;
+      if (clearBtn) clearBtn.hidden = !query;
+      renderList();
+    });
+    clearBtn?.addEventListener("click", () => {
+      query = "";
+      if (searchInput) {
+        searchInput.value = "";
+        searchInput.focus();
+      }
+      clearBtn.hidden = true;
+      renderList();
+    });
+    modesEl.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-pl-mode]");
+      if (!btn?.dataset.plMode) return;
+      activeGroupMode = btn.dataset.plMode;
+      activeGroup = "all";
+      renderModes();
+      renderList({ scroll: true });
+    });
+    filtersEl.addEventListener("click", (ev) => {
+      const resetBtn = ev.target.closest("[data-pl-filter-reset]");
+      if (resetBtn) {
+        for (const def2 of options.filters ?? []) {
+          filterValues[def2.id] = "all";
+        }
+        renderFilters();
+        renderList({ scroll: true });
+        return;
+      }
+      const openBtn = ev.target.closest("[data-pl-filter-open]");
+      if (!openBtn?.dataset.plFilterOpen) return;
+      const def = (options.filters ?? []).find((d) => d.id === openBtn.dataset.plFilterOpen);
+      if (!def) return;
+      openStudioPicker({
+        title: `\u6309${def.label}\u7B5B\u9009`,
+        items: def.options.map((o) => ({
+          value: o.value,
+          label: o.label,
+          group: "filter",
+          groupLabel: def.label
+        })),
+        value: filterValues[def.id] ?? "all",
+        showGroupTabs: false,
+        showSearch: def.options.length > 8,
+        triggerEl: openBtn,
+        onSelect: (val) => {
+          filterValues[def.id] = val;
+          renderFilters();
+          renderList({ scroll: true });
+        }
+      });
+    });
+    tabsEl.addEventListener("click", (ev) => {
+      const tab = ev.target.closest("[data-pl-group]");
+      if (!tab?.dataset.plGroup) return;
+      activeGroup = tab.dataset.plGroup;
+      renderList({ scroll: true });
+    });
+    prevBtn?.addEventListener("click", () => {
+      stepBy(-1);
+    });
+    nextBtn?.addEventListener("click", () => {
+      stepBy(1);
+    });
+    listEl.addEventListener("click", (ev) => {
+      const statusBtn = ev.target.closest("[data-pl-status-btn]");
+      if (statusBtn?.dataset.plStatusBtn) {
+        ev.stopPropagation();
+        const val = statusBtn.dataset.plStatusBtn;
+        const cur = statusMap[val] ?? allItems.find((i) => i.value === val)?.status ?? "unseen";
+        setStatus(val, cyclePickerReviewStatus(cur), true);
+        return;
+      }
+      const pickBtn = ev.target.closest("[data-pl-pick]");
+      if (pickBtn?.dataset.plPick) {
+        selectValue(pickBtn.dataset.plPick, { scroll: false, notify: true });
+      }
+    });
+    const onKeyDown = (ev) => {
+      if (options.enableKeyboardShortcuts === false) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (isEditableEventTarget(ev.target)) return;
+      if (document.querySelector('[data-gk-picker-dialog="true"], [data-gk-sheet="true"]')) return;
+      if (options.keyboardActive && !options.keyboardActive()) return;
+      const k = ev.key;
+      if (k === "j" || k === "J" || k === "ArrowDown") {
+        ev.preventDefault();
+        stepBy(1);
+      } else if (k === "k" || k === "K" || k === "ArrowUp") {
+        ev.preventDefault();
+        stepBy(-1);
+      }
+    };
+    if (options.enableKeyboardShortcuts !== false) {
+      document.addEventListener("keydown", onKeyDown);
+    }
+    const attachSwipe = (el) => {
+      const off = bindHorizontalSwipe(el, {
+        onSwipeLeft: () => {
+          stepBy(1);
+        },
+        onSwipeRight: () => {
+          stepBy(-1);
+        }
+      });
+      swipeCleanups.push(off);
+      return off;
+    };
+    if (options.swipeTarget) {
+      attachSwipe(options.swipeTarget);
+    }
+    container.replaceChildren(root);
+    renderModes();
+    renderFilters();
+    renderList({ scroll: true });
+    return {
+      element: root,
+      getValue: () => currentValue,
+      setValue: (val, opts) => {
+        selectValue(val, opts);
+      },
+      setItems: (nextItems, opts) => {
+        allItems = [...nextItems];
+        for (const item of allItems) {
+          if (item.status && !statusMap[item.value]) {
+            statusMap[item.value] = item.status;
+          }
+        }
+        if (opts?.keepFilters === false) {
+          query = "";
+          if (searchInput) searchInput.value = "";
+          if (clearBtn) clearBtn.hidden = true;
+          activeGroup = "all";
+          for (const def of options.filters ?? []) {
+            filterValues[def.id] = "all";
+          }
+          renderFilters();
+        }
+        renderList({ scroll: false });
+      },
+      setStatus,
+      setStatusMap: (nextMap) => {
+        statusMap = { ...nextMap };
+        renderList({ scroll: false });
+      },
+      getStatusMap: () => ({ ...statusMap }),
+      getVisibleItems: () => [...visibleFlat],
+      setFilter: (filterId, val) => {
+        filterValues[filterId] = val;
+        renderFilters();
+        renderList({ scroll: true });
+      },
+      getFilters: () => ({ ...filterValues }),
+      setQuery: (nextQuery) => {
+        query = nextQuery;
+        if (searchInput) searchInput.value = nextQuery;
+        if (clearBtn) clearBtn.hidden = !nextQuery;
+        renderList({ scroll: false });
+      },
+      getQuery: () => query,
+      next: () => stepBy(1),
+      prev: () => stepBy(-1),
+      bindSwipe: attachSwipe,
+      destroy: () => {
+        document.removeEventListener("keydown", onKeyDown);
+        for (const off of swipeCleanups.splice(0)) off();
+        root.remove();
+      }
+    };
+  }
 
-  // tools/studio/picker-browser.ts
+  // ../game-kit/tools/studio/picker-browser.ts
   if (typeof window !== "undefined") {
     window.GameKitStudioPicker = picker_exports;
   }

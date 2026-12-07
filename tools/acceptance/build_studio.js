@@ -84,10 +84,48 @@
     frost: { label: "寒霜", color: "#4aa6cf" },
   };
 
+  const REVIEW_STATUS_STORAGE_KEY = "poketactics_studio_review_status_v1";
+
+  function loadReviewStatuses() {
+    try {
+      const raw = window.localStorage?.getItem(REVIEW_STATUS_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveReviewStatuses(map) {
+    try {
+      window.localStorage?.setItem(REVIEW_STATUS_STORAGE_KEY, JSON.stringify(map || {}));
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  }
+
   const state = {
     vocab: null,
     entries: [],
     entriesById: {},
+    unitProfiles: [],
+    unitProfilesByFinal: {},
+    axesGlossary: [],
+    bondsGlossary: [],
+    techniquesCatalog: [],
+    itemsCatalog: [],
+    rulesNotes: {},
+    reviewStatuses: loadReviewStatuses(),
+    // Draft specs: ONLY specs genuinely modified vs Python original (never false draft!)
+    draftSpecs: {},
+    // Layout & navigation tabs (shared focus & build, independent scroll memory)
+    activeTopTab: "workbench",
+    tabScroll: { workbench: 0, workshop: 0 },
+    mobileTab: "dex",
+    activeStudyTab: "overview",
+    activeVerifySeg: "graph",
+    forceAbCompare: false,
     fxRecipes: [],
     fxCatalog: [],
     fxStudioUrl: "http://127.0.0.1:4173",
@@ -110,6 +148,7 @@
       preset: null,
       opponent: null,
       simOpp: null,
+      unitList: null,
       activeModal: null,
       poolDialog: null,
     },
@@ -136,12 +175,17 @@
     buildId: "wall_slam_6",
     buildName: "钉墙推阵（6人）",
     buildPitch: "",
+    buildIsCustom: false,
     buildPieces: [],
     useBuildTeam: true,
     graphReport: null,
     graphTimer: null,
     graphSeq: 0,
     edgeFilter: null,
+    // P1-4: Real-time resonance & bonds
+    teamGroups: null,
+    teamGroupsTimer: null,
+    teamGroupsSeq: 0,
     // Phase 4: Feasibility, Staged Progression & Strength Sim
     feasReport: null,
     feasTargetRound: 20,
@@ -161,17 +205,187 @@
     simResult: null,
     simActiveStage: "final",
     simMatchFilter: "all",
+    mobileToastTimer: null,
   };
 
   function getPickerApi() {
     return window.GameKitStudioPicker || null;
   }
 
+  function isMobileLayout() {
+    return typeof window !== "undefined" && window.innerWidth <= 720;
+  }
+
   function setStatus(msg, tone = "") {
     const el = $("st-status");
-    if (!el) return;
-    el.textContent = msg;
-    el.className = "st-status" + (tone ? " " + tone : "");
+    if (el) {
+      el.textContent = msg;
+      el.className = "st-status" + (tone ? " " + tone : "");
+    }
+    const toast = $("st-mobile-toast");
+    if (toast && isMobileLayout()) {
+      toast.textContent = msg;
+      toast.className = "st-mobile-toast" + (tone ? " " + tone : "");
+      toast.hidden = false;
+      clearTimeout(state.mobileToastTimer);
+      if (!state.running && !state.simRunning && tone !== "error") {
+        state.mobileToastTimer = setTimeout(() => {
+          toast.hidden = true;
+        }, 4200);
+      }
+    }
+  }
+
+  function canonicalSpecSnapshot(spec) {
+    if (!spec) return "";
+    return JSON.stringify({
+      name: spec.name || "",
+      trigger: spec.trigger || {},
+      conditions: spec.conditions || [],
+      effects: spec.effects || [],
+      limits: spec.limits || {},
+      idea: spec.idea || "",
+      proposals: spec.proposals || [],
+    });
+  }
+
+  function isSpecModified(spec) {
+    if (!spec || !spec.id) return false;
+    const orig = state.entriesById[spec.id]?.spec;
+    if (!orig) return false;
+    if (canonicalSpecSnapshot(spec) !== canonicalSpecSnapshot(orig)) return true;
+    if (spec.text?.auto === false) {
+      const curOv = String(spec.text?.override || "").trim();
+      const origOv = String(orig.text?.override || orig.text?.rendered || "").trim();
+      if (curOv && curOv !== origOv) return true;
+    }
+    return false;
+  }
+
+  function hasAnyModifiedDraft() {
+    return Object.keys(state.draftSpecs).length > 0;
+  }
+
+  function syncDraftTracking() {
+    if (state.spec?.id) {
+      if (isSpecModified(state.spec)) {
+        state.draftSpecs[state.spec.id] = clone(state.spec);
+      } else {
+        delete state.draftSpecs[state.spec.id];
+      }
+    }
+    const count = Object.keys(state.draftSpecs).length;
+    const tabBadge = $("st-workshop-draft-badge");
+    if (tabBadge) {
+      tabBadge.hidden = count === 0;
+      tabBadge.textContent = `已改 ${count}`;
+    }
+    const verifyDraftPill = $("st-verify-draft-pill");
+    if (verifyDraftPill) {
+      verifyDraftPill.hidden = count === 0;
+    }
+    syncReplayCompareMode();
+  }
+
+  function syncReplayCompareMode() {
+    const pair = $("st-replay-pair");
+    const toggleBtn = $("st-toggle-ab");
+    const varTitle = $("st-var-pane-title");
+    const mobileAbTabs = $("st-mobile-ab-tabs");
+    if (!pair) return;
+    const hasMod = hasAnyModifiedDraft();
+    const useAb = hasMod || state.forceAbCompare;
+    pair.dataset.compareMode = useAb ? "ab" : "single";
+    if (toggleBtn) {
+      toggleBtn.textContent = useAb ? "切清爽单画布" : "切 A/B 对照";
+    }
+    if (varTitle) {
+      varTitle.textContent = useAb ? "B · 当前改版" : "当前阵容实战回放";
+    }
+    if (mobileAbTabs) {
+      mobileAbTabs.hidden = !useAb;
+    }
+  }
+
+  function updateWorkshopContextBar() {
+    const entry = state.entriesById[state.selectedId];
+    const lbl = $("st-wc-label");
+    const bld = $("st-wc-build");
+    if (lbl) {
+      const modTag = state.spec && isSpecModified(state.spec) ? "（含未保存改版）" : "";
+      lbl.textContent = entry ? `正在为〔${entry.owner_name}〕改机制${modTag}` : "机制工坊";
+    }
+    if (bld) {
+      const uCount = buildUnitPieces().length;
+      bld.textContent = `验证阵容：${state.buildName || "自定义构筑"}（${uCount}人）`;
+    }
+  }
+
+  function switchTopTab(tab) {
+    if (tab !== "workbench" && tab !== "workshop") return;
+    if (state.activeTopTab !== tab) {
+      state.tabScroll[state.activeTopTab] = window.scrollY || 0;
+    }
+    state.activeTopTab = tab;
+    document.body.dataset.activeTab = tab;
+    const wb = $("st-workbench-view");
+    const ws = $("st-workshop-view");
+    if (wb) wb.hidden = tab !== "workbench";
+    if (ws) ws.hidden = tab !== "workshop";
+    document.querySelectorAll("[data-top-tab]").forEach((btn) => {
+      const act = btn.dataset.topTab === tab;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
+    });
+    updateWorkshopContextBar();
+    if (!isMobileLayout()) {
+      const savedY = state.tabScroll[tab] || 0;
+      window.scrollTo(0, savedY);
+    }
+  }
+
+  function switchMobileTab(mTab) {
+    if (!["dex", "build", "verify", "workshop"].includes(mTab)) return;
+    state.mobileTab = mTab;
+    document.body.dataset.mobileTab = mTab;
+    document.querySelectorAll("[data-mobile-nav]").forEach((btn) => {
+      const act = btn.dataset.mobileNav === mTab;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
+    });
+    switchTopTab(mTab === "workshop" ? "workshop" : "workbench");
+    if (isMobileLayout()) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function switchStudyTab(subTab) {
+    if (!["overview", "synergy", "loadout"].includes(subTab)) return;
+    state.activeStudyTab = subTab;
+    document.querySelectorAll("[data-study-tab]").forEach((btn) => {
+      const act = btn.dataset.studyTab === subTab;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
+    });
+    document.querySelectorAll("[data-study-pane]").forEach((pane) => {
+      pane.hidden = pane.dataset.studyPane !== subTab;
+    });
+  }
+
+  function switchVerifySeg(seg) {
+    if (!["graph", "feas", "sim", "arena"].includes(seg)) return;
+    state.activeVerifySeg = seg;
+    document.querySelectorAll("[data-verify-seg]").forEach((btn) => {
+      const act = btn.dataset.verifySeg === seg;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
+    });
+    document.querySelectorAll("[data-verify-panel]").forEach((pane) => {
+      pane.hidden = pane.dataset.verifyPanel !== seg;
+    });
+    if (seg === "arena" && state.rendVar) {
+      requestAnimationFrame(() => seekTo(state.p));
+    }
   }
 
   async function apiJson(url, opts = {}) {
@@ -572,28 +786,31 @@
         if (meta.category_zh) typeBadges.push({ text: meta.category_zh, tone: "type", color: p.color });
         if (meta.keyword_name) metaBadges.push({ text: meta.keyword_name, tone: "neutral", color: p.color });
       } else {
-        iconText = meta.treasure ? "秘" : "装";
-        costLabel = meta.treasure ? "秘宝" : "装备";
-        costTier = meta.treasure ? 4 : 2;
+        const isMech = meta.is_mech !== false && meta.item_group !== "normal";
+        group = isMech ? "item_mech" : "item_normal";
+        groupLabel = isMech ? "机制装备 (18)" : "普通道具 (25)";
+        iconText = meta.treasure ? "秘" : isMech ? "装" : "道";
+        costLabel = meta.treasure ? "秘宝" : isMech ? "机制" : "普通";
+        costTier = meta.treasure ? 4 : isMech ? 2 : 1;
         if (meta.category_zh) typeBadges.push({ text: meta.category_zh, tone: meta.treasure ? "rare" : "type", color: p.color });
       }
 
       const provBadges = tokenBadges(p.provides, "provide");
       const needBadges = tokenBadges(p.needs, "need");
       const inSet = alreadyRefs ? alreadyRefs.has(p.ref) : state.buildPieces.some((x) => x.ref === p.ref);
-      if (inSet) metaBadges.unshift({ text: "已在阵容", tone: "ok" });
 
-      const searchParts = [
+      const primaryParts = [
         p.name,
         p.subtitle || "",
         meta.axis_name || "",
-        meta.keyword_name || "",
+        ...(meta.types_zh || []),
+        p.cost ? `${p.cost}费` : "",
+      ];
+      const secondaryParts = [
         meta.role_zh || "",
         meta.category_zh || "",
-        ...(meta.types_zh || []),
         ...provBadges.map((b) => b.text),
         ...needBadges.map((b) => b.text),
-        p.cost ? `${p.cost}费` : "",
       ];
 
       return {
@@ -612,7 +829,10 @@
         provides: provBadges,
         needs: needBadges,
         metaBadges,
-        searchText: searchParts.join(" "),
+        inBuild: inSet,
+        primarySearch: primaryParts.join(" "),
+        secondarySearch: secondaryParts.join(" "),
+        searchText: `${meta.keyword_name || ""} ${meta.innate_skill_name || ""} ${meta.description || ""}`,
       };
     });
   }
@@ -748,8 +968,8 @@
     state.pickers.preset = api.mountStudioPickerField($("st-build-preset-picker"), {
       title: "切换示例构筑预设",
       items: buildPresetPickerItems(),
-      value: state.buildId,
-      placeholder: "载入示例构筑…",
+      value: state.buildIsCustom ? null : state.buildId,
+      placeholder: "自定义构筑（已修改）",
       searchPlaceholder: "搜索构筑名或思路…",
       ariaLabel: "示例构筑预设",
       showGroupTabs: false,
@@ -871,21 +1091,30 @@
     const entry = state.entriesById[id];
     if (!entry) return;
     state.selectedId = id;
-    state.spec = clone(entry.spec);
-    state.spec.text = {
-      auto: true,
-      override: null,
-      rendered: entry.spec.text?.rendered || entry.spec.text?.override || "",
-    };
+    const savedDraft = state.draftSpecs[id];
+    state.spec = clone(savedDraft || entry.spec);
+    if (!savedDraft) {
+      state.spec.text = {
+        auto: true,
+        override: null,
+        rendered: entry.spec.text?.rendered || entry.spec.text?.override || "",
+      };
+    }
     state.selectedAllies = [];
     if (state.pickers.spec && state.pickers.spec.getValue() !== id) {
       state.pickers.spec.setValue(id);
     }
+    if (state.pickers.unitList && state.pickers.unitList.getValue() !== `unit:${entry.final}`) {
+      state.pickers.unitList.setValue(`unit:${entry.final}`, { scroll: true, notify: false });
+    }
     renderAllyChips();
     renderEditor();
+    renderUnitStudy();
+    renderRosterSlots();
+    updateWorkshopContextBar();
+    syncDraftTracking();
     scheduleValidate();
-    scheduleBuildGraph();
-    setStatus(`已载入 ${entry.owner_name} · ${entry.spec.name}。改任意积木后点「试玩对照」看原版 vs 改版。`);
+    setStatus(`当前焦点：${entry.owner_name} · ${state.spec.name}${savedDraft ? "（含已改版草稿）" : ""}。`);
   }
 
   function renderParamControl(container, pkey, pdef, currentVal, onChange) {
@@ -1317,7 +1546,10 @@
   }
 
   function onSpecMutated() {
+    syncDraftTracking();
     updateCardPreview();
+    renderUnitStudy();
+    updateWorkshopContextBar();
     scheduleValidate();
     scheduleBuildGraph();
     scheduleStages();
@@ -1494,7 +1726,15 @@
     const unit = state.buildPieces.find((p) => p.ref === unitRef);
     if (!api || !unit || !state.pool) return;
     const poolUnit = state.poolByRef[unitRef] || { name: unitRef };
+    const finalId = Number(unitRef.slice(5));
+    const prof = state.unitProfilesByFinal[finalId];
+    const recMap = {};
+    for (const r of prof?.build_card?.items || []) {
+      recMap[r.item] = r.gain_pct || "推荐";
+    }
     const itemPieces = (state.pool.pieces || []).filter((p) => p.kind === "item");
+    const mechCount = itemPieces.filter((p) => p.meta?.item_group !== "normal").length;
+    const normalCount = itemPieces.length - mechCount;
 
     const carriersByItem = {};
     for (const u of buildUnitPieces()) {
@@ -1511,46 +1751,71 @@
         label: "清空道具槽位（不携带）",
         subtitle: `移除 ${poolUnit.name} 当前携带的「${itemShortName(unit.item)}」`,
         group: "mech",
-        groupLabel: "机制装备",
+        groupLabel: `机制装备 (${mechCount})`,
         iconText: "×",
         accentColor: "#9e3d30",
-        searchText: "清空 移除 不带 卸下",
+        primarySearch: "清空 移除 不带 卸下",
       });
     }
 
-    for (const ip of itemPieces) {
+    // Float recommended items to the top inside their group
+    const sortedItems = [...itemPieces].sort((a, b) => {
+      const aid = a.meta?.item_id || stripAccPrefix(a.ref, "item:");
+      const bid = b.meta?.item_id || stripAccPrefix(b.ref, "item:");
+      const aGrp = a.meta?.item_group === "normal" ? 1 : 0;
+      const bGrp = b.meta?.item_group === "normal" ? 1 : 0;
+      if (aGrp !== bGrp) return aGrp - bGrp;
+      const aRec = recMap[aid] ? 0 : 1;
+      const bRec = recMap[bid] ? 0 : 1;
+      if (aRec !== bRec) return aRec - bRec;
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+
+    for (const ip of sortedItems) {
       const iid = ip.meta?.item_id || stripAccPrefix(ip.ref, "item:");
+      const isMech = ip.meta?.item_group !== "normal";
       const isTreasure = Boolean(ip.meta?.treasure);
       const provBadges = tokenBadges(ip.provides, "provide");
       const needBadges = tokenBadges(ip.needs, "need");
       const metaBadges = [];
-      if (ip.meta?.category_zh) metaBadges.push({ text: ip.meta.category_zh, tone: isTreasure ? "rare" : "type", color: ip.color });
+      if (recMap[iid]) {
+        metaBadges.push({ text: `★ 推荐 ${recMap[iid]}`, tone: "ok" });
+      }
+      if (ip.meta?.category_zh) {
+        metaBadges.push({ text: ip.meta.category_zh, tone: isTreasure ? "rare" : isMech ? "type" : "neutral", color: ip.color });
+      }
       if (carriersByItem[iid]?.length) {
         metaBadges.push({ text: `队内已由 ${carriersByItem[iid].join("/")} 携带`, tone: "warn" });
       }
+      const cleanName = ip.name.replace(/^装备·/, "");
+      const desc = ip.meta?.description || ip.subtitle || "";
       items.push({
         value: iid,
-        label: ip.name.replace(/^装备·/, ""),
-        subtitle: ip.subtitle || "",
-        group: isTreasure ? "treasure" : "mech",
-        groupLabel: isTreasure ? "秘宝装备" : "机制装备",
-        iconText: isTreasure ? "秘" : "装",
-        costLabel: isTreasure ? "秘宝" : "装备",
-        costTier: isTreasure ? 4 : 2,
-        accentColor: ip.color || "#5c7c6c",
+        label: cleanName,
+        subtitle: desc,
+        group: isMech ? "mech" : "normal",
+        groupLabel: isMech ? `机制装备 (${mechCount})` : `普通道具 (${normalCount})`,
+        iconText: isTreasure ? "秘" : isMech ? "装" : "道",
+        costLabel: isTreasure ? "秘宝" : isMech ? "机制" : "普通",
+        costTier: isTreasure ? 4 : isMech ? 2 : 1,
+        accentColor: ip.color || (isMech ? "#5c7c6c" : "#6c7a89"),
         provides: provBadges,
         needs: needBadges,
         metaBadges,
-        searchText: `${iid} ${ip.name} ${ip.subtitle || ""} ${ip.meta?.category_zh || ""}`,
+        inBuild: unit.item === iid,
+        inBuildLabel: "当前已装",
+        primarySearch: `${cleanName} ${iid} ${ip.meta?.category_zh || ""}`,
+        secondarySearch: `${(ip.meta?.keyword_names || []).join(" ")} ${recMap[iid] ? "推荐" : ""}`,
+        searchText: desc,
       });
     }
 
     api.openStudioPicker({
-      title: `为「${poolUnit.name}」指定道具`,
-      subtitle: "精确绑定到该角色，试玩与强度模拟均严格按绑定装配，不受阵容顺序影响。",
+      title: `为「${poolUnit.name}」指定道具（共 ${itemPieces.length} 件可获得道具）`,
+      subtitle: `含 ${mechCount} 件机制装备与 ${normalCount} 件普通道具（含节拍器等），精确绑定到该角色并在战斗结算生效。`,
       items,
       value: unit.item || null,
-      placeholder: "搜索道具名、效果或联动标签…",
+      placeholder: "搜索道具名（如节拍器、回响铃）、效果或联动标签…",
       showGroupTabs: true,
       showSearch: true,
       triggerEl,
@@ -1603,10 +1868,24 @@
     });
   }
 
+  function markBuildCustomized() {
+    if (!state.buildIsCustom) {
+      state.buildIsCustom = true;
+      state.buildId = "custom_build";
+      state.buildName = "自定义构筑";
+      state.buildPitch = "";
+      if (state.pickers.preset) {
+        state.pickers.preset.setValue(null);
+      }
+      updateWorkshopContextBar();
+    }
+  }
+
   function setBuildUnitEquip(unitRef, field, value) {
     const unit = state.buildPieces.find((p) => p.ref === unitRef);
     if (!unit || !unitRef.startsWith("unit:")) return;
     unit[field] = value || null;
+    markBuildCustomized();
     const uname = state.poolByRef[unitRef]?.name || unitRef;
     onBuildMutated({ resetStages: false });
     if (field === "technique") {
@@ -1627,6 +1906,26 @@
     }
   }
 
+  function setBuildUnitPos(unitRef, pos) {
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!unit || !unitRef.startsWith("unit:")) return;
+    if (Array.isArray(pos) && pos.length === 2) {
+      // Clear any teammate occupying the same cell
+      for (const other of buildUnitPieces()) {
+        if (other.ref !== unitRef && Array.isArray(other.pos) && other.pos[0] === pos[0] && other.pos[1] === pos[1]) {
+          other.pos = null;
+        }
+      }
+      unit.pos = [Number(pos[0]), Number(pos[1])];
+    } else {
+      unit.pos = null;
+    }
+    markBuildCustomized();
+    renderUnitStudy();
+    renderRosterSlots();
+    setStatus(unit.pos ? `已设定站位（第 ${unit.pos[1] - 2} 排 · 列 ${unit.pos[0] + 1}）。` : "已恢复自动阵型站位。", "ok");
+  }
+
   function currentBuildPack() {
     const pieces = state.buildPieces.map((p) => {
       const out = { ref: p.ref };
@@ -1642,8 +1941,8 @@
       return out;
     });
     const overrides = {};
-    if (state.spec) {
-      overrides[state.spec.id] = clone(state.spec);
+    for (const [sid, draftSpec] of Object.entries(state.draftSpecs || {})) {
+      overrides[sid] = clone(draftSpec);
     }
     return {
       schema_version: 2,
@@ -1716,7 +2015,13 @@
     const btn = $("st-run");
     if (!btn) return;
     const uCount = buildUnitPieces().length;
-    btn.textContent = state.useBuildTeam && uCount > 0 ? `▶ 试玩对照（${uCount}人阵容）` : "▶ 试玩对照";
+    const hasMod = hasAnyModifiedDraft();
+    const base = hasMod ? "▶ 试玩对照" : "▶ 运行单场试玩";
+    btn.textContent = state.useBuildTeam && uCount > 0 ? `${base}（${uCount}人）` : base;
+    const alliesBar = $("st-allies-bar");
+    if (alliesBar) {
+      alliesBar.hidden = Boolean(state.useBuildTeam && uCount > 0);
+    }
   }
 
   function onBuildMutated(opts = {}) {
@@ -1726,6 +2031,10 @@
       arenaErr.textContent = "";
     }
     renderRosterSlots();
+    syncUnitSequenceInBuild();
+    renderUnitStudy();
+    updateWorkshopContextBar();
+    scheduleTeamGroups(true);
     scheduleBuildGraph(true);
     scheduleFeasibility(true);
     if (opts.resetStages) {
@@ -1734,6 +2043,7 @@
       renderStrengthSimEmpty();
     }
     scheduleStages(true);
+    updateVerifyLights();
   }
 
   function loadBuildPreset(presetId) {
@@ -1742,6 +2052,7 @@
     state.buildId = preset.id;
     state.buildName = preset.name;
     state.buildPitch = preset.pitch || "";
+    state.buildIsCustom = false;
     const norm = normalizePackPiecesLocally(preset.pieces || []);
     state.buildPieces = norm.pieces;
     const curFinal = state.entriesById[state.selectedId]?.final;
@@ -1762,10 +2073,79 @@
     state.edgeFilter = null;
     updateEdgeFilterBar();
     onBuildMutated({ resetStages: true });
-    setStatus(`已载入构筑「${preset.name}」（${buildUnitPieces().length} 名角色），正在测算成型难度与三阶段路线。`, "ok");
+    setStatus(`已载入构筑「${preset.name}」（${buildUnitPieces().length} 名角色），实时同步共鸣、羁绊与联动图。`, "ok");
   }
 
-  function addBuildPiece(ref, note = "") {
+  function swapBuildUnit(outRef, inRef, note = "") {
+    const idx = state.buildPieces.findIndex((p) => p.ref === outRef);
+    const poolIn = state.poolByRef[inRef];
+    if (idx < 0 || !poolIn) return false;
+    const outName = state.poolByRef[outRef]?.name || outRef;
+    state.buildPieces[idx] = {
+      ref: inRef,
+      note: note || poolIn.subtitle || "",
+      star: defaultStarForRef(inRef),
+      route: null,
+      technique: null,
+      item: null,
+      pos: null,
+    };
+    markBuildCustomized();
+    onBuildMutated({ resetStages: false });
+    setStatus(`已用「${poolIn.name}」替换「${outName}」（保持 6 人构筑）。`, "ok");
+    return true;
+  }
+
+  function openUnitSwapModal(incomingRef, opts = {}) {
+    const poolIn = state.poolByRef[incomingRef];
+    if (!poolIn) return;
+    const reason = opts.reason || "当前构筑已满 6 人，请选择要替换哪位队友（不会盲目加到 7 人）：";
+    openUnifiedModal({
+      title: `阵容已满 6 人 · 替换加入「${poolIn.name}」`,
+      subtitle: reason,
+      size: "sm",
+      triggerEl: opts.triggerEl || null,
+      renderBody(body, close) {
+        const units = buildUnitPieces();
+        body.innerHTML = `
+          <div class="st-swap-incoming">
+            ${poolIn.sprite ? `<img src="${esc(poolIn.sprite)}" alt="" style="width:40px;height:40px;image-rendering:pixelated">` : ""}
+            <div>
+              <strong>即将加入：${esc(poolIn.name)}</strong>
+              <div class="st-muted" style="font-size:11.5px">${esc(poolIn.cost || 1)}费 · ${esc(poolIn.subtitle || "")}</div>
+            </div>
+          </div>
+          <div class="st-swap-list" data-swap-list>
+            ${units
+              .map((u) => {
+                const pu = state.poolByRef[u.ref] || { name: u.ref };
+                const equipTxt = [u.technique ? `技:${techShortName(u.technique)}` : "", u.item ? `装:${itemShortName(u.item)}` : ""]
+                  .filter(Boolean)
+                  .join(" · ");
+                return `<button type="button" class="st-swap-row" data-swap-out="${esc(u.ref)}">
+                  ${pu.sprite ? `<img src="${esc(pu.sprite)}" alt="" style="width:32px;height:32px;image-rendering:pixelated">` : ""}
+                  <span style="flex:1 1 0;min-width:0">
+                    <strong>替换 ${esc(pu.name)}</strong>
+                    <span class="st-muted" style="display:block;font-size:11px">${esc(pu.cost || 1)}费 · ${esc(u.star || 2)}★${equipTxt ? ` · ${esc(equipTxt)}` : ""}</span>
+                  </span>
+                  <span class="st-badge error">替换</span>
+                </button>`;
+              })
+              .join("")}
+          </div>`;
+        body.addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-swap-out]");
+          if (!btn) return;
+          const outRef = btn.dataset.swapOut;
+          close();
+          swapBuildUnit(outRef, incomingRef, opts.note || "");
+          if (typeof opts.onDone === "function") opts.onDone(incomingRef);
+        });
+      },
+    });
+  }
+
+  function addBuildPiece(ref, note = "", opts = {}) {
     if (!ref) return false;
     const poolItem = state.poolByRef[ref];
 
@@ -1780,6 +2160,7 @@
         units.find((u) => !u.technique && canUnitLearnTech(u.ref, u.star, tid));
       if (target) {
         target.technique = tid;
+        markBuildCustomized();
         onBuildMutated({ resetStages: false });
         setStatus(
           `已将「${poolItem?.name || tid}」装配到「${state.poolByRef[target.ref]?.name || target.ref}」槽位（可在角色卡下随时改绑）。`,
@@ -1789,6 +2170,7 @@
       }
       if (!state.buildPieces.some((p) => p.ref === ref)) {
         state.buildPieces.push({ ref, note: note || poolItem?.subtitle || "", star: 1 });
+        markBuildCustomized();
         onBuildMutated({ resetStages: false });
       }
       const compat = poolItem?.meta?.compatibility || "属性不符";
@@ -1804,6 +2186,7 @@
       const target = (focusUnit && !focusUnit.item && focusUnit) || units.find((u) => !u.item);
       if (target) {
         target.item = iid;
+        markBuildCustomized();
         onBuildMutated({ resetStages: false });
         setStatus(
           `已将「${poolItem?.name || iid}」装配到「${state.poolByRef[target.ref]?.name || target.ref}」槽位（可在角色卡下随时改绑）。`,
@@ -1813,6 +2196,7 @@
       }
       if (!state.buildPieces.some((p) => p.ref === ref)) {
         state.buildPieces.push({ ref, note: note || poolItem?.subtitle || "", star: 1 });
+        markBuildCustomized();
         onBuildMutated({ resetStages: false });
       }
       setStatus(`全队角色道具槽均已占用，已将「${poolItem?.name || iid}」暂存为未绑定配件。`, "warn");
@@ -1821,6 +2205,10 @@
 
     if (state.buildPieces.some((p) => p.ref === ref)) {
       setStatus(`「${poolItem?.name || ref}」已在当前构筑中。`, "warn");
+      return false;
+    }
+    if (ref.startsWith("unit:") && opts.promptSwapAtSix && buildUnitPieces().length >= 6) {
+      openUnitSwapModal(ref, { note, reason: opts.swapReason, triggerEl: opts.triggerEl, onDone: opts.onDone });
       return false;
     }
     if (ref.startsWith("unit:") && buildUnitPieces().length >= 9) {
@@ -1836,8 +2224,9 @@
       item: null,
       pos: null,
     });
+    markBuildCustomized();
     onBuildMutated({ resetStages: false });
-    setStatus(`已将「${poolItem?.name || ref}」加入构筑并更新联动图、成型难度与阶段建议。`, "ok");
+    setStatus(`已将「${poolItem?.name || ref}」加入构筑并实时更新共鸣、羁绊与联动图。`, "ok");
     return true;
   }
 
@@ -1845,6 +2234,7 @@
     const idx = state.buildPieces.findIndex((p) => p.ref === ref);
     if (idx < 0) return;
     state.buildPieces.splice(idx, 1);
+    markBuildCustomized();
     onBuildMutated({ resetStages: false });
   }
 
@@ -1854,7 +2244,10 @@
     const nextStar = isRareRef(ref) ? 1 : clamp(Number(star) || 2, 1, 3);
     if (item.star === nextStar) return;
     item.star = nextStar;
+    markBuildCustomized();
     renderRosterSlots();
+    renderUnitStudy();
+    scheduleTeamGroups(true);
     scheduleFeasibility(true);
     scheduleStages(true);
   }
@@ -1869,7 +2262,10 @@
         item.star = defaultStarForRef(item.ref);
       }
     }
+    markBuildCustomized();
     renderRosterSlots();
+    renderUnitStudy();
+    scheduleTeamGroups(true);
     scheduleFeasibility(true);
     scheduleStages(true);
     setStatus("已应用推荐目标星级（单核/低费追 3★，其余 2★），正在重新测算成型难度。", "ok");
@@ -1887,7 +2283,10 @@
       }
     }
     if (!changed) return;
+    markBuildCustomized();
     renderRosterSlots();
+    renderUnitStudy();
+    scheduleTeamGroups(true);
     scheduleFeasibility(true);
     scheduleStages(true);
     setStatus(`已将全部 ${changed} 名常规角色设为 3★ 进行压力测试，观察真实商店成型难度与拖后腿卡点。`, "warn");
@@ -1937,7 +2336,7 @@
       const isSelected = selectedFinal === finalId;
       const isCore = Boolean(gNode?.isCore);
       const isIsland = gNode?.role === "island";
-      const isDraft = Boolean(gNode?.draft);
+      const isDraft = Boolean(state.draftSpecs[`sig:${finalId}`]);
       const effStar = isRareRef(item.ref) ? 1 : clamp(Number(item.star) || 2, 1, 3);
       const cls = [
         "st-roster-slot filled",
@@ -1988,7 +2387,7 @@
         ${item.item ? `<button type="button" class="st-equip-clear" data-clear-unit-item="${esc(item.ref)}" aria-label="卸下 ${esc(poolItem.name)} 的道具">×</button>` : ""}
       </div>`;
 
-      cards.push(`<div class="${cls}" data-slot-ref="${esc(item.ref)}" tabindex="0" title="点击将 ${esc(poolItem.name)} 载入左侧编辑">
+      cards.push(`<div class="${cls}" data-slot-ref="${esc(item.ref)}" tabindex="0" title="点击研究 ${esc(poolItem.name)}">
         <span class="st-slot-cost">${esc(poolItem.cost || 1)}费</span>
         <button type="button" class="st-slot-rm" data-remove-ref="${esc(item.ref)}" aria-label="移除 ${esc(poolItem.name)}">×</button>
         <div class="st-roster-top">
@@ -2001,6 +2400,7 @@
         <div class="st-roster-meta-row">
           ${renderStarControlHtml(item.ref, effStar, "data-unit-star")}
           ${tagHtml}
+          <button type="button" class="st-mobile-slot-drawer-btn" data-mobile-slot-drawer="${esc(item.ref)}">装配 ▸</button>
         </div>
         <div class="st-unit-slots" aria-label="${esc(poolItem.name)} 装配槽">
           ${techHtml}
@@ -2175,6 +2575,7 @@
       .join("");
 
     $("st-feas-assumptions").textContent = res.assumptions || "";
+    updateVerifyLights();
   }
 
   // ------------------------------------------------------------------ Shared Layered Synergy Graph Renderer
@@ -2193,21 +2594,25 @@
     const W = 820;
     const HEADER_Y = 24;
     const TOP_PAD = 42;
-    const ROW_H = 54;
     const RES_H = 38;
-    const BOX_W = 176;
+    const BOX_W = 192;
     const RES_W = 168;
-    const COL_X = { makers: 18, resources: 326, consumers: 626 };
+    const COL_X = { makers: 14, resources: 326, consumers: W - BOX_W - 14 };
 
-    const leftH = Math.max(1, makers.length) * ROW_H;
+    const boxHFor = (n) => (n.attachments && n.attachments.length > 0 ? 58 : 42);
+    const colH = (arr) => (arr.length === 0 ? 54 : arr.reduce((a, n) => a + boxHFor(n) + 12, 0));
+
+    const leftH = colH(makers);
     const midH = Math.max(1, resources.length + activeReactions.length) * RES_H;
-    const rightH = Math.max(1, consumers.length) * ROW_H;
+    const rightH = colH(consumers);
     const H = Math.max(180, TOP_PAD + Math.max(leftH, midH, rightH) + 24);
 
     const pos = {};
-    makers.forEach((n, idx) => {
-      const y = TOP_PAD + idx * ROW_H + 6;
-      pos[n.ref] = { x: COL_X.makers, y, w: BOX_W, h: 42, cx: COL_X.makers + BOX_W / 2, cy: y + 21, col: "makers" };
+    let mY = TOP_PAD + 6;
+    makers.forEach((n) => {
+      const h = boxHFor(n);
+      pos[n.ref] = { x: COL_X.makers, y: mY, w: BOX_W, h, cx: COL_X.makers + BOX_W / 2, cy: mY + h / 2, col: "makers" };
+      mY += h + 12;
     });
     resources.forEach((r, idx) => {
       const y = TOP_PAD + idx * RES_H + 4;
@@ -2217,9 +2622,11 @@
       const y = TOP_PAD + (resources.length + idx) * RES_H + 6;
       pos[`reaction:${rx.id}`] = { x: COL_X.resources + 8, y, w: RES_W - 16, h: 28, cx: COL_X.resources + RES_W / 2, cy: y + 14, col: "reaction" };
     });
-    consumers.forEach((n, idx) => {
-      const y = TOP_PAD + idx * ROW_H + 6;
-      pos[n.ref] = { x: COL_X.consumers, y, w: BOX_W, h: 42, cx: COL_X.consumers + BOX_W / 2, cy: y + 21, col: "consumers" };
+    let cY = TOP_PAD + 6;
+    consumers.forEach((n) => {
+      const h = boxHFor(n);
+      pos[n.ref] = { x: COL_X.consumers, y: cY, w: BOX_W, h, cx: COL_X.consumers + BOX_W / 2, cy: cY + h / 2, col: "consumers" };
+      cY += h + 12;
     });
 
     const parts = [];
@@ -2308,11 +2715,19 @@
       const stroke = n.isCore ? "#b8923f" : n.draft ? "#7a3fa3" : "#2d4a3d";
       const fill = n.isCore ? "#fbf0cf" : n.draft ? "#f4eafc" : "#fffaf0";
       const badge = n.isCore ? "◀核心" : n.draft ? "草稿" : n.role === "relay" ? "中继" : "";
+      const attText =
+        n.attachments && n.attachments.length > 0
+          ? n.attachments
+              .map((a) => `${a.kind === "technique" ? "技" : "装"}:${String(a.name || "").replace(/^(学习机|装备)·/, "")}`)
+              .join(" · ")
+              .slice(0, 22)
+          : "";
       parts.push(`<g class="st-graph-piece-node" data-piece-ref="${esc(n.ref)}">
         <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${n.isCore ? 2.2 : 1.3}" ${n.draft ? 'stroke-dasharray="4 2"' : ""}></rect>
         <rect x="${p.x}" y="${p.y}" width="5" height="${p.h}" rx="2" fill="${esc(n.color || "#2d4a3d")}"></rect>
         <text x="${p.x + 12}" y="${p.y + 18}" font-size="12" font-weight="700" fill="#242830">${esc(n.name)}</text>
-        <text x="${p.x + 12}" y="${p.y + 33}" font-size="10" fill="#646854">${esc((n.subtitle || n.kind).slice(0, 14))}</text>
+        <text x="${p.x + 12}" y="${p.y + 33}" font-size="10" fill="#646854">${esc((n.subtitle || n.kind).slice(0, 15))}</text>
+        ${attText ? `<text x="${p.x + 12}" y="${p.y + 49}" font-size="9.5" font-weight="600" fill="#2d4a3d">📎 ${esc(attText)}</text>` : ""}
         ${badge ? `<text x="${p.x + p.w - 7}" y="${p.y + 17}" text-anchor="end" font-size="10" font-weight="700" fill="${stroke}">${esc(badge)}</text>` : ""}
       </g>`);
     };
@@ -2492,9 +2907,35 @@
       { title: "串联", text: d.chains?.length ? d.chains.slice(0, 2).map((c) => c.label).join("；") : "无", cls: d.chains?.some((c) => c.engineChain) ? "warn" : "" },
       { title: "撞车", text: d.collisions?.length ? d.collisions.map((c) => c.matchOwner + "·" + c.matchName).join("、") : "未撞车 ✓", cls: d.collisions?.length ? "error" : "ok" },
     ];
+    if (report.teamGroups) {
+      state.teamGroups = report.teamGroups;
+      renderTeamGroupsBar(report.teamGroups);
+    }
+
+    const tieredBox = $("st-tiered-needs-note");
+    if (tieredBox) {
+      const bonus = d.bonusNeeds || [];
+      const natural = d.naturalNeeds || [];
+      const parts = [];
+      if (bonus.length) {
+        parts.push(`可选引擎增益（不报缺环）：${bonus.map((b) => `${b.neededBy.map((p) => p.name).join("/")} 可吃〔${b.label}〕`).join("；")}`);
+      }
+      if (natural.length) {
+        parts.push(`战斗自然条件（不报缺环）：${natural.map((n) => `〔${n.label}〕`).join("、")}`);
+      }
+      if (parts.length) {
+        tieredBox.hidden = false;
+        tieredBox.textContent = parts.join(" ｜ ");
+      } else {
+        tieredBox.hidden = true;
+        tieredBox.textContent = "";
+      }
+    }
+
     diagBox.innerHTML = diagCards
       .map((c) => `<dl class="st-diag-card ${c.cls}"><dt>${esc(c.title)}</dt><dd>${esc(c.text)}</dd></dl>`)
       .join("");
+    updateVerifyLights();
   }
 
   function scheduleBuildGraph(immediate = false) {
@@ -2745,6 +3186,7 @@
         <div class="st-graph-mobile-wrap">${renderSynergyMobileHtml(st.graph, { interactive: false })}</div>
       </div>
     `;
+    updateVerifyLights();
   }
 
   // ------------------------------------------------------------------ Phase 4: Strength Simulation & Replay Modal
@@ -2805,7 +3247,7 @@
       opponent_filter: state.simOpponentFilter,
       battles_per_stage: state.simCount,
       seed,
-      overrides: state.spec && !isProposalSpec(state.spec) ? { [state.spec.id]: clone(state.spec) } : {},
+      overrides: currentBuildPack().overrides,
     };
 
     try {
@@ -3135,6 +3577,7 @@
         <div class="st-match-list">${matchesHtml || `<p class="st-muted">当前筛选下没有对局记录。</p>`}</div>
       </div>
     `;
+    updateVerifyLights();
   }
 
   function openMatchReplayModal(stageId, matchId, triggerEl = null) {
@@ -3476,6 +3919,7 @@
     }
     renderHighlights(run);
     renderTrace(run);
+    updateVerifyLights();
 
     if (state.spriteStyle === "pmd" && PB.loadPmd && varScript) {
       try {
@@ -3776,7 +4220,7 @@
       schema_version: 1,
       kind: "playtest_request",
       game: "poketactics",
-      overrides: { [state.spec.id]: state.spec },
+      overrides: hasAnyModifiedDraft() ? currentBuildPack().overrides : { [state.spec.id]: state.spec },
       allies: customBuildOverride || state.useBuildTeam ? [] : state.selectedAllies,
       opponent,
       opponent_archetype: state.simOpponentFilter || "all",
@@ -4096,9 +4540,1111 @@
     applySelectedFxToEffect(idx, String(msg.recipeId));
   });
 
+  // ------------------------------------------------------------------ P1: Pokemon Sequence List, Unit Study, Resonance/Bonds & 4-Seg Verify
+  function selectUnitByFinal(finalId) {
+    const sid = `sig:${finalId}`;
+    if (state.entriesById[sid]) {
+      selectMechanic(sid);
+    }
+  }
+
+  function buildUnitSequenceItems() {
+    const inBuildSet = new Set(buildUnitPieces().map((p) => p.ref));
+    return (state.unitProfiles || []).map((u) => {
+      const ref = `unit:${u.final}`;
+      const status = state.reviewStatuses[ref] || "unseen";
+      const typeBadges = (u.types_zh || []).map((tz, i) => ({
+        text: tz,
+        tone: "type",
+        color: (u.type_colors && u.type_colors[i]) || u.axis_color,
+      }));
+      const metaBadges = [];
+      if (u.rare) metaBadges.push({ text: "传说", tone: "reaction" });
+      if (state.draftSpecs[u.spec_id]) metaBadges.push({ text: "改版", tone: "warn" });
+      return {
+        value: ref,
+        label: u.name,
+        subtitle: `#${String(u.final).padStart(3, "0")} · ${u.signature?.name || ""} · ${u.role_zh || ""}`,
+        group: `cost_${u.cost}`,
+        groupLabel: `${u.cost} 费`,
+        avatarUrl: u.sprite,
+        pixelAvatar: true,
+        accentColor: u.axis_color || "#2d4a3d",
+        costLabel: `${u.cost}费`,
+        costTier: u.cost,
+        typeBadges,
+        metaBadges,
+        inBuild: inBuildSet.has(ref),
+        inBuildLabel: "已在构筑中",
+        status,
+        sortKey: u.final,
+        filterTags: {
+          cost: [String(u.cost)],
+          axis: [u.axis],
+          type: u.types || [],
+          bond: (u.bonds || []).map((b) => b.id),
+          status: [status],
+        },
+        primarySearch: `#${u.final} ${String(u.final).padStart(3, "0")} ${u.name} ${u.cost}费 ${(u.types_zh || []).join(" ")} ${u.signature?.name || ""} ${u.axis_name || ""}`,
+        secondarySearch: `${u.role_zh || ""} ${(u.bonds || []).map((b) => b.name).join(" ")} ${Object.values(u.star_names || {}).join(" ")}`,
+        searchText: `${u.main_keyword?.name || ""} ${u.sub_keyword?.name || ""} ${u.innate_skill?.name || ""} ${u.signature?.text || ""} ${u.signature?.idea || ""}`,
+      };
+    });
+  }
+
+  function buildUnitListFilters() {
+    const axisOpts = (state.axesGlossary || []).map((a) => ({ value: a.id, label: a.name }));
+    const costOpts = [1, 2, 3, 4, 5].map((c) => ({ value: String(c), label: `${c} 费` }));
+    const typeSeen = new Map();
+    for (const u of state.unitProfiles || []) {
+      (u.types || []).forEach((t, i) => {
+        if (!typeSeen.has(t)) typeSeen.set(t, (u.types_zh && u.types_zh[i]) || t);
+      });
+    }
+    const typeOpts = Array.from(typeSeen.entries()).map(([value, label]) => ({ value, label }));
+    const bondOpts = (state.bondsGlossary || []).map((b) => ({
+      value: b.id,
+      label: b.category === "tactic" ? `战术·${b.name}` : b.name,
+    }));
+    return [
+      { id: "axis", label: "流派", options: axisOpts },
+      { id: "cost", label: "费用", options: costOpts },
+      { id: "type", label: "属性", options: typeOpts },
+      { id: "bond", label: "羁绊", options: bondOpts },
+    ];
+  }
+
+  function buildUnitListGroupModes() {
+    const byFinal = state.unitProfilesByFinal || {};
+    return [
+      {
+        id: "cost",
+        label: "按费用→图鉴",
+        getGroup: (it) => {
+          const u = byFinal[Number(String(it.value).slice(5))];
+          const c = u?.cost || it.costTier || 1;
+          return { group: `cost_${c}`, groupLabel: `${c} 费` };
+        },
+        compare: (a, b) => (a.costTier || 0) - (b.costTier || 0) || Number(a.sortKey || 0) - Number(b.sortKey || 0),
+      },
+      {
+        id: "axis",
+        label: "按流派共鸣",
+        getGroup: (it) => {
+          const u = byFinal[Number(String(it.value).slice(5))];
+          return { group: u?.axis || "other", groupLabel: u?.axis_name ? `${u.axis_name}系` : "其他" };
+        },
+        compare: (a, b) => (a.costTier || 0) - (b.costTier || 0) || Number(a.sortKey || 0) - Number(b.sortKey || 0),
+      },
+      {
+        id: "dex",
+        label: "按图鉴号",
+        getGroup: () => ({ group: "all_dex", groupLabel: "全国图鉴序号" }),
+        compare: (a, b) => Number(a.sortKey || 0) - Number(b.sortKey || 0),
+      },
+    ];
+  }
+
+  function mountUnitSequenceList() {
+    const api = getPickerApi();
+    const host = $("st-unit-list-host");
+    if (!api || !host || typeof api.mountStudioPersistentList !== "function") return;
+    if (!state.unitProfiles.length) return;
+    if (state.pickers.unitList) state.pickers.unitList.destroy();
+    const curFinal = state.entriesById[state.selectedId]?.final;
+    state.pickers.unitList = api.mountStudioPersistentList(host, {
+      items: buildUnitSequenceItems(),
+      value: curFinal ? `unit:${curFinal}` : `unit:${state.unitProfiles[0].final}`,
+      placeholder: "搜索名/属性/费用/机制（如 水、3费、岩墙）…",
+      emptyText: "当前筛选下没有匹配的宝可梦。",
+      ariaLabel: "73 只宝可梦序列",
+      showSearch: true,
+      showGroupTabs: false,
+      showNavButtons: true,
+      showStatusBadges: true,
+      showProgress: true,
+      filters: buildUnitListFilters(),
+      groupModes: buildUnitListGroupModes(),
+      initialGroupMode: "cost",
+      statusMap: state.reviewStatuses,
+      enableKeyboardShortcuts: true,
+      keyboardActive: () =>
+        state.activeTopTab === "workbench" && !state.pickers.activeModal && !state.pickers.poolDialog,
+      swipeTarget: $("st-wb-study-col"),
+      onSelect: (val) => {
+        const fid = Number(String(val || "").slice(5));
+        if (fid) selectUnitByFinal(fid);
+      },
+      onStatusChange: (val, status, allStatuses) => {
+        state.reviewStatuses = { ...allStatuses };
+        saveReviewStatuses(state.reviewStatuses);
+        renderUnitStudy();
+      },
+      onVisibleChange: (vis, total) => {
+        const meta = $("st-seq-meta");
+        if (meta) {
+          meta.textContent = vis.length === total ? `${total} 只 · 费用→图鉴` : `筛选 ${vis.length}/${total} 只`;
+        }
+      },
+    });
+  }
+
+  function syncUnitSequenceInBuild() {
+    if (!state.pickers.unitList || !state.unitProfiles.length) return;
+    state.pickers.unitList.setItems(buildUnitSequenceItems(), { keepFilters: true });
+  }
+
+  function openMobileUnitSequencePicker(triggerEl = null) {
+    const api = getPickerApi();
+    if (!api || typeof api.mountStudioPersistentList !== "function") return;
+    let listHandle = null;
+    const curFinal = state.entriesById[state.selectedId]?.final;
+    openUnifiedModal({
+      title: `宝可梦序列（${state.unitProfiles.length} 只）`,
+      subtitle: "按费用 / 流派 / 属性 / 羁绊筛选，点选立即切换",
+      size: "lg",
+      triggerEl,
+      renderBody: (body, close) => {
+        const box = document.createElement("div");
+        box.style.height = "68vh";
+        box.style.minHeight = "380px";
+        body.appendChild(box);
+        listHandle = api.mountStudioPersistentList(box, {
+          items: buildUnitSequenceItems(),
+          value: curFinal ? `unit:${curFinal}` : null,
+          placeholder: "搜索名/属性/费用/机制…",
+          showSearch: true,
+          showGroupTabs: false,
+          showNavButtons: false,
+          showStatusBadges: true,
+          showProgress: true,
+          filters: buildUnitListFilters(),
+          groupModes: buildUnitListGroupModes(),
+          initialGroupMode: "cost",
+          statusMap: state.reviewStatuses,
+          enableKeyboardShortcuts: false,
+          onSelect: (val) => {
+            const fid = Number(String(val || "").slice(5));
+            close();
+            if (fid) selectUnitByFinal(fid);
+          },
+          onStatusChange: (val, status, all) => {
+            state.reviewStatuses = { ...all };
+            saveReviewStatuses(state.reviewStatuses);
+            state.pickers.unitList?.setStatusMap(state.reviewStatuses);
+            renderUnitStudy();
+          },
+        });
+      },
+      onClose: () => {
+        listHandle?.destroy();
+        listHandle = null;
+      },
+    });
+  }
+
+  function startNewBuildWithFocus(finalId) {
+    const ref = `unit:${finalId}`;
+    const poolUnit = state.poolByRef[ref];
+    if (!poolUnit) return;
+    state.buildPieces = [
+      {
+        ref,
+        note: poolUnit.subtitle || "",
+        star: defaultStarForRef(ref),
+        route: null,
+        technique: null,
+        item: null,
+        pos: null,
+      },
+    ];
+    state.buildIsCustom = true;
+    state.buildId = `custom_${finalId}`;
+    state.buildName = `${poolUnit.name} 自定义构筑`;
+    state.buildPitch = "";
+    state.pickers.preset?.setValue(null);
+    state.edgeFilter = null;
+    updateEdgeFilterBar();
+    onBuildMutated({ resetStages: true });
+    setStatus(`已以「${poolUnit.name}」开启新构筑，点搭配页推荐伙伴与配件可快速成型。`, "ok");
+  }
+
+  function clearCurrentBuild() {
+    state.buildPieces = [];
+    state.buildIsCustom = true;
+    state.buildId = "custom_build";
+    state.buildName = "自定义构筑（空）";
+    state.buildPitch = "";
+    state.pickers.preset?.setValue(null);
+    state.edgeFilter = null;
+    updateEdgeFilterBar();
+    onBuildMutated({ resetStages: true });
+    setStatus("已清空当前构筑槽位，可从左侧或搭配页快速配队。");
+  }
+
+  function equipFocusUnitAccessory(field, accId, triggerEl = null) {
+    const entry = state.entriesById[state.selectedId];
+    if (!entry) return;
+    const unitRef = `unit:${entry.final}`;
+    const existing = state.buildPieces.find((p) => p.ref === unitRef);
+    const applyEquip = () => {
+      const target = state.buildPieces.find((p) => p.ref === unitRef);
+      if (!target) return;
+      if (field === "technique" && !canUnitLearnTech(unitRef, target.star, accId)) {
+        // If 3★ can learn it and not rare, gently bump star or warn clearly
+        if (!isRareRef(unitRef) && canUnitLearnTech(unitRef, 3, accId)) {
+          target.star = 3;
+          setStatus(`已自动将「${entry.owner_name}」升至 3★ 以装配技能机「${techShortName(accId)}」。`, "ok");
+        } else {
+          setStatus(unitTechDisabledReason(unitRef, target.star, accId), "warn");
+          return;
+        }
+      }
+      setBuildUnitEquip(unitRef, field, accId);
+    };
+
+    if (existing) {
+      applyEquip();
+      return;
+    }
+    if (buildUnitPieces().length < 6) {
+      addBuildPiece(unitRef, `${entry.owner_name} · ${entry.spec.name}`);
+      applyEquip();
+      return;
+    }
+    openUnitSwapModal(unitRef, {
+      reason: `当前构筑已满 6 人，请先替换一位队友以加入「${entry.owner_name}」并立即装配：`,
+      triggerEl,
+      onDone: () => applyEquip(),
+    });
+  }
+
+  function renderUnitStudy() {
+    const entry = state.entriesById[state.selectedId];
+    const prof = entry ? state.unitProfilesByFinal[entry.final] : state.unitProfiles[0];
+    const heroEl = $("st-study-hero");
+    const overEl = $("st-study-overview");
+    const synEl = $("st-study-synergy");
+    const loadEl = $("st-study-loadout");
+    if (!prof || !heroEl || !overEl || !synEl || !loadEl) return;
+
+    const unitRef = `unit:${prof.final}`;
+    const inBuildUnit = state.buildPieces.find((p) => p.ref === unitRef) || null;
+    const isDraft = Boolean(state.draftSpecs[prof.spec_id]);
+    const reviewStatus = state.reviewStatuses[unitRef] || "unseen";
+    const statusMeta = (getPickerApi()?.PICKER_REVIEW_STATUS_META || {
+      unseen: { label: "未看", glyph: "·", tone: "neutral" },
+      configured: { label: "已配", glyph: "◐", tone: "warn" },
+      verified: { label: "已验", glyph: "✓", tone: "ok" },
+      issue: { label: "有问题", glyph: "!", tone: "error" },
+    })[reviewStatus];
+
+    // Sync mobile single-unit header bar
+    const mName = $("st-m-dex-name");
+    const mSub = $("st-m-dex-sub");
+    if (mName) mName.textContent = `#${String(prof.final).padStart(3, "0")} ${prof.name}`;
+    if (mSub) mSub.textContent = `${prof.cost}费 · ${prof.axis_name} · 筛选序列 ▾`;
+
+    // 1. Hero
+    const typePills = (prof.types_zh || [])
+      .map(
+        (tz, i) =>
+          `<span class="st-badge" style="background:${esc(prof.type_colors?.[i] || "#4e714f")};color:#fff;border-color:transparent">${esc(tz)}</span>`,
+      )
+      .join("");
+    const rangeTxt = `射程 ${prof.range} · ${prof.attack_style || (prof.ranged ? "远程" : "近战")}`;
+    heroEl.style.setProperty("--sh-accent", prof.axis_color || "#2d4a3d");
+    heroEl.innerHTML = `
+      <div class="st-sh-top">
+        <div class="st-sh-sprite-wrap">
+          <img src="${esc(prof.sprite)}" alt="${esc(prof.name)}">
+        </div>
+        <div class="st-sh-main">
+          <div class="st-sh-title-row">
+            <h2 class="st-sh-name">${esc(prof.name)}</h2>
+            <span class="st-sh-dex">#${String(prof.final).padStart(3, "0")}</span>
+            <span class="st-badge">${esc(prof.cost)}费${prof.rare ? " · 传说限1★" : ""}</span>
+            <span class="st-badge">${esc(prof.role_zh)}</span>
+            <span class="st-badge">${esc(rangeTxt)}</span>
+          </div>
+          <div class="st-sh-badges">
+            ${typePills}
+            <span class="st-badge" style="border-color:${esc(prof.axis_color)};color:${esc(prof.axis_color)}">主·${esc(prof.main_keyword?.name || "")}</span>
+            <span class="st-badge">副·${esc(prof.sub_keyword?.name || "")}</span>
+            ${inBuildUnit ? `<span class="st-badge ok">✓ 已在构筑 (${inBuildUnit.star}★)</span>` : ""}
+            ${isDraft ? `<span class="st-badge warn">已改机制</span>` : ""}
+          </div>
+          <div class="st-sh-actions">
+            <button type="button" class="st-btn sm ${inBuildUnit ? "" : "primary"}" data-study-toggle-build="${prof.final}">
+              ${inBuildUnit ? "移出构筑" : "+ 加入构筑"}
+            </button>
+            <button type="button" class="st-btn sm gold" data-study-jump-workshop="${esc(prof.spec_id)}">改这条机制 →</button>
+            <button type="button" class="st-btn sm" data-study-status-cycle="${esc(unitRef)}" title="点击切换验收标记（未看 → 已配 → 已验 → 有问题）">
+              ${esc(statusMeta.glyph)} ${esc(statusMeta.label)}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="st-sh-note">${esc(prof.stage_note || "")}</div>
+    `;
+
+    // 2. Sub-tab: 概览 (Overview)
+    const activeSpecText =
+      isDraft && state.spec?.id === prof.spec_id
+        ? state.spec.text?.auto === false && state.spec.text?.override
+          ? state.spec.text.override
+          : localRenderText(state.spec)
+        : prof.signature?.text || "";
+    const provPills = [...(prof.provides || []), ...(prof.innate_provides || [])]
+      .filter((t, i, arr) => arr.indexOf(t) === i)
+      .map((t) => `<span class="st-tok-prov">供 · ${esc(resolveToken(t).label)}</span>`)
+      .join("");
+    const reqNeedPills = (prof.needs || [])
+      .map((t) => {
+        const info = resolveToken(t);
+        return `<span class="st-tok-need">需(必需) · ${esc(info.label)}${info.rare ? "★" : ""}</span>`;
+      })
+      .join("");
+    const bonusNeedPills = (prof.needs_bonus || [])
+      .map((t) => `<span class="st-badge">增益 · ${esc(resolveToken(t).label)}</span>`)
+      .join("");
+    const natNeedPills = (prof.needs_natural || [])
+      .map((t) => `<span class="st-badge" title="战斗中自然发生，联动图不报缺环">自然 · ${esc(resolveToken(t).label)}</span>`)
+      .join("");
+
+    const routesHtml = prof.rare
+      ? `<div class="st-sec-body">
+          <strong>传说天生质变 · ${esc(prof.innate_keystone?.name || "")}</strong>：${esc(prof.innate_keystone?.text || "")}
+        </div>`
+      : `<div class="st-routes-grid">
+          ${(prof.routes || [])
+            .map(
+              (r, idx) => `<div class="st-route-card">
+                <div class="st-route-head">
+                  <span>路线 ${idx === 0 ? "A" : "B"} · ${esc(r.name)}</span>
+                  ${r.two?.keyword?.name ? `<span class="st-badge">${esc(r.two.keyword.name)}</span>` : ""}
+                </div>
+                <div class="st-route-tier"><b>2★ ${esc(r.two?.name || "")}：</b>${esc(r.two?.text || "")}</div>
+                <div class="st-route-tier"><b>3★ ${esc(r.three?.name || "")}：</b>${esc(r.three?.text || "")}</div>
+                ${r.trait ? `<div class="st-sec-sub">附带路线特性：${esc(r.trait)}</div>` : ""}
+              </div>`,
+            )
+            .join("")}
+        </div>`;
+
+    const bondsHtml = (prof.bonds || [])
+      .map((b) => {
+        const thTxt = (b.thresholds || []).map((t) => `${t.count}档`).join("/");
+        return `<span class="st-bond-pill is-active${b.category === "tactic" ? " is-tactic" : ""}" style="--bond-color:${esc(b.color)}" title="${esc((b.thresholds || []).map((t) => `${t.count}档:${t.effect}`).join("；"))}">${esc(b.name)} <small>${esc(thTxt)}</small></span>`;
+      })
+      .join("");
+
+    const statsRows = (prof.stages || [])
+      .map(
+        (st) => `<tr>
+          <td><strong>${st.star}★</strong> ${esc(st.name)}</td>
+          <td>${st.stats.max_hp ?? "—"}</td>
+          <td>${st.stats.atk ?? "—"}</td>
+          <td>${st.stats.defense ?? "—"}</td>
+          <td>${st.stats.speed ?? "—"}</td>
+          <td>${st.stats.basic_dps ?? "—"}</td>
+        </tr>`,
+      )
+      .join("");
+
+    overEl.innerHTML = `
+      <div class="st-sec-card is-sig">
+        <div class="st-sec-head">
+          <h3>专属机制（即 arena_v4 特性）· ${esc(prof.signature?.name || "")}${isDraft ? "（已改版）" : ""}</h3>
+          <button type="button" class="st-btn sm gold" data-study-jump-workshop="${esc(prof.spec_id)}">改这条机制 →</button>
+        </div>
+        <div class="st-sec-body">${esc(activeSpecText)}</div>
+        <div class="st-sec-sub">${esc(prof.trait_note || "")}</div>
+        <div class="st-tokens">${provPills}${reqNeedPills}${bonusNeedPills}${natNeedPills || ""}</div>
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>本命技能 · ${esc(prof.innate_skill?.name || "")}</h3>
+          <span class="st-badge" style="background:${esc(prof.innate_skill?.type_color || "#646854")};color:#fff;border-color:transparent">${esc(prof.innate_skill?.type_zh || "")} · 威力 ${esc(prof.innate_skill?.power || 0)} · 蓝耗 ${esc(prof.innate_skill?.energy || 80)}</span>
+        </div>
+        <div class="st-sec-body">${esc(prof.innate_skill?.description || "")}</div>
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>升星路线（2★ 解锁，3★ 自动质变）</h3>
+          <small>共 ${(prof.routes || []).length} 条分支</small>
+        </div>
+        ${routesHtml}
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>羁绊与流派词条</h3>
+          <small>主轴 ${esc(prof.axis_name)} · 池内 ${esc(prof.pool_copies)} 张</small>
+        </div>
+        <div class="st-bonds-bar">${bondsHtml || `<span class="st-muted">无特殊羁绊</span>`}</div>
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>部署面板与进化形态</h3>
+          <small>射程 ${esc(prof.range)} · ${esc(prof.attack_style || "")}</small>
+        </div>
+        <table class="st-stats-table" aria-label="各星级部署面板">
+          <thead><tr><th>形态</th><th>HP</th><th>攻</th><th>防</th><th>速</th><th>DPS</th></tr></thead>
+          <tbody>${statsRows}</tbody>
+        </table>
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>设计意图与反制</h3>
+          <small>${prof.build_card?.source === "lab" ? "含实验室对局实测数据" : "基于规则推演"}</small>
+        </div>
+        <div class="st-sec-body"><strong>构筑思路：</strong>${esc(prof.build_card?.idea || prof.signature?.idea || "")}</div>
+        ${prof.build_card?.counter ? `<div class="st-sec-sub"><strong>反制要点：</strong>${esc(prof.build_card.counter)}</div>` : ""}
+      </div>
+    `;
+
+    // 3. Sub-tab: 搭配 (Synergy: Partners, Learnable TMs, Recommended Items, Reactions/Engines)
+    const inBuildRefs = new Set(buildUnitPieces().map((u) => u.ref));
+    const seedBannerHtml = !inBuildUnit
+      ? `<div class="st-pair-seed-banner">
+          <span><strong>${esc(prof.name)}</strong> 尚未在当前构筑中：</span>
+          <div class="st-row">
+            <button type="button" class="st-btn sm primary st-pair-btn" data-study-new-build="${prof.final}">以${esc(prof.name)}新建构筑</button>
+            <button type="button" class="st-btn sm st-pair-btn" data-study-toggle-build="${prof.final}">+ 加入现有构筑</button>
+          </div>
+        </div>`
+      : "";
+
+    const partners = prof.build_card?.partners || [];
+    const partnersHtml = partners.length
+      ? `<div class="st-pair-list">${partners
+          .map((pt) => {
+            const added = inBuildRefs.has(pt.ref);
+            return `<div class="st-pair-row${added ? " is-active" : ""}">
+              <div class="st-pair-avatar"><img src="${esc(pt.sprite)}" alt="${esc(pt.name)}"></div>
+              <div class="st-pair-info">
+                <div class="st-pair-title">
+                  <span>${esc(pt.name)}</span>
+                  <span class="st-badge">${esc(pt.cost)}费</span>
+                  <span class="st-badge ok">${esc(pt.synergy_pct)}</span>
+                </div>
+                <div class="st-pair-desc">${esc(state.poolByRef[pt.ref]?.subtitle || "")}</div>
+              </div>
+              <button type="button" class="st-btn sm ${added ? "" : "primary"} st-pair-btn" data-add-partner="${esc(pt.ref)}" ${added ? "disabled" : ""}>
+                ${added ? "✓ 已在构筑" : "+ 加入构筑"}
+              </button>
+            </div>`;
+          })
+          .join("")}</div>`
+      : `<p class="st-muted">暂无推荐伙伴记录。</p>`;
+
+    const techs = prof.learnable_techniques || [];
+    const renderTechRow = (t) => {
+      const equipped = inBuildUnit?.technique === t.id;
+      const starHint = (t.learnable_stars || []).length < 3 && !prof.rare ? `（仅 ${t.learnable_stars.join("/")}★ 可学）` : "";
+      return `<div class="st-pair-row${equipped ? " is-active" : ""}">
+        <div class="st-pair-avatar">技</div>
+        <div class="st-pair-info">
+          <div class="st-pair-title">
+            <span>${esc(t.name)}</span>
+            <span class="st-badge">${esc(t.category_zh)}</span>
+            ${t.keyword ? `<span class="st-badge" style="border-color:${esc(t.keyword.color)};color:${esc(t.keyword.color)}">${esc(t.keyword.name)}</span>` : ""}
+            ${starHint ? `<span class="st-badge warn">${esc(starHint)}</span>` : ""}
+          </div>
+          <div class="st-pair-desc">${esc(t.effect_text || t.full_description)}</div>
+        </div>
+        <button type="button" class="st-btn sm ${equipped ? "" : "primary"} st-pair-btn" data-equip-focus-tech="${esc(t.id)}">
+          ${equipped ? "✓ 已装配" : `装给${esc(prof.name)}`}
+        </button>
+      </div>`;
+    };
+    const techPrimary = techs.slice(0, 6).map(renderTechRow).join("");
+    const techExtra =
+      techs.length > 6
+        ? `<details style="margin-top:4px"><summary class="st-muted" style="cursor:pointer;font-size:11.5px">展开其余 ${techs.length - 6} 个可学技能机…</summary><div class="st-pair-list" style="margin-top:6px">${techs.slice(6).map(renderTechRow).join("")}</div></details>`
+        : "";
+
+    const labItems = prof.build_card?.items || [];
+    const carrierItems = prof.build_card?.carrier_items || [];
+    const recItems = labItems.length
+      ? labItems.map((it) => ({
+          id: it.item,
+          name: it.name,
+          badge: it.gain_pct,
+          cat: it.category_zh,
+          desc: it.description,
+          isMech: it.is_mech,
+        }))
+      : carrierItems.map((it) => ({
+          id: it.item,
+          name: it.name,
+          badge: it.rank_label,
+          cat: it.guide_role || "机制装备",
+          desc: it.description || it.guide_line || "",
+          isMech: true,
+        }));
+    const itemsHtml = recItems.length
+      ? `<div class="st-pair-list">${recItems
+          .map((it) => {
+            const equipped = inBuildUnit?.item === it.id;
+            return `<div class="st-pair-row${equipped ? " is-active" : ""}">
+              <div class="st-pair-avatar">${it.isMech ? "装" : "道"}</div>
+              <div class="st-pair-info">
+                <div class="st-pair-title">
+                  <span>${esc(it.name)}</span>
+                  <span class="st-badge ok">${esc(it.badge)}</span>
+                  <span class="st-badge">${esc(it.cat)}</span>
+                </div>
+                <div class="st-pair-desc">${esc(it.desc)}</div>
+              </div>
+              <button type="button" class="st-btn sm ${equipped ? "" : "primary"} st-pair-btn" data-equip-focus-item="${esc(it.id)}">
+                ${equipped ? "✓ 已装配" : `装给${esc(prof.name)}`}
+              </button>
+            </div>`;
+          })
+          .join("")}</div>`
+      : `<p class="st-muted">点右上角浏览全部 43 件可获得道具。</p>`;
+
+    const rxList = prof.build_card?.reactions || [];
+    const engProvides = Array.isArray(prof.engines?.provides) ? prof.engines.provides : [];
+    const engNeeds = Array.isArray(prof.engines?.needs) ? prof.engines.needs : [];
+    const engRows = [
+      ...engProvides.map((eg) => ({ ...eg, roleTag: "提供引擎" })),
+      ...engNeeds.map((eg) => ({ ...eg, roleTag: "收益引擎" })),
+    ];
+    const rxHtml =
+      rxList.length || engRows.length
+        ? `<div class="st-sec-card">
+            <div class="st-sec-head">
+              <h3>涉及元素反应与引擎</h3>
+              <small>${rxList.length} 反应 · ${engRows.length} 引擎</small>
+            </div>
+            <div class="st-pair-list">
+              ${rxList.map((rx) => `<div class="st-sec-body"><strong>✸ ${esc(rx.name)}</strong>（${esc(rx.need)}）：${esc(rx.effect)}</div>`).join("")}
+              ${engRows.map((eg) => `<div class="st-sec-sub"><strong>⚙ ${esc(eg.roleTag)} · ${esc(eg.name || eg.id)}</strong>：${esc(eg.text || eg.summary || "")}</div>`).join("")}
+            </div>
+          </div>`
+        : "";
+
+    synEl.innerHTML = `
+      ${seedBannerHtml}
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>推荐伙伴（${prof.build_card?.source === "lab" ? "实验室实测协同" : "规则协同"}）</h3>
+          <small>一键加入当前构筑</small>
+        </div>
+        ${partnersHtml}
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>可学技能机（共 ${techs.length} 个 · 真实效果文案）</h3>
+          <small>一键装配到 ${esc(prof.name)}</small>
+        </div>
+        <div class="st-pair-list">${techPrimary || `<p class="st-muted">无可学技能机</p>`}</div>
+        ${techExtra}
+      </div>
+
+      <div class="st-sec-card">
+        <div class="st-sec-head">
+          <h3>推荐道具（${labItems.length ? "实验室胜率增益" : "机制适配推荐"}）</h3>
+          <button type="button" class="st-btn sm" data-study-open-all-items="${esc(unitRef)}">浏览全部 43 件道具…</button>
+        </div>
+        ${itemsHtml}
+      </div>
+
+      ${rxHtml}
+    `;
+
+    // 4. Sub-tab: 装配 (Loadout in current build: star, route, TM, item, 6x3 grid pos)
+    if (!inBuildUnit) {
+      loadEl.innerHTML = `
+        <div class="st-sec-card">
+          <div class="st-sec-head"><h3>「${esc(prof.name)}」尚未加入当前构筑</h3></div>
+          <p class="st-sec-body">加入构筑后，可在此直接设定星级、升星路线、技能机、道具（43 件全部可选）与自定义站位，并实时同步到右侧构筑槽与 v2 导出。</p>
+          <div class="st-row">
+            <button type="button" class="st-btn primary sm" data-study-toggle-build="${prof.final}">+ 加入当前构筑</button>
+            <button type="button" class="st-btn sm" data-study-new-build="${prof.final}">以${esc(prof.name)}新建构筑</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const effStar = isRareRef(unitRef) ? 1 : clamp(Number(inBuildUnit.star) || 2, 1, 3);
+      const occupied = new Map();
+      for (const u of buildUnitPieces()) {
+        if (Array.isArray(u.pos) && u.pos.length === 2) {
+          occupied.set(`${u.pos[0]},${u.pos[1]}`, u);
+        }
+      }
+      const posCells = [];
+      for (let row = 3; row <= 5; row++) {
+        const rowLabel = row === 3 ? "前排" : row === 4 ? "中排" : "后排";
+        for (let col = 0; col < 6; col++) {
+          const occ = occupied.get(`${col},${row}`);
+          const isSelf = occ && occ.ref === unitRef;
+          const occName = occ ? (state.poolByRef[occ.ref]?.name || "").slice(0, 2) : `${rowLabel[0]}${col + 1}`;
+          posCells.push(
+            `<button type="button" class="st-pos-cell${isSelf ? " is-self" : occ ? " is-ally" : ""}" data-loadout-pos="${col},${row}" title="${rowLabel} 列${col + 1}">${esc(isSelf ? "★" + prof.name.slice(0, 2) : occName)}</button>`,
+          );
+        }
+      }
+      loadEl.innerHTML = `
+        <div class="st-loadout-grid">
+          <div class="st-sec-card">
+            <div class="st-sec-head">
+              <h3>目标星级与进化形态</h3>
+              <small>当前出战：${esc(prof.star_names?.[String(effStar)] || prof.name)}</small>
+            </div>
+            <div class="st-row">${renderStarControlHtml(unitRef, effStar, "data-unit-star")}</div>
+          </div>
+
+          <div class="st-sec-card">
+            <div class="st-sec-head">
+              <h3>技能机 / 道具（43 件可选） / 升星路线</h3>
+              <small>v2 角色级精确绑定</small>
+            </div>
+            <div class="st-row">
+              <button type="button" class="st-btn sm primary" data-unit-tech="${esc(unitRef)}">
+                技：${inBuildUnit.technique ? esc(techShortName(inBuildUnit.technique)) : "+ 选择技能机"}
+              </button>
+              ${inBuildUnit.technique ? `<button type="button" class="st-btn sm danger" data-clear-unit-tech="${esc(unitRef)}">卸下</button>` : ""}
+            </div>
+            <div class="st-row">
+              <button type="button" class="st-btn sm primary" data-unit-item="${esc(unitRef)}">
+                装：${inBuildUnit.item ? esc(itemShortName(inBuildUnit.item)) : "+ 选择道具（43件）"}
+              </button>
+              ${inBuildUnit.item ? `<button type="button" class="st-btn sm danger" data-clear-unit-item="${esc(unitRef)}">卸下</button>` : ""}
+            </div>
+            ${
+              effStar >= 2 && (prof.routes || []).length > 0
+                ? `<div class="st-row">
+                    <button type="button" class="st-btn sm" data-unit-route="${esc(unitRef)}">
+                      路：${esc(routeShortName(unitRef, inBuildUnit.route))}
+                    </button>
+                    ${inBuildUnit.route ? `<button type="button" class="st-btn sm" data-clear-unit-route="${esc(unitRef)}">回自动</button>` : ""}
+                  </div>`
+                : `<div class="st-sec-sub">${prof.rare ? "传说 1★ 自带主轴质变，无需选路。" : "升至 2★ 后解锁 A/B 升星路线选择。"}</div>`
+            }
+          </div>
+
+          <div class="st-sec-card">
+            <div class="st-sec-head">
+              <h3>自定义站位（前 / 中 / 后 3×6 棋盘）</h3>
+              <button type="button" class="st-btn sm" data-loadout-pos-auto="1">${inBuildUnit.pos ? "恢复自动站位" : "当前：自动阵型"}</button>
+            </div>
+            <div class="st-pos-grid" aria-label="我方站位棋盘">${posCells.join("")}</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  // ------------------------------------------------------------------ P1-4: Real-Time Resonance & Bonds Counter Bar
+  function renderTeamGroupsBar(tg) {
+    const resEl = $("st-resonance-bar");
+    const bondEl = $("st-bonds-bar");
+    const sumEl = $("st-groups-summary");
+    if (!resEl || !bondEl) return;
+    if (!tg) {
+      resEl.innerHTML = `<span class="st-muted">添加角色实时统计 6 条流派共鸣…</span>`;
+      bondEl.innerHTML = "";
+      if (sumEl) sumEl.textContent = "0 激活";
+      updateMobileStickySummary();
+      return;
+    }
+
+    const resRows = tg.resonance || [];
+    const activeRes = tg.active_resonance || [];
+    const allBonds = [...(tg.element_bonds || []), ...(tg.tactic_bonds || [])];
+    const shownBonds = allBonds.filter((b) => b.count > 0);
+    const activeBonds = tg.active_bonds || [];
+
+    if (sumEl) {
+      sumEl.textContent = `共鸣 ${activeRes.length} 激活 · 羁绊 ${activeBonds.length} 激活`;
+    }
+
+    resEl.innerHTML = resRows
+      .map((r) => {
+        const isAct = r.tierIndex > 0;
+        const target = r.nextThreshold || 6;
+        const badge = isAct ? `${r.count} · ${r.activeTier}档` : `${r.count}/${target}`;
+        const tip = isAct
+          ? `${r.name}（已激活 ${r.activeTier}档）：${r.activeEffect}`
+          : `${r.name}（${r.count}/${target}）：${r.thresholds?.[0]?.effect || ""}`;
+        return `<div class="st-res-pill${isAct ? " is-active" : ""}" style="--res-color:${esc(r.color)}" data-res-axis="${esc(r.axis)}" data-res-count="${r.count}" data-res-tier="${r.activeTier}" title="${esc(tip)}">
+          <span class="st-res-pill-name"><span class="st-res-dot"></span>${esc(r.short_name || r.name)}</span>
+          <span class="${isAct ? "st-res-tier" : ""}">${esc(badge)}</span>
+        </div>`;
+      })
+      .join("");
+
+    bondEl.innerHTML = shownBonds.length
+      ? shownBonds
+          .map((b) => {
+            const isAct = b.tierIndex > 0;
+            const nextT = b.nextThreshold || b.activeTier || b.thresholds?.[0]?.count || 2;
+            const labelNum = isAct ? `${b.count} (${b.activeTier}档)` : `${b.count}/${nextT}`;
+            const tip = isAct
+              ? `${b.name} ${b.activeTier}档：${b.activeEffect}`
+              : `${b.name}（还差 ${Math.max(1, nextT - b.count)} 人触发 ${nextT}档）：${b.thresholds?.[0]?.effect || ""}`;
+            return `<span class="st-bond-pill${isAct ? " is-active" : ""}${b.category === "tactic" ? " is-tactic" : ""}" style="--bond-color:${esc(b.color)}" data-bond-id="${esc(b.bond_id)}" data-bond-count="${b.count}" data-bond-tier="${b.activeTier}" title="${esc(tip)}">
+              ${esc(b.name)} <small>${esc(labelNum)}</small>
+            </span>`;
+          })
+          .join("")
+      : `<span class="st-muted" style="font-size:11px">暂无激活或累计羁绊</span>`;
+
+    updateMobileStickySummary();
+  }
+
+  function scheduleTeamGroups(immediate = false) {
+    clearTimeout(state.teamGroupsTimer);
+    const delay = immediate ? 0 : 90;
+    state.teamGroupsTimer = setTimeout(async () => {
+      const seq = ++state.teamGroupsSeq;
+      try {
+        const pack = currentBuildPack();
+        const res = await apiJson("/api/studio/team-groups", { method: "POST", body: { pack } });
+        if (seq !== state.teamGroupsSeq) return;
+        state.teamGroups = res;
+        renderTeamGroupsBar(res);
+      } catch {
+        // fallback silently; build-graph also supplies teamGroups
+      }
+    }, delay);
+  }
+
+  // ------------------------------------------------------------------ 4-Segment Verification Lights & Mobile Sticky Summary
+  function setVerifySegState(seg, text, tone) {
+    const statEl = $(`st-vstat-${seg}`);
+    const segBtn = document.querySelector(`[data-verify-seg="${seg}"]`);
+    const dotEl = $(`st-ms-dot-${seg}`);
+    if (statEl) statEl.textContent = text;
+    if (segBtn) {
+      segBtn.classList.remove("is-ok", "is-warn", "is-error");
+      if (tone) segBtn.classList.add(`is-${tone}`);
+    }
+    if (dotEl) {
+      dotEl.classList.remove("ok", "warn", "error");
+      if (tone) dotEl.classList.add(tone);
+    }
+  }
+
+  function updateVerifyLights() {
+    // 1. Graph
+    const gd = state.graphReport?.diagnostics;
+    if (!gd) {
+      setVerifySegState("graph", "计算中", "");
+    } else if (gd.missingLinks?.length) {
+      setVerifySegState("graph", `缺 ${gd.missingLinks.length} 环`, "error");
+    } else if (gd.islands?.length) {
+      setVerifySegState("graph", `${gd.islands.length} 孤岛`, "warn");
+    } else {
+      setVerifySegState("graph", "无缺环 ✓", "ok");
+    }
+
+    // 2. Feasibility
+    const fr = state.feasReport;
+    if (!fr || fr.empty) {
+      setVerifySegState("feas", "待配队", "");
+    } else if (fr.is_unrealistic) {
+      setVerifySegState("feas", fr.grade_label || "极难", "error");
+    } else if (fr.grade === "hard") {
+      setVerifySegState("feas", fr.median_round ? `R${fr.median_round} 较难` : "较难", "warn");
+    } else {
+      setVerifySegState("feas", fr.median_round ? `R${fr.median_round} 成型` : fr.grade_label || "顺畅", "ok");
+    }
+
+    // 3. Strength Sim
+    const sr = state.simResult;
+    if (!sr?.stages) {
+      setVerifySegState("sim", state.simRunning ? "模拟中…" : "待测", "");
+    } else {
+      const fSt = sr.stages.final || Object.values(sr.stages)[0];
+      const wr = Math.round((fSt?.win_rate || 0) * 100);
+      setVerifySegState("sim", `胜率 ${wr}%`, wr >= 55 ? "ok" : wr >= 40 ? "warn" : "error");
+    }
+
+    // 4. Single Arena
+    const run = activeRun();
+    if (!run) {
+      setVerifySegState("arena", state.running ? "试玩中…" : "待测", "");
+    } else {
+      const hi = run.highlights || {};
+      const winTxt = hi.winner === 0 ? "胜" : hi.winner === 1 ? "负" : "平";
+      setVerifySegState("arena", `${winTxt}·触${hi.fires ?? 0}`, hi.winner === 0 ? "ok" : "warn");
+    }
+    updateMobileStickySummary();
+  }
+
+  function updateMobileStickySummary() {
+    const cntEl = $("st-ms-count");
+    const resEl = $("st-ms-res");
+    const units = buildUnitPieces();
+    if (cntEl) cntEl.textContent = `${units.length}/6 人`;
+    if (resEl) {
+      const tg = state.teamGroups;
+      const topRes = (tg?.active_resonance || []).slice().sort((a, b) => b.activeTier - a.activeTier || b.count - a.count)[0];
+      const topBond = (tg?.active_bonds || [])[0];
+      if (topRes) {
+        resEl.textContent = `${topRes.short_name || topRes.name} ${topRes.activeTier}档${topBond ? ` · ${topBond.name}${topBond.activeTier}` : ""}`;
+      } else if (topBond) {
+        resEl.textContent = `${topBond.name} ${topBond.activeTier}档`;
+      } else {
+        resEl.textContent = units.length ? "共鸣待凑" : "点击下方配队";
+      }
+    }
+  }
+
+  async function runAllVerification() {
+    if (buildUnitPieces().length === 0) {
+      setStatus("请先在构筑中加入至少 1 名角色后再运行验证。", "warn");
+      return;
+    }
+    setStatus("正在并行执行四段验证（联动 → 成型 → 单场试玩 → 强度模拟）…");
+    scheduleBuildGraph(true);
+    scheduleFeasibility(true);
+    await runPlaytest(false);
+    if (!state.simRunning) {
+      runStrengthSim();
+    }
+  }
+
+  function openMobileUnitLoadoutDrawer(unitRef, triggerEl = null) {
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!unit) return;
+    const poolUnit = state.poolByRef[unitRef] || { name: unitRef };
+    const finalId = Number(unitRef.slice(5));
+    const prof = state.unitProfilesByFinal[finalId];
+    const effStar = isRareRef(unitRef) ? 1 : clamp(Number(unit.star) || 2, 1, 3);
+    openUnifiedModal({
+      title: `装配 · ${poolUnit.name}（${effStar}★）`,
+      subtitle: "调整星级、升星路线、技能机与 43 件道具",
+      size: "sm",
+      triggerEl,
+      renderBody: (body, close) => {
+        body.innerHTML = `
+          <div class="st-drawer-section">
+            <strong>目标星级</strong>
+            <div class="st-row">${renderStarControlHtml(unitRef, effStar, "data-drawer-star")}</div>
+          </div>
+          <div class="st-drawer-section">
+            <strong>技能机与道具</strong>
+            <button type="button" class="st-btn primary st-m-touch" data-drawer-tech="1">技：${unit.technique ? esc(techShortName(unit.technique)) : "+ 选择可学技能机"}</button>
+            <button type="button" class="st-btn primary st-m-touch" data-drawer-item="1">装：${unit.item ? esc(itemShortName(unit.item)) : "+ 选择道具（43件）"}</button>
+            ${effStar >= 2 && (prof?.routes || []).length ? `<button type="button" class="st-btn st-m-touch" data-drawer-route="1">路：${esc(routeShortName(unitRef, unit.route))}</button>` : ""}
+          </div>
+          <div class="st-row" style="justify-content:space-between">
+            <button type="button" class="st-btn sm st-m-touch" data-drawer-study="1">去图鉴研究</button>
+            <button type="button" class="st-btn sm danger st-m-touch" data-drawer-rm="1">移出构筑</button>
+          </div>
+        `;
+        body.addEventListener("click", (ev) => {
+          const sBtn = ev.target.closest("[data-drawer-star]");
+          if (sBtn) {
+            setBuildUnitStar(unitRef, Number(sBtn.dataset.starVal));
+            close();
+            return;
+          }
+          if (ev.target.closest("[data-drawer-tech]")) {
+            close();
+            openUnitTechniquePicker(unitRef, triggerEl);
+            return;
+          }
+          if (ev.target.closest("[data-drawer-item]")) {
+            close();
+            openUnitItemPicker(unitRef, triggerEl);
+            return;
+          }
+          if (ev.target.closest("[data-drawer-route]")) {
+            close();
+            openUnitRoutePicker(unitRef, triggerEl);
+            return;
+          }
+          if (ev.target.closest("[data-drawer-study]")) {
+            close();
+            selectUnitByFinal(finalId);
+            switchMobileTab("dex");
+            return;
+          }
+          if (ev.target.closest("[data-drawer-rm]")) {
+            close();
+            removeBuildPiece(unitRef);
+          }
+        });
+      },
+    });
+  }
+
   // ------------------------------------------------------------------ Event Bindings
   function bindEvents() {
-    $("st-reset").addEventListener("click", () => selectMechanic(state.selectedId));
+    // Top-level 2-tab switcher (构筑台 | 机制工坊)
+    document.querySelectorAll("[data-top-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchTopTab(btn.dataset.topTab));
+    });
+
+    // Mobile 4-tab bottom nav & sticky top summary
+    document.querySelectorAll("[data-mobile-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => switchMobileTab(btn.dataset.mobileNav));
+    });
+    $("st-mobile-summary")?.addEventListener("click", () => switchMobileTab("verify"));
+    $("st-mobile-prev-unit")?.addEventListener("click", () => state.pickers.unitList?.prev());
+    $("st-mobile-next-unit")?.addEventListener("click", () => state.pickers.unitList?.next());
+    $("st-mobile-open-seq")?.addEventListener("click", (ev) => openMobileUnitSequencePicker(ev.currentTarget));
+
+    // Study sub-tabs (概览 | 搭配 | 装配) & delegated unit-study actions
+    document.querySelectorAll("[data-study-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchStudyTab(btn.dataset.studyTab));
+    });
+    $("st-wb-study-col")?.addEventListener("click", (e) => {
+      const jumpBtn = e.target.closest("[data-study-jump-workshop]");
+      if (jumpBtn) {
+        if (isMobileLayout()) switchMobileTab("workshop");
+        else switchTopTab("workshop");
+        return;
+      }
+      const statBtn = e.target.closest("[data-study-status-cycle]");
+      if (statBtn) {
+        const ref = statBtn.dataset.studyStatusCycle;
+        const api = getPickerApi();
+        const nextSt = api?.cyclePickerReviewStatus
+          ? api.cyclePickerReviewStatus(state.reviewStatuses[ref] || "unseen")
+          : "verified";
+        state.reviewStatuses[ref] = nextSt;
+        saveReviewStatuses(state.reviewStatuses);
+        state.pickers.unitList?.setStatus(ref, nextSt, false);
+        renderUnitStudy();
+        return;
+      }
+      const newBldBtn = e.target.closest("[data-study-new-build]");
+      if (newBldBtn) {
+        startNewBuildWithFocus(Number(newBldBtn.dataset.studyNewBuild));
+        return;
+      }
+      const togBtn = e.target.closest("[data-study-toggle-build]");
+      if (togBtn) {
+        const fid = Number(togBtn.dataset.studyToggleBuild);
+        const ref = `unit:${fid}`;
+        if (state.buildPieces.some((p) => p.ref === ref)) {
+          removeBuildPiece(ref);
+        } else {
+          addBuildPiece(ref, "", { promptSwapAtSix: true, triggerEl: togBtn });
+        }
+        return;
+      }
+      const partnerBtn = e.target.closest("[data-add-partner]");
+      if (partnerBtn) {
+        addBuildPiece(partnerBtn.dataset.addPartner, "", { promptSwapAtSix: true, triggerEl: partnerBtn });
+        return;
+      }
+      const eqTechBtn = e.target.closest("[data-equip-focus-tech]");
+      if (eqTechBtn) {
+        equipFocusUnitAccessory("technique", eqTechBtn.dataset.equipFocusTech, eqTechBtn);
+        return;
+      }
+      const eqItemBtn = e.target.closest("[data-equip-focus-item]");
+      if (eqItemBtn) {
+        equipFocusUnitAccessory("item", eqItemBtn.dataset.equipFocusItem, eqItemBtn);
+        return;
+      }
+      const allItemsBtn = e.target.closest("[data-study-open-all-items]");
+      if (allItemsBtn) {
+        const uRef = allItemsBtn.dataset.studyOpenAllItems;
+        if (!state.buildPieces.some((p) => p.ref === uRef)) {
+          if (buildUnitPieces().length < 6) {
+            addBuildPiece(uRef);
+          } else {
+            openUnitSwapModal(uRef, {
+              triggerEl: allItemsBtn,
+              onDone: () => openUnitItemPicker(uRef, allItemsBtn),
+            });
+            return;
+          }
+        }
+        openUnitItemPicker(uRef, allItemsBtn);
+        return;
+      }
+      const starBtn = e.target.closest("[data-unit-star]");
+      if (starBtn) {
+        setBuildUnitStar(starBtn.dataset.unitStar, Number(starBtn.dataset.starVal));
+        return;
+      }
+      const uTech = e.target.closest("[data-unit-tech]");
+      if (uTech) {
+        openUnitTechniquePicker(uTech.dataset.unitTech, uTech);
+        return;
+      }
+      const uItem = e.target.closest("[data-unit-item]");
+      if (uItem) {
+        openUnitItemPicker(uItem.dataset.unitItem, uItem);
+        return;
+      }
+      const uRoute = e.target.closest("[data-unit-route]");
+      if (uRoute) {
+        openUnitRoutePicker(uRoute.dataset.unitRoute, uRoute);
+        return;
+      }
+      const cTech = e.target.closest("[data-clear-unit-tech]");
+      if (cTech) {
+        setBuildUnitEquip(cTech.dataset.clearUnitTech, "technique", null);
+        return;
+      }
+      const cItem = e.target.closest("[data-clear-unit-item]");
+      if (cItem) {
+        setBuildUnitEquip(cItem.dataset.clearUnitItem, "item", null);
+        return;
+      }
+      const cRoute = e.target.closest("[data-clear-unit-route]");
+      if (cRoute) {
+        setBuildUnitEquip(cRoute.dataset.clearUnitRoute, "route", null);
+        return;
+      }
+      const posBtn = e.target.closest("[data-loadout-pos]");
+      if (posBtn) {
+        const [col, row] = posBtn.dataset.loadoutPos.split(",").map(Number);
+        const curFinal = state.entriesById[state.selectedId]?.final;
+        if (curFinal) setBuildUnitPos(`unit:${curFinal}`, [col, row]);
+        return;
+      }
+      if (e.target.closest("[data-loadout-pos-auto]")) {
+        const curFinal = state.entriesById[state.selectedId]?.final;
+        if (curFinal) setBuildUnitPos(`unit:${curFinal}`, null);
+      }
+    });
+
+    // 4-Segment Verification Bar & Verify All
+    document.querySelectorAll("[data-verify-seg]").forEach((btn) => {
+      btn.addEventListener("click", () => switchVerifySeg(btn.dataset.verifySeg));
+    });
+    $("st-verify-all-btn")?.addEventListener("click", () => runAllVerification());
+    $("st-toggle-ab")?.addEventListener("click", () => {
+      state.forceAbCompare = !state.forceAbCompare;
+      syncReplayCompareMode();
+      if (state.rendVar) requestAnimationFrame(() => seekTo(state.p));
+    });
+
+    // Workshop return / quick run buttons
+    $("st-jump-workbench")?.addEventListener("click", () => {
+      if (isMobileLayout()) switchMobileTab("dex");
+      else switchTopTab("workbench");
+    });
+    $("st-workshop-quick-run")?.addEventListener("click", () => {
+      if (isMobileLayout()) switchMobileTab("verify");
+      else switchTopTab("workbench");
+      switchVerifySeg("arena");
+      runPlaytest(false);
+    });
+
+    $("st-reset").addEventListener("click", () => {
+      delete state.draftSpecs[state.selectedId];
+      selectMechanic(state.selectedId);
+      scheduleBuildGraph(true);
+    });
 
     $("st-name").addEventListener("input", (e) => {
       if (!state.spec) return;
@@ -4364,11 +5910,15 @@
   }
 
   function bindBuildAndPlannerEvents() {
-    $("st-build-sync-cur").addEventListener("click", () => {
+    $("st-build-sync-cur").addEventListener("click", (ev) => {
       const entry = state.entriesById[state.selectedId];
       if (!entry) return;
-      addBuildPiece(`unit:${entry.final}`, `${entry.owner_name} · ${entry.spec.name}`);
+      addBuildPiece(`unit:${entry.final}`, `${entry.owner_name} · ${entry.spec.name}`, {
+        promptSwapAtSix: true,
+        triggerEl: ev.currentTarget,
+      });
     });
+    $("st-build-clear")?.addEventListener("click", clearCurrentBuild);
     $("st-use-build").addEventListener("change", (e) => {
       state.useBuildTeam = e.target.checked;
       updateRunButtonLabel();
@@ -4476,6 +6026,12 @@
         setBuildUnitStar(starBtn.dataset.unitStar, Number(starBtn.dataset.starVal));
         return;
       }
+      const drawerBtn = e.target.closest("[data-mobile-slot-drawer]");
+      if (drawerBtn) {
+        e.stopPropagation();
+        openMobileUnitLoadoutDrawer(drawerBtn.dataset.mobileSlotDrawer, drawerBtn);
+        return;
+      }
       const rmBtn = e.target.closest("[data-remove-ref]");
       if (rmBtn) {
         e.stopPropagation();
@@ -4507,11 +6063,15 @@
       if (state.feasReport) renderFeasibility(state.feasReport);
     });
 
-    // Missing-link candidate one-click add
+    // Missing-link candidate one-click add (P1-6: prompt swap when full 6 units!)
     $("st-missing-fixers").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-add-candidate]");
       if (!btn) return;
-      addBuildPiece(btn.dataset.addCandidate);
+      addBuildPiece(btn.dataset.addCandidate, "", {
+        promptSwapAtSix: true,
+        swapReason: "当前构筑已满 6 人，请选择要替换哪位队友来补齐此缺环（保持 6 人阵容）：",
+        triggerEl: btn,
+      });
     });
 
     // Synergy graph click -> edge filter or select unit
@@ -4556,7 +6116,10 @@
       const run = activeRun();
       if (run) renderTrace(run);
     });
-    $("st-edge-filter-run").addEventListener("click", () => runPlaytest(false));
+    $("st-edge-filter-run").addEventListener("click", () => {
+      switchVerifySeg("arena");
+      runPlaytest(false);
+    });
 
     // Staged Progression Panel events
     $("st-stage-tabs").addEventListener("click", (e) => {
@@ -4597,6 +6160,7 @@
         return;
       }
       if (e.target.closest("#st-stage-sim-btn")) {
+        switchVerifySeg("sim");
         $("st-sim-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         runStrengthSim(sid);
         return;
@@ -4626,6 +6190,7 @@
           state.opponentValue = stageBotId;
           state.pickers.opponent?.setValue(stageBotId);
         }
+        switchVerifySeg("arena");
         $("st-arena-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         runPlaytest(false, pack);
       }
@@ -4678,13 +6243,14 @@
   async function init() {
     bindEvents();
     try {
-      const [vocab, catalog, propRes, packRes, poolRes, fxCatRes] = await Promise.all([
+      const [vocab, catalog, propRes, packRes, poolRes, fxCatRes, profRes] = await Promise.all([
         apiJson("/api/studio/vocab"),
         apiJson("/api/studio/specs"),
         apiJson("/api/studio/proposals").catch(() => ({ proposals: [] })),
         apiJson("/api/animation/pack").catch(() => null),
         apiJson("/api/studio/pool").catch(() => null),
         apiJson("/api/studio/fx-catalog").catch(() => null),
+        apiJson("/api/studio/unit-profiles").catch(() => null),
       ]);
       state.vocab = vocab;
       state.entries = catalog.entries || [];
@@ -4700,6 +6266,16 @@
         state.pack = window.PokeBattle.mergePacks(packRes);
       }
 
+      if (profRes?.units) {
+        state.unitProfiles = profRes.units;
+        state.unitProfilesByFinal = Object.fromEntries(profRes.units.map((u) => [u.final, u]));
+        state.axesGlossary = profRes.axes || [];
+        state.bondsGlossary = profRes.bonds || [];
+        state.techniquesCatalog = profRes.techniques || [];
+        state.itemsCatalog = profRes.items || [];
+        state.rulesNotes = profRes.rules_notes || {};
+      }
+
       if (poolRes?.pool) {
         state.pool = poolRes.pool;
         state.poolByRef = Object.fromEntries((poolRes.pool.pieces || []).map((p) => [p.ref, p]));
@@ -4707,16 +6283,25 @@
         state.opponentArchetypes = poolRes.opponent_archetypes || [];
         state.stageDefs = poolRes.stage_defs || {};
         const pCount = poolRes.pool.pieces?.length || 0;
-        $("st-pool-count").textContent = `全卡池 ${pCount} 零件 · ${poolRes.pool.reactions?.length || 0} 反应`;
+        const iCount = (poolRes.pool.pieces || []).filter((p) => p.kind === "item").length;
+        $("st-pool-count").textContent = `全卡池 ${pCount} 零件（含 ${iCount} 道具）· ${poolRes.pool.reactions?.length || 0} 反应`;
       }
 
       mountTopPickers();
+      mountUnitSequenceList();
 
       const qs = new URLSearchParams(location.search);
       const customStudioUrl = qs.get("fxStudio");
       if (customStudioUrl && /^https?:\/\//i.test(customStudioUrl)) {
         state.fxStudioUrl = customStudioUrl;
       }
+      const askTab = qs.get("tab");
+      if (askTab === "workshop") {
+        switchTopTab("workshop");
+      } else {
+        switchTopTab("workbench");
+      }
+
       const askSig = qs.get("sig");
       const defaultId =
         (askSig && (state.entriesById[askSig] ? askSig : state.entriesById["sig:" + askSig] ? "sig:" + askSig : null)) ||
@@ -4735,6 +6320,8 @@
       } else if (state.presets.length > 0) {
         loadBuildPreset(state.presets[0].id);
       }
+      syncReplayCompareMode();
+      updateVerifyLights();
     } catch (err) {
       setStatus("初始化失败：" + err.message, "error");
     }
