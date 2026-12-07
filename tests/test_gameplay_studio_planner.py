@@ -221,11 +221,24 @@ class StrengthSimulationAndReplayTest(unittest.TestCase):
             'game': 'poketactics',
             'overrides': {},
             'build': {
-                'schema_version': 1,
+                'schema_version': 2,
                 'kind': 'build_pack',
                 'id': 'replay_check',
                 'name': '回放一致性校验',
-                'pieces': [{'ref': p['ref'], 'meta': {'star': p.get('star', 2)}} for p in final_pieces],
+                'pieces': [
+                    {
+                        'ref': p['ref'],
+                        **(
+                            {
+                                'star': p.get('star', 2),
+                                **{k: p[k] for k in ('route', 'technique', 'item', 'pos') if p.get(k) is not None},
+                            }
+                            if p['ref'].startswith('unit:')
+                            else {}
+                        ),
+                    }
+                    for p in final_pieces
+                ],
             },
             'opponent': 'custom',
             'opponent_team': sample_match['opponent_team'],

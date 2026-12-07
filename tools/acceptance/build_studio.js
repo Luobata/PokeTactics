@@ -92,7 +92,7 @@
     fxCatalog: [],
     fxStudioUrl: "http://127.0.0.1:4173",
     opponents: [],
-    opponentValue: "preset:wall_clash",
+    opponentValue: "bot:final",
     opponentArchetypes: [],
     stageDefs: {},
     quickAllies: [],
@@ -619,16 +619,28 @@
 
   function buildOpponentPickerItems() {
     return (state.opponents || []).map((o) => {
-      const isPreset = String(o.id).startsWith("preset:");
+      const grp = o.group || (String(o.id).startsWith("bot:") ? "stage_bot" : String(o.id).startsWith("preset:") ? "stress_preset" : "basic");
+      const grpLabel =
+        o.group_label ||
+        (grp === "stage_bot"
+          ? "同阶段真实机器人（推荐 · 与强度模拟一致）"
+          : grp === "stress_preset"
+            ? "压力测试（全 3★ 预设）"
+            : "基础测试靶子");
+      const metaBadges = [];
+      if (o.default) metaBadges.push({ text: "默认推荐", tone: "ok" });
+      if (grp === "stress_preset") metaBadges.push({ text: "全 3★ 压测", tone: "warn" });
+      if (grp === "stage_bot") metaBadges.push({ text: "与强度模拟对齐", tone: "provide" });
       return {
         value: o.id,
         label: o.label,
-        subtitle: o.description || (isPreset ? "完整 6v6 竞技对照阵容" : "基础机制验证靶子"),
-        group: isPreset ? "preset6" : "basic",
-        groupLabel: isPreset ? "完整 6v6 对照阵容" : "基础测试靶子",
-        iconText: isPreset ? "战" : "靶",
-        accentColor: isPreset ? "#b8923f" : "#4f6d5c",
-        searchText: `${o.id} ${o.label} ${o.description || ""}`,
+        subtitle: o.description || "",
+        group: grp,
+        groupLabel: grpLabel,
+        iconText: grp === "stage_bot" ? "机" : grp === "stress_preset" ? "压" : "靶",
+        accentColor: grp === "stage_bot" ? "#26694a" : grp === "stress_preset" ? "#b83227" : "#4f6d5c",
+        metaBadges,
+        searchText: `${o.id} ${o.label} ${o.description || ""} ${grpLabel}`,
       };
     });
   }
@@ -1328,14 +1340,304 @@
     }, 120);
   }
 
-  // ------------------------------------------------------------------ Build Canvas & Target Stars
+  // ------------------------------------------------------------------ Build Canvas, Target Stars & Unit-Level Loadout (P0-1 / P0-2)
+  function stripAccPrefix(val, prefix) {
+    if (val == null) return null;
+    const s = String(val).trim();
+    if (!s) return null;
+    return s.startsWith(prefix) ? s.slice(prefix.length).trim() || null : s;
+  }
+
+  function unitLearnableIds(unitRef, star) {
+    const meta = state.poolByRef[unitRef]?.meta;
+    const byStar = meta?.learnable_by_star;
+    if (!byStar) return null;
+    const key = String(isRareRef(unitRef) ? 1 : clamp(Number(star) || 2, 1, 3));
+    return Array.isArray(byStar[key]) ? byStar[key] : Array.isArray(byStar["3"]) ? byStar["3"] : null;
+  }
+
+  function canUnitLearnTech(unitRef, star, techId) {
+    if (!techId) return true;
+    const list = unitLearnableIds(unitRef, star);
+    if (!list) return true;
+    return list.includes(techId);
+  }
+
+  function unitTechDisabledReason(unitRef, star, techId) {
+    const poolUnit = state.poolByRef[unitRef];
+    const meta = poolUnit?.meta || {};
+    const effStar = isRareRef(unitRef) ? 1 : clamp(Number(star) || 2, 1, 3);
+    const learnCur = unitLearnableIds(unitRef, effStar) || [];
+    const learn3 = meta.learnable_by_star?.["3"] || learnCur;
+    const techPool = state.poolByRef[`technique:${techId}`];
+    const compat = techPool?.meta?.compatibility || "属性不符";
+    if (learnCur.length === 1 && learnCur[0] === "rest") {
+      return `该宝可梦仅可学睡觉（${compat}）`;
+    }
+    if (learn3.includes(techId) && !learnCur.includes(techId)) {
+      const starName = meta.star_names?.[String(effStar)] || poolUnit?.name || unitRef;
+      return `当前 ${effStar}★ 形态（${starName}）不可学：${compat}；升至 3★ ${poolUnit?.name || ""} 可学`;
+    }
+    return `不可学：${compat}`;
+  }
+
+  function unitRoutesFor(unitRef) {
+    const routes = state.poolByRef[unitRef]?.meta?.routes;
+    return Array.isArray(routes) ? routes : [];
+  }
+
+  function techShortName(techId) {
+    if (!techId) return "";
+    const p = state.poolByRef[`technique:${techId}`];
+    return p ? p.name.replace(/^学习机·/, "") : techId;
+  }
+
+  function itemShortName(itemId) {
+    if (!itemId) return "";
+    const p = state.poolByRef[`item:${itemId}`];
+    return p ? p.name.replace(/^装备·/, "") : itemId;
+  }
+
+  function routeShortName(unitRef, routeId) {
+    if (!routeId) return "自动路线";
+    const r = unitRoutesFor(unitRef).find((x) => x.id === routeId);
+    if (!r) return routeId;
+    return `${r.name.replace(/路线$/, "")}·${r.two_name}`;
+  }
+
+  function openUnitTechniquePicker(unitRef, triggerEl = null) {
+    const api = getPickerApi();
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!api || !unit || !state.pool) return;
+    const poolUnit = state.poolByRef[unitRef] || { name: unitRef, meta: {} };
+    const effStar = isRareRef(unitRef) ? 1 : clamp(Number(unit.star) || 2, 1, 3);
+    const learnableSet = new Set(unitLearnableIds(unitRef, effStar) || []);
+    const techPieces = (state.pool.pieces || []).filter((p) => p.kind === "technique");
+
+    const carriersByTech = {};
+    for (const u of buildUnitPieces()) {
+      if (u.technique && u.ref !== unitRef) {
+        const uname = state.poolByRef[u.ref]?.name || u.ref;
+        (carriersByTech[u.technique] = carriersByTech[u.technique] || []).push(uname);
+      }
+    }
+
+    const items = [];
+    if (unit.technique) {
+      items.push({
+        value: "__clear__",
+        label: "清空技能机槽位（不携带）",
+        subtitle: `移除 ${poolUnit.name} 当前携带的「${techShortName(unit.technique)}」`,
+        group: "learnable",
+        groupLabel: "可学技能机",
+        iconText: "×",
+        accentColor: "#9e3d30",
+        searchText: "清空 移除 不带 卸下",
+      });
+    }
+
+    const learnableItems = [];
+    const lockedItems = [];
+    for (const tp of techPieces) {
+      const tid = tp.meta?.technique_id || stripAccPrefix(tp.ref, "technique:");
+      const canLearn = learnableSet.size === 0 || learnableSet.has(tid);
+      const provBadges = tokenBadges(tp.provides, "provide");
+      const needBadges = tokenBadges(tp.needs, "need");
+      const metaBadges = [];
+      if (tp.meta?.category_zh) metaBadges.push({ text: tp.meta.category_zh, tone: "type", color: tp.color });
+      if (tp.meta?.keyword_name) metaBadges.push({ text: tp.meta.keyword_name, tone: "neutral", color: tp.color });
+      if (carriersByTech[tid]?.length) {
+        metaBadges.push({ text: `队内已由 ${carriersByTech[tid].join("/")} 携带`, tone: "warn" });
+      }
+      const entry = {
+        value: tid,
+        label: tp.name.replace(/^学习机·/, ""),
+        subtitle: (tp.meta?.description || tp.subtitle || "").slice(0, 96),
+        group: canLearn ? "learnable" : "locked",
+        groupLabel: canLearn ? "可学技能机" : "不可学（已置灰）",
+        iconText: "技",
+        costLabel: `${tp.cost || 2}费`,
+        costTier: 2,
+        accentColor: canLearn ? tp.color || "#2d4a3d" : "#9aa09a",
+        provides: provBadges,
+        needs: needBadges,
+        metaBadges,
+        disabled: !canLearn,
+        disabledReason: canLearn ? undefined : unitTechDisabledReason(unitRef, effStar, tid),
+        searchText: `${tid} ${tp.name} ${tp.meta?.compatibility || ""} ${tp.meta?.description || ""} ${tp.meta?.keyword_name || ""}`,
+      };
+      if (canLearn) learnableItems.push(entry);
+      else lockedItems.push(entry);
+    }
+
+    items.push(...learnableItems, ...lockedItems);
+    const onlyRest = learnableItems.length === 1 && learnableItems[0].value === "rest";
+    api.openStudioPicker({
+      title: `为「${poolUnit.name}（${effStar}★）」指定技能机`,
+      subtitle: onlyRest
+        ? "提示：该宝可梦当前仅可学习「睡觉」，其余技能机已置灰并注明原因。"
+        : `可学 ${learnableItems.length} / ${techPieces.length} 个技能机；学不会的已置灰并说明原因。`,
+      items,
+      value: unit.technique || null,
+      placeholder: "搜索技能机名称、词条或效果…",
+      showGroupTabs: true,
+      showSearch: true,
+      triggerEl,
+      onSelect: (val) => {
+        setBuildUnitEquip(unitRef, "technique", val === "__clear__" ? null : val);
+      },
+    });
+  }
+
+  function openUnitItemPicker(unitRef, triggerEl = null) {
+    const api = getPickerApi();
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!api || !unit || !state.pool) return;
+    const poolUnit = state.poolByRef[unitRef] || { name: unitRef };
+    const itemPieces = (state.pool.pieces || []).filter((p) => p.kind === "item");
+
+    const carriersByItem = {};
+    for (const u of buildUnitPieces()) {
+      if (u.item && u.ref !== unitRef) {
+        const uname = state.poolByRef[u.ref]?.name || u.ref;
+        (carriersByItem[u.item] = carriersByItem[u.item] || []).push(uname);
+      }
+    }
+
+    const items = [];
+    if (unit.item) {
+      items.push({
+        value: "__clear__",
+        label: "清空道具槽位（不携带）",
+        subtitle: `移除 ${poolUnit.name} 当前携带的「${itemShortName(unit.item)}」`,
+        group: "mech",
+        groupLabel: "机制装备",
+        iconText: "×",
+        accentColor: "#9e3d30",
+        searchText: "清空 移除 不带 卸下",
+      });
+    }
+
+    for (const ip of itemPieces) {
+      const iid = ip.meta?.item_id || stripAccPrefix(ip.ref, "item:");
+      const isTreasure = Boolean(ip.meta?.treasure);
+      const provBadges = tokenBadges(ip.provides, "provide");
+      const needBadges = tokenBadges(ip.needs, "need");
+      const metaBadges = [];
+      if (ip.meta?.category_zh) metaBadges.push({ text: ip.meta.category_zh, tone: isTreasure ? "rare" : "type", color: ip.color });
+      if (carriersByItem[iid]?.length) {
+        metaBadges.push({ text: `队内已由 ${carriersByItem[iid].join("/")} 携带`, tone: "warn" });
+      }
+      items.push({
+        value: iid,
+        label: ip.name.replace(/^装备·/, ""),
+        subtitle: ip.subtitle || "",
+        group: isTreasure ? "treasure" : "mech",
+        groupLabel: isTreasure ? "秘宝装备" : "机制装备",
+        iconText: isTreasure ? "秘" : "装",
+        costLabel: isTreasure ? "秘宝" : "装备",
+        costTier: isTreasure ? 4 : 2,
+        accentColor: ip.color || "#5c7c6c",
+        provides: provBadges,
+        needs: needBadges,
+        metaBadges,
+        searchText: `${iid} ${ip.name} ${ip.subtitle || ""} ${ip.meta?.category_zh || ""}`,
+      });
+    }
+
+    api.openStudioPicker({
+      title: `为「${poolUnit.name}」指定道具`,
+      subtitle: "精确绑定到该角色，试玩与强度模拟均严格按绑定装配，不受阵容顺序影响。",
+      items,
+      value: unit.item || null,
+      placeholder: "搜索道具名、效果或联动标签…",
+      showGroupTabs: true,
+      showSearch: true,
+      triggerEl,
+      onSelect: (val) => {
+        setBuildUnitEquip(unitRef, "item", val === "__clear__" ? null : val);
+      },
+    });
+  }
+
+  function openUnitRoutePicker(unitRef, triggerEl = null) {
+    const api = getPickerApi();
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!api || !unit) return;
+    const poolUnit = state.poolByRef[unitRef] || { name: unitRef };
+    const routes = unitRoutesFor(unitRef);
+    const items = [
+      {
+        value: "__auto__",
+        label: "自动选路（与强度模拟一致）",
+        subtitle: "按队内流派主轴自动选择最优 2★/3★ 升星路线",
+        group: "routes",
+        groupLabel: "升星路线（2★ 解锁，3★ 自动质变）",
+        iconText: "自",
+        accentColor: "#2d4a3d",
+      },
+      ...routes.map((r) => ({
+        value: r.id,
+        label: `${r.name} · ${r.two_name} → ${r.three_name}`,
+        subtitle: `2★：${r.two_text} ｜ 3★：${r.three_text}`,
+        group: "routes",
+        groupLabel: "升星路线（2★ 解锁，3★ 自动质变）",
+        iconText: r.name.slice(0, 1),
+        accentColor: "#b8923f",
+        metaBadges: r.keyword_name ? [{ text: r.keyword_name, tone: "rare" }] : [],
+        searchText: `${r.id} ${r.name} ${r.two_name} ${r.three_name} ${r.two_text} ${r.three_text}`,
+      })),
+    ];
+
+    api.openStudioPicker({
+      title: `为「${poolUnit.name}」指定升星路线`,
+      subtitle: "不手选时靶场与强度模拟默认启用同一套自动选路算法。",
+      items,
+      value: unit.route || "__auto__",
+      showGroupTabs: false,
+      showSearch: false,
+      triggerEl,
+      onSelect: (val) => {
+        setBuildUnitEquip(unitRef, "route", val === "__auto__" ? null : val);
+      },
+    });
+  }
+
+  function setBuildUnitEquip(unitRef, field, value) {
+    const unit = state.buildPieces.find((p) => p.ref === unitRef);
+    if (!unit || !unitRef.startsWith("unit:")) return;
+    unit[field] = value || null;
+    const uname = state.poolByRef[unitRef]?.name || unitRef;
+    onBuildMutated({ resetStages: false });
+    if (field === "technique") {
+      setStatus(
+        value ? `已为「${uname}」装配技能机「${techShortName(value)}」（v2 精确绑定）。` : `已清空「${uname}」的技能机槽位。`,
+        "ok",
+      );
+    } else if (field === "item") {
+      setStatus(
+        value ? `已为「${uname}」装配道具「${itemShortName(value)}」（v2 精确绑定）。` : `已清空「${uname}」的道具槽位。`,
+        "ok",
+      );
+    } else if (field === "route") {
+      setStatus(
+        value ? `已为「${uname}」指定升星路线「${routeShortName(unitRef, value)}」。` : `已将「${uname}」升星路线切回自动选路。`,
+        "ok",
+      );
+    }
+  }
+
   function currentBuildPack() {
     const pieces = state.buildPieces.map((p) => {
       const out = { ref: p.ref };
       if (p.note) out.note = p.note;
       if (p.ref.startsWith("unit:")) {
         const star = isRareRef(p.ref) ? 1 : clamp(parseInt(p.star, 10) || 2, 1, 3);
-        out.meta = { star };
+        out.star = star;
+        if (p.route) out.route = p.route;
+        if (p.technique) out.technique = p.technique;
+        if (p.item) out.item = p.item;
+        if (Array.isArray(p.pos) && p.pos.length === 2) out.pos = [p.pos[0], p.pos[1]];
       }
       return out;
     });
@@ -1344,7 +1646,7 @@
       overrides[state.spec.id] = clone(state.spec);
     }
     return {
-      schema_version: 1,
+      schema_version: 2,
       kind: "build_pack",
       game: "poketactics",
       id: state.buildId || "custom_build",
@@ -1353,10 +1655,53 @@
       pieces,
       overrides,
       playtest: {
-        opponent: state.opponentValue || "preset:wall_clash",
+        opponent: state.opponentValue || "bot:final",
+        use_formation: true,
         seed: clamp(parseInt($("st-seed")?.value, 10) || 7, 0, 4294967295),
       },
     };
+  }
+
+  function normalizePackPiecesLocally(rawPieces) {
+    const units = [];
+    const looseTechs = [];
+    const looseItems = [];
+    const other = [];
+    for (const p of rawPieces || []) {
+      const ref = typeof p === "string" ? p : p.ref;
+      if (!ref) continue;
+      if (ref.startsWith("unit:")) {
+        const metaStar = typeof p === "object" && (p.star ?? p.meta?.star);
+        const star = isRareRef(ref) ? 1 : clamp(Number(metaStar) || 2, 1, 3);
+        units.push({
+          ref,
+          note: typeof p === "string" ? "" : p.note || "",
+          star,
+          route: typeof p === "object" ? p.route ?? p.meta?.route ?? null : null,
+          technique: typeof p === "object" ? stripAccPrefix(p.technique ?? p.meta?.technique, "technique:") : null,
+          item: typeof p === "object" ? stripAccPrefix(p.item ?? p.meta?.item, "item:") : null,
+          pos: typeof p === "object" && Array.isArray(p.pos) && p.pos.length === 2 ? [p.pos[0], p.pos[1]] : null,
+        });
+      } else if (ref.startsWith("technique:")) {
+        looseTechs.push({ ref, id: stripAccPrefix(ref, "technique:"), note: typeof p === "object" ? p.note || "" : "" });
+      } else if (ref.startsWith("item:")) {
+        looseItems.push({ ref, id: stripAccPrefix(ref, "item:"), note: typeof p === "object" ? p.note || "" : "" });
+      } else {
+        other.push({ ref, note: typeof p === "object" ? p.note || "" : "", star: 1 });
+      }
+    }
+    const dropped = [];
+    for (const it of looseItems) {
+      const tgt = units.find((u) => !u.item);
+      if (tgt) tgt.item = it.id;
+      else dropped.push(`道具「${itemShortName(it.id)}」无空位可装配`);
+    }
+    for (const tk of looseTechs) {
+      const tgt = units.find((u) => !u.technique && canUnitLearnTech(u.ref, u.star, tk.id));
+      if (tgt) tgt.technique = tk.id;
+      else dropped.push(`技能机「${techShortName(tk.id)}」全队无人可学或槽位已满`);
+    }
+    return { pieces: [...units, ...other], dropped };
   }
 
   function buildUnitPieces() {
@@ -1375,6 +1720,11 @@
   }
 
   function onBuildMutated(opts = {}) {
+    const arenaErr = $("st-arena-error");
+    if (arenaErr) {
+      arenaErr.hidden = true;
+      arenaErr.textContent = "";
+    }
     renderRosterSlots();
     scheduleBuildGraph(true);
     scheduleFeasibility(true);
@@ -1392,16 +1742,16 @@
     state.buildId = preset.id;
     state.buildName = preset.name;
     state.buildPitch = preset.pitch || "";
-    state.buildPieces = (preset.pieces || []).map((p) => {
-      const ref = typeof p === "string" ? p : p.ref;
-      const metaStar = typeof p === "object" && (p.meta?.star || p.star);
-      const star = ref.startsWith("unit:") ? (isRareRef(ref) ? 1 : clamp(Number(metaStar) || 2, 1, 3)) : 1;
-      return {
-        ref,
-        note: typeof p === "string" ? "" : p.note || "",
-        star,
-      };
-    });
+    const norm = normalizePackPiecesLocally(preset.pieces || []);
+    state.buildPieces = norm.pieces;
+    const curFinal = state.entriesById[state.selectedId]?.final;
+    const presetUnits = norm.pieces.filter((p) => p.ref.startsWith("unit:"));
+    if (presetUnits.length && (!curFinal || !presetUnits.some((p) => p.ref === `unit:${curFinal}`))) {
+      const leadId = `sig:${presetUnits[0].ref.slice(5)}`;
+      if (state.entriesById[leadId]) {
+        selectMechanic(leadId);
+      }
+    }
     if (state.pickers.preset && state.pickers.preset.getValue() !== presetId) {
       state.pickers.preset.setValue(presetId);
     }
@@ -1417,19 +1767,74 @@
 
   function addBuildPiece(ref, note = "") {
     if (!ref) return false;
+    const poolItem = state.poolByRef[ref];
+
+    // Unit-level accessory binding when selecting technique/item from global pool picker or missing-link fixers (P0-2)
+    if (ref.startsWith("technique:")) {
+      const tid = stripAccPrefix(ref, "technique:");
+      const units = buildUnitPieces();
+      const focusFinal = state.entriesById[state.selectedId]?.final;
+      const focusUnit = focusFinal ? units.find((u) => u.ref === `unit:${focusFinal}`) : null;
+      const target =
+        (focusUnit && !focusUnit.technique && canUnitLearnTech(focusUnit.ref, focusUnit.star, tid) && focusUnit) ||
+        units.find((u) => !u.technique && canUnitLearnTech(u.ref, u.star, tid));
+      if (target) {
+        target.technique = tid;
+        onBuildMutated({ resetStages: false });
+        setStatus(
+          `已将「${poolItem?.name || tid}」装配到「${state.poolByRef[target.ref]?.name || target.ref}」槽位（可在角色卡下随时改绑）。`,
+          "ok",
+        );
+        return true;
+      }
+      if (!state.buildPieces.some((p) => p.ref === ref)) {
+        state.buildPieces.push({ ref, note: note || poolItem?.subtitle || "", star: 1 });
+        onBuildMutated({ resetStages: false });
+      }
+      const compat = poolItem?.meta?.compatibility || "属性不符";
+      setStatus(`当前阵容暂无可学且空闲槽位的角色容纳「${poolItem?.name || tid}」（${compat}），已暂存为未绑定配件。`, "warn");
+      return true;
+    }
+
+    if (ref.startsWith("item:")) {
+      const iid = stripAccPrefix(ref, "item:");
+      const units = buildUnitPieces();
+      const focusFinal = state.entriesById[state.selectedId]?.final;
+      const focusUnit = focusFinal ? units.find((u) => u.ref === `unit:${focusFinal}`) : null;
+      const target = (focusUnit && !focusUnit.item && focusUnit) || units.find((u) => !u.item);
+      if (target) {
+        target.item = iid;
+        onBuildMutated({ resetStages: false });
+        setStatus(
+          `已将「${poolItem?.name || iid}」装配到「${state.poolByRef[target.ref]?.name || target.ref}」槽位（可在角色卡下随时改绑）。`,
+          "ok",
+        );
+        return true;
+      }
+      if (!state.buildPieces.some((p) => p.ref === ref)) {
+        state.buildPieces.push({ ref, note: note || poolItem?.subtitle || "", star: 1 });
+        onBuildMutated({ resetStages: false });
+      }
+      setStatus(`全队角色道具槽均已占用，已将「${poolItem?.name || iid}」暂存为未绑定配件。`, "warn");
+      return true;
+    }
+
     if (state.buildPieces.some((p) => p.ref === ref)) {
-      setStatus(`「${state.poolByRef[ref]?.name || ref}」已在当前构筑中。`, "warn");
+      setStatus(`「${poolItem?.name || ref}」已在当前构筑中。`, "warn");
       return false;
     }
     if (ref.startsWith("unit:") && buildUnitPieces().length >= 9) {
       setStatus("角色阵容已达 9 人口上限，请先移除一名角色后再补位。", "warn");
       return false;
     }
-    const poolItem = state.poolByRef[ref];
     state.buildPieces.push({
       ref,
       note: note || poolItem?.subtitle || "",
       star: ref.startsWith("unit:") ? defaultStarForRef(ref) : 1,
+      route: null,
+      technique: null,
+      item: null,
+      pos: null,
     });
     onBuildMutated({ resetStages: false });
     setStatus(`已将「${poolItem?.name || ref}」加入构筑并更新联动图、成型难度与阶段建议。`, "ok");
@@ -1512,8 +1917,9 @@
     const nodeByRef = Object.fromEntries((report?.nodes?.pieces || []).map((n) => [n.ref, n]));
     const selectedFinal = state.entriesById[state.selectedId]?.final;
     const slotCount = Math.max(6, units.length);
+    const boundEquipCount = units.reduce((acc, u) => acc + (u.technique ? 1 : 0) + (u.item ? 1 : 0), 0);
 
-    $("st-roster-count").textContent = `${units.length} / ${slotCount} 角色${extras.length ? ` · +${extras.length} 配件` : ""}`;
+    $("st-roster-count").textContent = `${units.length} / ${slotCount} 角色${boundEquipCount ? ` · 已装 ${boundEquipCount} 配件` : ""}${extras.length ? ` · 未绑定 ${extras.length}` : ""}`;
     updateRunButtonLabel();
 
     const cards = [];
@@ -1532,6 +1938,7 @@
       const isCore = Boolean(gNode?.isCore);
       const isIsland = gNode?.role === "island";
       const isDraft = Boolean(gNode?.draft);
+      const effStar = isRareRef(item.ref) ? 1 : clamp(Number(item.star) || 2, 1, 3);
       const cls = [
         "st-roster-slot filled",
         isSelected ? "is-selected" : "",
@@ -1548,14 +1955,58 @@
       else if (gNode?.role === "relay") tagHtml = `<span class="st-slot-tag">中继</span>`;
       else if (gNode?.role === "consumer") tagHtml = `<span class="st-slot-tag">兑现</span>`;
 
+      // Route slot (visible at star >= 2, muted note at star 1)
+      const routes = unitRoutesFor(item.ref);
+      const routeHtml =
+        effStar >= 2 && routes.length > 0
+          ? `<div class="st-equip-row">
+              <button type="button" class="st-equip-btn is-route${item.route ? " is-filled" : " is-muted"}" data-unit-route="${esc(item.ref)}" title="点击指定 2★/3★ 升星路线（默认自动选路）">
+                <span class="st-eq-kind">路</span>
+                <span class="st-eq-text">${esc(routeShortName(item.ref, item.route))}</span>
+              </button>
+              ${item.route ? `<button type="button" class="st-equip-clear" data-clear-unit-route="${esc(item.ref)}" aria-label="重置 ${esc(poolItem.name)} 升星路线">×</button>` : ""}
+            </div>`
+          : `<div class="st-equip-locked" title="升星路线需 2★ 及以上解锁">${isRareRef(item.ref) ? "传说 1★ 无升星路线" : "1★ 暂未解锁升星路线"}</div>`;
+
+      // Technique slot
+      const techOk = !item.technique || canUnitLearnTech(item.ref, effStar, item.technique);
+      const techWarnTitle = !techOk ? unitTechDisabledReason(item.ref, effStar, item.technique) : `点击为 ${poolItem.name} 指定技能机`;
+      const techHtml = `<div class="st-equip-row">
+        <button type="button" class="st-equip-btn${item.technique ? (techOk ? " is-filled" : " is-warn") : " is-muted"}" data-unit-tech="${esc(item.ref)}" title="${esc(techWarnTitle)}">
+          <span class="st-eq-kind">技</span>
+          <span class="st-eq-text">${item.technique ? esc(techShortName(item.technique)) + (techOk ? "" : " ⚠") : "+ 技能机"}</span>
+        </button>
+        ${item.technique ? `<button type="button" class="st-equip-clear" data-clear-unit-tech="${esc(item.ref)}" aria-label="卸下 ${esc(poolItem.name)} 的技能机">×</button>` : ""}
+      </div>`;
+
+      // Item slot
+      const itemHtml = `<div class="st-equip-row">
+        <button type="button" class="st-equip-btn${item.item ? " is-filled" : " is-muted"}" data-unit-item="${esc(item.ref)}" title="点击为 ${esc(poolItem.name)} 指定道具">
+          <span class="st-eq-kind">装</span>
+          <span class="st-eq-text">${item.item ? esc(itemShortName(item.item)) : "+ 道具"}</span>
+        </button>
+        ${item.item ? `<button type="button" class="st-equip-clear" data-clear-unit-item="${esc(item.ref)}" aria-label="卸下 ${esc(poolItem.name)} 的道具">×</button>` : ""}
+      </div>`;
+
       cards.push(`<div class="${cls}" data-slot-ref="${esc(item.ref)}" tabindex="0" title="点击将 ${esc(poolItem.name)} 载入左侧编辑">
         <span class="st-slot-cost">${esc(poolItem.cost || 1)}费</span>
         <button type="button" class="st-slot-rm" data-remove-ref="${esc(item.ref)}" aria-label="移除 ${esc(poolItem.name)}">×</button>
-        ${poolItem.sprite ? `<img src="${esc(poolItem.sprite)}" alt="${esc(poolItem.name)}">` : ""}
-        <div class="st-roster-name">${esc(poolItem.name)}</div>
-        <div class="st-roster-sub">${esc(poolItem.subtitle || "")}</div>
-        ${renderStarControlHtml(item.ref, item.star || 2, "data-unit-star")}
-        ${tagHtml}
+        <div class="st-roster-top">
+          ${poolItem.sprite ? `<img src="${esc(poolItem.sprite)}" alt="${esc(poolItem.name)}">` : ""}
+          <div class="st-roster-info">
+            <div class="st-roster-name">${esc(poolItem.name)}</div>
+            <div class="st-roster-sub">${esc(poolItem.subtitle || "")}</div>
+          </div>
+        </div>
+        <div class="st-roster-meta-row">
+          ${renderStarControlHtml(item.ref, effStar, "data-unit-star")}
+          ${tagHtml}
+        </div>
+        <div class="st-unit-slots" aria-label="${esc(poolItem.name)} 装配槽">
+          ${techHtml}
+          ${itemHtml}
+          ${routeHtml}
+        </div>
       </div>`);
     }
     slotsEl.innerHTML = cards.join("");
@@ -1563,7 +2014,7 @@
     if (extras.length > 0) {
       extrasEl.hidden = false;
       extrasEl.innerHTML =
-        `<span>配件：</span>` +
+        `<span>未绑定配件（将按 v1 兼容规则分配或报错）：</span>` +
         extras
           .map((item) => {
             const p = state.poolByRef[item.ref] || { name: item.ref };
@@ -2406,6 +2857,16 @@
       runBtn.disabled = false;
       runBtn.textContent = "⚔ 运行强度模拟";
       progBox.hidden = true;
+      const ruleErrs = Array.isArray(err.data?.rule_errors) && err.data.rule_errors.length ? err.data.rule_errors : null;
+      if (ruleErrs) {
+        state.simResult = null;
+        const box = $("st-sim-results");
+        if (box) {
+          box.innerHTML = `<div class="st-feas-alerts" role="alert">${ruleErrs
+            .map((m) => `<div class="st-feas-alert">⛔ ${esc(m)}</div>`)
+            .join("")}</div><p class="st-muted" style="margin-top:6px">规则校验未通过，已拦截非法阵容的强度模拟（不会产出胜率）。请先修正阵容冲突后重试。</p>`;
+        }
+      }
       setStatus("启动强度模拟失败：" + err.message, "error");
     }
   }
@@ -2464,6 +2925,76 @@
 
     parts.push("</svg>");
     return parts.join("");
+  }
+
+  function renderLoadoutAuditHtml(actualLoadout, droppedAccessories, loadoutSource, opponentInfo = null) {
+    const units = Array.isArray(actualLoadout) ? actualLoadout : [];
+    const dropped = Array.isArray(droppedAccessories) ? droppedAccessories : [];
+    if (!units.length && !dropped.length && !opponentInfo) return "";
+
+    const sourceLabel =
+      loadoutSource === "v2"
+        ? "build-pack.v2 精确绑定"
+        : loadoutSource === "v1_migrated"
+          ? "v1 自动兼容迁移"
+          : loadoutSource === "mixed"
+            ? "v2 绑定 + v1 兼容迁移"
+            : "标准装配";
+    const sourceTone = loadoutSource === "v2" ? "ok" : "warn";
+    const oppLine = opponentInfo?.label
+      ? `<span class="st-badge">${esc(opponentInfo.label)}${opponentInfo.terrain ? ` · 地形 ${esc(TERRAIN_ZH[opponentInfo.terrain] || opponentInfo.terrain)}` : ""}</span>`
+      : "";
+
+    const cardsHtml = units
+      .map((u) => {
+        const nameDisp =
+          u.battle_name && u.battle_name !== u.name ? `${u.name}（${u.star}★·${u.battle_name}）` : `${u.name}（${u.star}★）`;
+        const gearBadges = [];
+        if (u.technique_name) {
+          const srcTag = u.technique_source === "v1_migrated" ? "·迁移" : "";
+          gearBadges.push(`<span class="st-badge ok">技：${esc(u.technique_name)}${srcTag}</span>`);
+        } else {
+          gearBadges.push(`<span class="st-badge">技：无</span>`);
+        }
+        if (u.item_name) {
+          const srcTag = u.item_source === "v1_migrated" ? "·迁移" : "";
+          gearBadges.push(`<span class="st-badge ok">装：${esc(u.item_name)}${srcTag}</span>`);
+        } else {
+          gearBadges.push(`<span class="st-badge">装：无</span>`);
+        }
+        if (u.route_name) {
+          const rTag = u.route_source === "bound" ? "手选" : "自动";
+          gearBadges.push(`<span class="st-badge warn">路：${esc(u.route_name)}（${rTag}）</span>`);
+        }
+        const posStr = Array.isArray(u.pos) && u.pos.length === 2 ? `(${u.pos[0]},${u.pos[1]})` : "";
+        return `<div class="st-loadout-unit-card" data-actual-unit="${esc(u.ref || "")}">
+          <div class="st-loadout-unit-head">
+            <strong>${esc(nameDisp)}</strong>
+            ${posStr ? `<small class="st-muted">格 ${esc(posStr)}</small>` : ""}
+          </div>
+          <div class="st-loadout-unit-gear">${gearBadges.join("")}</div>
+        </div>`;
+      })
+      .join("");
+
+    const droppedHtml = dropped.length
+      ? `<div class="st-dropped-box" role="alert">
+          <strong>⚠ 有 ${dropped.length} 项配件未装配（未静默丢弃）：</strong>
+          ${dropped.map((d) => `<div>• ${esc(d.name || d.id || d.ref)}：${esc(d.reason || "未能装配")}</div>`).join("")}
+        </div>`
+      : "";
+
+    return `
+      <div class="st-loadout-audit-head">
+        <div class="st-row">
+          <strong>本场实际出战装配核对（与回放脚本逐项一致）</strong>
+          <span class="st-badge ${sourceTone}">${esc(sourceLabel)}</span>
+        </div>
+        ${oppLine}
+      </div>
+      ${cardsHtml ? `<div class="st-loadout-audit-grid">${cardsHtml}</div>` : ""}
+      ${droppedHtml}
+    `;
   }
 
   function renderStrengthSimResults(res) {
@@ -2551,6 +3082,8 @@
       })
       .join("");
 
+    const stageLoadoutHtml = renderLoadoutAuditHtml(st.actual_loadout, st.dropped_accessories, st.loadout_source);
+
     box.innerHTML = `
       <div class="st-sim-verdict">${esc(res.diagnosis)} <small style="font-weight:400;opacity:0.8">（${res.total_battles} 场 · ${(res.elapsed_ms / 1000).toFixed(2)}s · 种子 ${res.seed}）</small></div>
       <div class="st-sim-curve-box">
@@ -2579,6 +3112,7 @@
           <dd style="font-size:12px;line-height:1.45;font-weight:600">${esc(oppSummary || "—")}</dd>
         </dl>
       </div>
+      ${stageLoadoutHtml ? `<div class="st-loadout-audit">${stageLoadoutHtml}</div>` : ""}
       <div class="st-sim-breakdowns">
         <div class="st-sim-card">
           <h4>主要输出与存活（${esc(st.label)}）</h4>
@@ -2610,15 +3144,22 @@
 
     const stagePieces = getEditableStagePieces(stageId);
     const stagePack = {
-      schema_version: 1,
+      schema_version: 2,
       kind: "build_pack",
       game: "poketactics",
       id: `${state.buildId}_${stageId}`,
       name: `${state.buildName} · ${st.label}`,
-      pieces: stagePieces.map((p) => ({
-        ref: p.ref,
-        ...(p.ref.startsWith("unit:") ? { meta: { star: p.star || 1 } } : {}),
-      })),
+      pieces: stagePieces.map((p) => {
+        const entry = { ref: p.ref };
+        if (p.ref.startsWith("unit:")) {
+          entry.star = p.star || 1;
+          if (p.route) entry.route = p.route;
+          if (p.technique) entry.technique = p.technique;
+          if (p.item) entry.item = p.item;
+          if (Array.isArray(p.pos) && p.pos.length === 2) entry.pos = [p.pos[0], p.pos[1]];
+        }
+        return entry;
+      }),
     };
 
     const outcomeZh = match.outcome === "win" ? "我方胜" : match.outcome === "loss" ? "我方负" : "平局";
@@ -2917,6 +3458,22 @@
     const startP = firstInteresting && typeof firstInteresting.pt === "number" ? firstInteresting.pt : 0;
 
     seekTo(startP);
+    const auditBox = $("st-arena-loadout");
+    if (auditBox) {
+      const auditHtml = renderLoadoutAuditHtml(
+        run.actual_loadout || state.playtestResult?.actual_loadout,
+        run.dropped_accessories || state.playtestResult?.dropped_accessories,
+        run.loadout_source || state.playtestResult?.loadout_source,
+        run.opponent_info || state.playtestResult?.opponent_info,
+      );
+      if (auditHtml) {
+        auditBox.hidden = false;
+        auditBox.innerHTML = auditHtml;
+      } else {
+        auditBox.hidden = true;
+        auditBox.replaceChildren();
+      }
+    }
     renderHighlights(run);
     renderTrace(run);
 
@@ -3047,21 +3604,102 @@
       .join("")}</ul>`;
   }
 
+  function renderFocusDiagCardHtml(diag, allRowsCount, filteredRowsCount, sideTitle = "") {
+    if (!diag) return "";
+    const isZeroFire = Number(diag.fires || 0) === 0;
+    if (!isZeroFire) return "";
+
+    const survLabel = !diag.in_team
+      ? "未上场"
+      : diag.survived
+        ? `存活全程（${Number(diag.battle_duration || 0).toFixed(2)}s）`
+        : `于 ${Number(diag.death_time ?? diag.battle_duration ?? 0).toFixed(2)}s 阵亡`;
+    const castLabel = `施法 ${diag.casts ?? 0} 次（普攻 ${diag.attacks ?? 0} 次）`;
+    const closest = diag.closest_miss;
+    const closestHtml = closest
+      ? `<span class="st-badge error">最近未通过（${Number(closest.t).toFixed(2)}s）：${esc((closest.failed || []).join("；"))}</span>`
+      : `<span class="st-badge warn">${diag.in_team ? "未进入条件判定" : "焦点角色未出战"}</span>`;
+
+    const actionBtns = [];
+    if (closest && typeof closest.pt === "number") {
+      actionBtns.push(
+        `<button type="button" class="st-btn sm gold" data-jump-pt="${closest.pt}">⏭ 定位到最近落空 (${Number(closest.t).toFixed(2)}s)</button>`,
+      );
+    }
+    if (state.traceFilter !== "all" && allRowsCount > 0) {
+      actionBtns.push(
+        `<button type="button" class="st-btn sm primary" data-switch-trace-all="1">查看全部单位日志（共 ${allRowsCount} 条）</button>`,
+      );
+    }
+
+    return `<div class="st-zero-trigger-card" role="status">
+      <div class="st-zero-trigger-head">
+        <strong>⚠ ${sideTitle ? `${esc(sideTitle)} · ` : ""}焦点主角「${esc(diag.focus_name || diag.focus_key)}」本场触发 0 次</strong>
+        <span class="st-badge warn">0 触发诊断</span>
+      </div>
+      <div class="st-zero-trigger-kpis">
+        <span class="st-badge">${esc(survLabel)}</span>
+        <span class="st-badge">${esc(castLabel)}</span>
+        ${closestHtml}
+      </div>
+      <p class="st-zero-trigger-summary">${esc(diag.summary || "")}</p>
+      ${actionBtns.length ? `<div class="st-zero-trigger-actions">${actionBtns.join("")}</div>` : ""}
+    </div>`;
+  }
+
   function renderTrace(run) {
     const box = $("st-trace-container");
-    const varRows = filterTraceRows(run.trace || []);
-    const baseRows = filterTraceRows(run.baseline?.trace || []);
+    const varAll = run.trace || [];
+    const baseAll = run.baseline?.trace || [];
+    const varRows = filterTraceRows(varAll);
+    const baseRows = filterTraceRows(baseAll);
+    const varDiag = run.focus_diagnostics || state.playtestResult?.focus_diagnostics || null;
+    const baseDiag = run.baseline?.focus_diagnostics || null;
+
+    const emptyHint = (allCount, hasDiag) => {
+      if (hasDiag) return "";
+      const switchBtn =
+        state.traceFilter !== "all" && allCount > 0
+          ? ` <button type="button" class="st-btn sm primary" data-switch-trace-all="1" style="margin-left:6px">查看全部单位日志（共 ${allCount} 条）</button>`
+          : "";
+      return `<p class="st-muted" style="padding:6px 0">当前筛选下无记录。${switchBtn}</p>`;
+    };
+
+    const renderPane = (rows, allRows, diag, sideTitle) => {
+      const diagHtml = renderFocusDiagCardHtml(diag, allRows.length, rows.length, sideTitle);
+      const listHtml = rows.length ? renderTraceListHtml(rows, "") : emptyHint(allRows.length, Boolean(diagHtml));
+      return diagHtml + listHtml;
+    };
 
     if (state.traceSide === "split") {
       box.innerHTML = `<div class="st-trace-split">
-        <div><h4>A · 原版日志（${baseRows.length} 条）</h4>${renderTraceListHtml(baseRows, "当前筛选下原版无记录（可切「全部单位」查看）")}</div>
-        <div><h4>B · 改版日志（${varRows.length} 条）</h4>${renderTraceListHtml(varRows, "当前筛选下改版无记录（可切「全部单位」查看）")}</div>
+        <div><h4>A · 原版日志（${baseRows.length} 条）</h4>${renderPane(baseRows, baseAll, baseDiag, "原版")}</div>
+        <div><h4>B · 改版日志（${varRows.length} 条）</h4>${renderPane(varRows, varAll, varDiag, "改版")}</div>
       </div>`;
     } else if (state.traceSide === "baseline") {
-      box.innerHTML = renderTraceListHtml(baseRows, "当前筛选下原版无记录（可切「全部单位」查看）");
+      box.innerHTML = renderPane(baseRows, baseAll, baseDiag, "原版");
     } else {
-      box.innerHTML = renderTraceListHtml(varRows, "当前筛选下改版无记录（可切「全部单位」查看）");
+      box.innerHTML = renderPane(varRows, varAll, varDiag, "");
     }
+
+    box.querySelectorAll("[data-switch-trace-all]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.edgeFilter = null;
+        updateEdgeFilterBar();
+        state.traceFilter = "all";
+        document.querySelectorAll("[data-trace-filter]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.traceFilter === "all");
+        });
+        renderTrace(run);
+      });
+    });
+
+    box.querySelectorAll("[data-jump-pt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopPlayback();
+        seekTo(Number(btn.dataset.jumpPt) || 0);
+      });
+    });
 
     box.querySelectorAll(".st-trace-item").forEach((li) => {
       const jump = () => {
@@ -3133,7 +3771,7 @@
       return;
     }
     const baseSeed = clamp(parseInt($("st-seed").value, 10) || 7, 0, 4294967295);
-    const opponent = state.opponentValue || "dummy";
+    const opponent = state.opponentValue || "bot:final";
     const req = {
       schema_version: 1,
       kind: "playtest_request",
@@ -3141,6 +3779,8 @@
       overrides: { [state.spec.id]: state.spec },
       allies: customBuildOverride || state.useBuildTeam ? [] : state.selectedAllies,
       opponent,
+      opponent_archetype: state.simOpponentFilter || "all",
+      use_formation: true,
       compare: "baseline",
       focus: [state.spec.id],
       include_script: true,
@@ -3154,6 +3794,12 @@
       req.seeds = [baseSeed, (baseSeed + 12) % 4294967295, (baseSeed + 35) % 4294967295];
     } else {
       req.seed = baseSeed;
+    }
+
+    const arenaErrBox = $("st-arena-error");
+    if (arenaErrBox) {
+      arenaErrBox.hidden = true;
+      arenaErrBox.replaceChildren();
     }
 
     state.running = true;
@@ -3175,6 +3821,17 @@
         "ok",
       );
     } catch (err) {
+      const ruleErrs = Array.isArray(err.data?.rule_errors) && err.data.rule_errors.length ? err.data.rule_errors : null;
+      const auditBox = $("st-arena-loadout");
+      if (auditBox) {
+        auditBox.hidden = true;
+        auditBox.replaceChildren();
+      }
+      if (arenaErrBox) {
+        arenaErrBox.hidden = false;
+        const lines = ruleErrs || [err.message || "试玩失败"];
+        arenaErrBox.innerHTML = lines.map((m) => `<div class="st-feas-alert">⛔ ${esc(m)}</div>`).join("");
+      }
       setStatus(err.message || "试玩失败", "error");
     } finally {
       state.running = false;
@@ -3238,21 +3895,21 @@
     const pack = currentBuildPack();
     const jsonText = JSON.stringify(pack, null, 2) + "\n";
     openUnifiedModal({
-      title: "导出 build-pack.v1 JSON",
-      subtitle: `${pack.name}（含每只角色目标星级 meta.star）`,
+      title: "导出 build-pack.v2 JSON",
+      subtitle: `${pack.name}（含每只角色星级 / 路线 / 技能机 / 道具绑定）`,
       size: "md",
       triggerEl,
       renderBody: (body) => {
-        body.innerHTML = `<p style="font-size:12px;margin-bottom:8px">可直接传给 <code>game-kit build-graph</code> CLI 或 <code>python3 tools/acceptance/playtest.py --build &lt;file&gt;</code> 复现同一张图与试玩。</p>
+        body.innerHTML = `<p style="font-size:12px;margin-bottom:8px">符合 <code>game-kit build-pack.v2</code> 规范，可直接传给 <code>game-kit build-graph</code> CLI 或 <code>python3 tools/acceptance/playtest.py --build &lt;file&gt;</code> 精确复现每只角色的装配与试玩。</p>
         <div class="st-row">
           <button id="st-copy-build" class="st-btn primary sm" type="button">复制 JSON</button>
-          <button id="st-dl-build" class="st-btn sm" type="button">下载 build-pack.json</button>
+          <button id="st-dl-build" class="st-btn sm" type="button">下载 build-pack.v2.json</button>
         </div>
         <pre class="st-code">${esc(jsonText)}</pre>`;
         body.querySelector("#st-copy-build").addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(jsonText);
-            setStatus("已复制 build-pack JSON。", "ok");
+            setStatus("已复制 build-pack.v2 JSON。", "ok");
           } catch {
             setStatus("剪贴板受限，请直接下载或复制。", "warn");
           }
@@ -3262,7 +3919,7 @@
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
-          a.download = `${(pack.id || "build").replace(/[^A-Za-z0-9_-]/g, "_")}.build-pack.json`;
+          a.download = `${(pack.id || "build").replace(/[^A-Za-z0-9_-]/g, "_")}.build-pack.v2.json`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -3727,20 +4384,39 @@
         if (parsed.kind !== "build_pack" || !Array.isArray(parsed.pieces)) {
           throw new Error("需要 kind='build_pack' 且包含 pieces 数组");
         }
-        state.buildId = parsed.id || "imported";
-        state.buildName = parsed.name || "导入构筑";
-        state.buildPitch = parsed.pitch || "";
-        state.buildPieces = parsed.pieces.map((p) => {
-          const ref = typeof p === "string" ? p : p.ref;
-          const mStar = typeof p === "object" && (p.meta?.star || p.star);
-          return {
-            ref,
-            note: typeof p === "string" ? "" : p.note || "",
-            star: ref.startsWith("unit:") ? (isRareRef(ref) ? 1 : clamp(Number(mStar) || 2, 1, 3)) : 1,
-          };
-        });
+        let targetPack = parsed;
+        let droppedNotes = [];
+        const needsMigrate =
+          parsed.schema_version !== 2 ||
+          parsed.pieces.some((p) => {
+            const ref = typeof p === "string" ? p : p?.ref || "";
+            return ref.startsWith("technique:") || ref.startsWith("item:");
+          });
+        if (needsMigrate) {
+          try {
+            const mig = await apiJson("/api/studio/migrate-pack", { method: "POST", body: { pack: parsed } });
+            if (mig?.pack) {
+              targetPack = mig.pack;
+              droppedNotes = (mig.dropped_accessories || []).map((d) => `${d.name || d.id}：${d.reason}`);
+            }
+          } catch {
+            // fallback to local normalization
+          }
+        }
+        state.buildId = targetPack.id || "imported";
+        state.buildName = targetPack.name || "导入构筑";
+        state.buildPitch = targetPack.pitch || "";
+        const norm = normalizePackPiecesLocally(targetPack.pieces || []);
+        state.buildPieces = norm.pieces;
+        if (!droppedNotes.length && norm.dropped.length) droppedNotes = norm.dropped;
         onBuildMutated({ resetStages: true });
-        setStatus(`已导入构筑：${state.buildName}`, "ok");
+        if (droppedNotes.length) {
+          setStatus(`已导入并自动迁移构筑「${state.buildName}」（部分配件未装配：${droppedNotes.join("；")}）。`, "warn");
+        } else if (needsMigrate) {
+          setStatus(`已兼容导入 v1 构筑「${state.buildName}」并自动迁移为 v2 角色级装配。`, "ok");
+        } else {
+          setStatus(`已导入 build-pack.v2 构筑「${state.buildName}」（保留全部角色级绑定）。`, "ok");
+        }
       } catch (err) {
         setStatus("导入构筑失败：" + err.message, "error");
       }
@@ -3756,8 +4432,44 @@
       });
     });
 
-    // Roster slot interactions: star toggle, remove, empty-slot picker, or load left editor
+    // Roster slot interactions: star toggle, equip slots (tech/item/route), remove, empty-slot picker, or load left editor
     const onRosterClick = (e) => {
+      const clearTech = e.target.closest("[data-clear-unit-tech]");
+      if (clearTech) {
+        e.stopPropagation();
+        setBuildUnitEquip(clearTech.dataset.clearUnitTech, "technique", null);
+        return;
+      }
+      const clearItem = e.target.closest("[data-clear-unit-item]");
+      if (clearItem) {
+        e.stopPropagation();
+        setBuildUnitEquip(clearItem.dataset.clearUnitItem, "item", null);
+        return;
+      }
+      const clearRoute = e.target.closest("[data-clear-unit-route]");
+      if (clearRoute) {
+        e.stopPropagation();
+        setBuildUnitEquip(clearRoute.dataset.clearUnitRoute, "route", null);
+        return;
+      }
+      const techBtn = e.target.closest("[data-unit-tech]");
+      if (techBtn) {
+        e.stopPropagation();
+        openUnitTechniquePicker(techBtn.dataset.unitTech, techBtn);
+        return;
+      }
+      const itemBtn = e.target.closest("[data-unit-item]");
+      if (itemBtn) {
+        e.stopPropagation();
+        openUnitItemPicker(itemBtn.dataset.unitItem, itemBtn);
+        return;
+      }
+      const routeBtn = e.target.closest("[data-unit-route]");
+      if (routeBtn) {
+        e.stopPropagation();
+        openUnitRoutePicker(routeBtn.dataset.unitRoute, routeBtn);
+        return;
+      }
       const starBtn = e.target.closest("[data-unit-star]");
       if (starBtn) {
         e.stopPropagation();
@@ -3892,13 +4604,28 @@
       if (e.target.closest("#st-stage-playtest-btn")) {
         const stPieces = getEditableStagePieces(sid);
         const pack = {
-          schema_version: 1,
+          schema_version: 2,
           kind: "build_pack",
           game: "poketactics",
           id: `${state.buildId}_${sid}`,
           name: `${state.buildName} · ${STAGE_LABEL_ZH[sid]}`,
-          pieces: stPieces.map((p) => ({ ref: p.ref, ...(p.ref.startsWith("unit:") ? { meta: { star: p.star || 1 } } : {}) })),
+          pieces: stPieces.map((p) => {
+            const entry = { ref: p.ref };
+            if (p.ref.startsWith("unit:")) {
+              entry.star = p.star || 1;
+              if (p.route) entry.route = p.route;
+              if (p.technique) entry.technique = p.technique;
+              if (p.item) entry.item = p.item;
+              if (Array.isArray(p.pos) && p.pos.length === 2) entry.pos = [p.pos[0], p.pos[1]];
+            }
+            return entry;
+          }),
         };
+        const stageBotId = `bot:${sid}`;
+        if (state.opponents.some((o) => o.id === stageBotId)) {
+          state.opponentValue = stageBotId;
+          state.pickers.opponent?.setValue(stageBotId);
+        }
         $("st-arena-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         runPlaytest(false, pack);
       }

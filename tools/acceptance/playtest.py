@@ -27,24 +27,85 @@ for _p in (ROOT / 'sim', ROOT / 'tools' / 'acceptance', ROOT / 'tools' / 'mockup
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import studio_build_pack  # noqa: E402
 import studio_specs  # noqa: E402
 
 PYTHON_BIN = '/usr/bin/python3' if Path('/usr/bin/python3').exists() else sys.executable
 
+DEFAULT_OPPONENT = 'bot:final'
+
 OPPONENTS: dict[str, dict[str, Any]] = {
+    'bot:final': {
+        'id': 'bot:final',
+        'label': '同阶段真实机器人 · 成型（默认 · R22 Lv6）',
+        'description': '复用 05 强度模拟同一套成型期真实机器人快照（含星级、道具、技能机与升星路线），结论与强度模拟对齐。',
+        'group': 'stage_bot',
+        'group_label': '同阶段真实机器人（推荐 · 与强度模拟一致）',
+        'mode': 'stage_bot',
+        'stage': 'final',
+        'size': 6,
+        'team_b': None,
+        'dummy_mode': False,
+        'terrain': None,
+        'default': True,
+    },
+    'bot:mid': {
+        'id': 'bot:mid',
+        'label': '同阶段真实机器人 · 中期（R12 Lv5）',
+        'description': '复用 05 强度模拟中期真实机器人快照，检验中期过渡阵容实战节奏。',
+        'group': 'stage_bot',
+        'group_label': '同阶段真实机器人（推荐 · 与强度模拟一致）',
+        'mode': 'stage_bot',
+        'stage': 'mid',
+        'size': 5,
+        'team_b': None,
+        'dummy_mode': False,
+        'terrain': None,
+    },
+    'bot:early': {
+        'id': 'bot:early',
+        'label': '同阶段真实机器人 · 前期（R5 Lv3）',
+        'description': '复用 05 强度模拟前期真实机器人快照，检验前期过渡阵容稳血能力。',
+        'group': 'stage_bot',
+        'group_label': '同阶段真实机器人（推荐 · 与强度模拟一致）',
+        'mode': 'stage_bot',
+        'stage': 'early',
+        'size': 4,
+        'team_b': None,
+        'dummy_mode': False,
+        'terrain': None,
+    },
     'dummy': {
         'id': 'dummy',
-        'label': '耐打木桩阵（默认 · 专注看触发）',
+        'label': '耐打木桩阵（专注看触发与落空）',
         'description': '高血低攻木桩对手，让你清晰观察连招与条件触发/落空。',
+        'group': 'basic',
+        'group_label': '基础测试靶子',
+        'mode': 'dummy',
         'size': 3,
         'team_b': [9, 76, 242],
         'dummy_mode': True,
         'terrain': 'plain',
     },
+    'mirror': {
+        'id': 'mirror',
+        'label': '镜像对决（双方同阵容）',
+        'description': '敌我使用完全一致的阵容与站位，纯净比较改版与原版差异。',
+        'group': 'basic',
+        'group_label': '基础测试靶子',
+        'mode': 'mirror',
+        'size': 4,
+        'team_b': None,
+        'dummy_mode': False,
+        'terrain': 'plain',
+    },
     'preset:frontline': {
         'id': 'preset:frontline',
-        'label': '标准前排肉阵（6v6 · arena_v4）',
-        'description': '常规前排+续航+控制对手，检验实战节奏与触发频次。',
+        'label': '压力测试 · 标准前排肉阵（全 3★ 预设）',
+        'description': '全员 3★ 高强度前排+续航+控制预设，适合极限承压测试（高于同阶段常规机器人）。',
+        'group': 'stress_preset',
+        'group_label': '压力测试（全 3★ 预设）',
+        'mode': 'stress_preset',
         'size': 6,
         'team_b': [76, 59, 31, 242, 40, 171],
         'dummy_mode': False,
@@ -52,8 +113,11 @@ OPPONENTS: dict[str, dict[str, Any]] = {
     },
     'preset:wall_clash': {
         'id': 'preset:wall_clash',
-        'label': '岩墙阵地战（v4 岩墙 + 碰撞）',
-        'description': '含隆隆岩、大钢蛇、怪力等岩墙制造与撞墙单位，检验地形碰撞与岩墙回放。',
+        'label': '压力测试 · 岩墙阵地战（全 3★ 预设）',
+        'description': '全员 3★ 隆隆岩、大钢蛇、怪力岩墙碰撞预设，用于地形与撞墙压力测试。',
+        'group': 'stress_preset',
+        'group_label': '压力测试（全 3★ 预设）',
+        'mode': 'stress_preset',
         'size': 6,
         'team_b': [208, 76, 68, 227, 196, 40],
         'dummy_mode': False,
@@ -61,8 +125,11 @@ OPPONENTS: dict[str, dict[str, Any]] = {
     },
     'preset:weather_duel': {
         'id': 'preset:weather_duel',
-        'label': '雨晴天气战（v4 雨天 / 晴天）',
-        'description': '含乐天河童、太阳伊布、暴鲤龙、风速狗等天气制造者，检验天气切换与回放。',
+        'label': '压力测试 · 雨晴天气战（全 3★ 预设）',
+        'description': '全员 3★ 雨晴天气预设，用于天气争夺与回放压力测试。',
+        'group': 'stress_preset',
+        'group_label': '压力测试（全 3★ 预设）',
+        'mode': 'stress_preset',
         'size': 6,
         'team_b': [272, 196, 130, 59, 26, 3],
         'dummy_mode': False,
@@ -70,21 +137,15 @@ OPPONENTS: dict[str, dict[str, Any]] = {
     },
     'preset:control_squad': {
         'id': 'preset:control_squad',
-        'label': '控场异常队（睡眠 / 定身 / 铺毒）',
-        'description': '高频控制与异常对手，检验反打、净化与受控联动。',
+        'label': '压力测试 · 控场异常队（全 3★ 预设）',
+        'description': '全员 3★ 高频控制与异常预设，用于反打与净化压力测试。',
+        'group': 'stress_preset',
+        'group_label': '压力测试（全 3★ 预设）',
+        'mode': 'stress_preset',
         'size': 6,
         'team_b': [114, 73, 40, 12, 94, 124],
         'dummy_mode': False,
         'terrain': 'swamp',
-    },
-    'mirror': {
-        'id': 'mirror',
-        'label': '镜像对决（双方同阵容）',
-        'description': '敌我使用完全一致的阵容与站位，纯净比较改版与原版差异。',
-        'size': 4,
-        'team_b': None,
-        'dummy_mode': False,
-        'terrain': 'plain',
     },
 }
 
@@ -232,14 +293,17 @@ def _resolve_teams(
     build: Any = None,
     allies: list[Any] | None = None,
     opponent_team: list[dict[str, Any]] | None = None,
-) -> tuple[list[int], list[int], dict[str, Any], list[str], list[str]]:
+) -> tuple[list[dict[str, Any]], list[int], dict[str, Any], list[str], list[str], int | str]:
+    import arena_families as fam
     import arena_signatures as sg
+    from data import pokedex
 
     if opponent_team:
         preset = {
             'id': opponent_id or 'custom_bot',
             'label': '模拟对局回放对手',
             'description': '同阶段真实机器人阵容',
+            'mode': 'custom_bot',
             'size': len(opponent_team),
             'team_b': [int(r['final']) for r in opponent_team if isinstance(r, dict) and r.get('final') is not None],
             'dummy_mode': False,
@@ -251,51 +315,77 @@ def _resolve_teams(
             raise ValueError(f'未知对手预设：{opponent_id}（可选：{", ".join(OPPONENTS)}）')
 
     fmap = _family_map()
-    team_a: list[int] = []
-    build_units, build_techs, build_items = _extract_build_pieces(build)
-    explicit_build = len(build_units) > 0
-    for fid in build_units:
-        if fid in fmap and fid not in team_a:
-            team_a.append(fid)
-    if not explicit_build and focus_final not in team_a:
-        team_a.insert(0, focus_final)
-    elif explicit_build and focus_final not in team_a and len(team_a) < 6:
-        # Keep explicit multi-unit builds untouched; only inject focus if explicitly overridden and room exists
-        pass
+    dex = pokedex()
+
+    def _make_unit_spec(final: int, star: int | None = None) -> dict[str, Any]:
+        fid = fmap[final]
+        is_rare = fid in fam.RARE
+        eff_star = 1 if is_rare else (max(1, min(3, int(star))) if star is not None else 2)
+        rec = dex.species_record(final)
+        return {
+            'ref': f'unit:{final}',
+            'final': final,
+            'family_id': fid,
+            'name': rec.get('name_zh') or str(final),
+            'cost': int(fam.FAMILIES[fid][0]),
+            'star': eff_star,
+            'rare': is_rare,
+            'route': None,
+            'technique': None,
+            'item': None,
+            'pos': None,
+        }
+
+    parsed = studio_build_pack.parse_build_pack(build, default_star=2)
+    team_a_specs: list[dict[str, Any]] = list(parsed['units'])
+    build_techs: list[str] = list(parsed['loose_techs'])
+    build_items: list[str] = list(parsed['loose_items'])
+    source_version = parsed['source_version']
+    explicit_build = len(team_a_specs) > 0
+    seen_finals = {u['final'] for u in team_a_specs}
+
+    if not explicit_build and focus_final in fmap and focus_final not in seen_finals:
+        team_a_specs.insert(0, _make_unit_spec(focus_final, star=2))
+        seen_finals.add(focus_final)
 
     if allies:
         for item in allies:
-            fid = _parse_unit_ref(item)
-            if fid is not None and fid in fmap and fid not in team_a:
-                team_a.append(fid)
+            fid_final = _parse_unit_ref(item)
+            if fid_final is not None and fid_final in fmap and fid_final not in seen_finals:
+                team_a_specs.append(_make_unit_spec(fid_final, star=2))
+                seen_finals.add(fid_final)
 
-    # When the caller explicitly passes a multi-unit build (e.g. 2..9 units from Build Canvas),
+    # When the caller explicitly passes a multi-unit build (e.g. from Build Canvas),
     # respect that exact roster instead of silently padding unrelated fillers.
     if not explicit_build:
         desired = preset['size']
-        if len(team_a) < desired:
+        if len(team_a_specs) < desired:
             card = sg.build_card(focus_final)
             for p in (card.get('partners') if card else []) or []:
-                fid = int(p['final'])
-                if fid in fmap and fid not in team_a:
-                    team_a.append(fid)
-                if len(team_a) >= desired:
+                fid_final = int(p['final'])
+                if fid_final in fmap and fid_final not in seen_finals:
+                    team_a_specs.append(_make_unit_spec(fid_final, star=2))
+                    seen_finals.add(fid_final)
+                if len(team_a_specs) >= desired:
                     break
         for fallback in (76, 40, 242, 59, 171, 26):
-            if len(team_a) >= desired:
+            if len(team_a_specs) >= desired:
                 break
-            if fallback in fmap and fallback not in team_a:
-                team_a.append(fallback)
+            if fallback in fmap and fallback not in seen_finals:
+                team_a_specs.append(_make_unit_spec(fallback, star=2))
+                seen_finals.add(fallback)
 
-    team_a = team_a[:9]
-    if not team_a:
-        team_a = [focus_final]
+    team_a_specs = team_a_specs[:9]
+    if not team_a_specs:
+        team_a_specs = [_make_unit_spec(focus_final, star=2)]
 
     if opponent_id == 'mirror' and not opponent_team:
-        team_b = list(team_a)
-    else:
+        team_b = [u['final'] for u in team_a_specs]
+    elif preset.get('team_b') is not None:
         team_b = list(preset['team_b'])
-    return team_a, team_b, preset, build_techs, build_items
+    else:
+        team_b = []
+    return team_a_specs, team_b, preset, build_techs, build_items, source_version
 
 
 def _control_label(unit: Any, t: float) -> str:
@@ -531,12 +621,160 @@ def _compute_highlights(
     }
 
 
+def _compute_focus_diagnostics(
+    battle: Any,
+    trace: list[dict[str, Any]],
+    focus_key: str,
+    focus_final: int | None,
+) -> dict[str, Any]:
+    """Compute actionable diagnostic summary for the focus mechanic (especially when fires == 0, P0-4)."""
+    from data import pokedex
+
+    dex = pokedex()
+    focus_name = focus_key
+    if focus_final is not None:
+        rec = dex.species_record(focus_final)
+        focus_name = rec.get('name_zh') or focus_key
+
+    battle_duration = round(float(getattr(battle, 'duration', 0.0)), 3)
+    focus_unit = next(
+        (u for u in battle.units if u.team == 0 and getattr(u, 'kw_sig_key', None) == focus_key),
+        None,
+    )
+    focus_rows = [row for row in trace if row['key'] == focus_key and row.get('team', 0) == 0]
+    fired_rows = [row for row in focus_rows if row['result'] == 'fired']
+    miss_rows = [row for row in focus_rows if row['result'] == 'miss']
+    cd_rows = [row for row in focus_rows if row['result'] == 'cooldown']
+    limit_rows = [row for row in focus_rows if row['result'] == 'limit']
+    other_events_count = len(trace) - len(focus_rows)
+
+    if focus_unit is None:
+        return {
+            'focus_key': focus_key,
+            'focus_final': focus_final,
+            'focus_name': focus_name,
+            'battle_name': None,
+            'in_team': False,
+            'fires': len(fired_rows),
+            'misses': len(miss_rows),
+            'cooldown_skips': len(cd_rows),
+            'limit_skips': len(limit_rows),
+            'survived': False,
+            'death_time': None,
+            'battle_duration': battle_duration,
+            'casts': 0,
+            'attacks': 0,
+            'final_energy': 0,
+            'closest_miss': None,
+            'other_events_count': other_events_count,
+            'total_trace_count': len(trace),
+            'summary': (
+                f'当前焦点主角「{focus_name}」不在本场出战阵容中，因此专属机制未参与判定。'
+                + (f'本场另有 {other_events_count} 条其他单位/反应/引擎日志，可一键切换查看。' if other_events_count else '')
+            ),
+        }
+
+    # Exact death time from battle.events ('die', unit_idx)
+    death_time: float | None = None
+    for ev in battle.events:
+        if ev[1] == 'die' and len(ev) >= 3 and ev[2] == focus_unit.idx:
+            death_time = round(float(ev[0]), 2)
+            break
+    survived = bool(focus_unit.alive)
+    if not survived and death_time is None:
+        death_time = round(battle_duration, 2)
+
+    casts = int(getattr(focus_unit, 'casts', 0) or 0)
+    attacks = sum(1 for ev in battle.events if ev[1] == 'attack' and len(ev) > 2 and ev[2] == focus_unit.idx)
+    kills = int(getattr(focus_unit, 'kills', 0) or 0)
+    final_energy = int(getattr(focus_unit, 'energy', 0) or 0)
+    battle_name = focus_unit.piece.name
+    unit_disp = f'{focus_name}（{focus_unit.piece.star}★·{battle_name}）' if battle_name != focus_name else f'{focus_name}（{focus_unit.piece.star}★）'
+
+    # Find closest missed condition if focus ever entered condition evaluation
+    closest_miss: dict[str, Any] | None = None
+    if miss_rows:
+        def _miss_rank(row: dict[str, Any]) -> tuple[int, int, float]:
+            whys = row.get('why') or []
+            failed = [w for w in whys if '✗' in w]
+            passed = [w for w in whys if '✓' in w]
+            return (len(failed), -len(passed), float(row['t']))
+
+        best_miss = min(miss_rows, key=_miss_rank)
+        whys = list(best_miss.get('why') or [])
+        closest_miss = {
+            't': best_miss['t'],
+            'pt': best_miss.get('pt', best_miss['t']),
+            'target': best_miss.get('target'),
+            'failed': [w for w in whys if '✗' in w] or whys,
+            'passed': [w for w in whys if '✓' in w],
+            'why': whys,
+        }
+
+    surv_text = f'存活全程（{battle_duration:.2f}s）' if survived else f'于 {death_time:.2f}s 阵亡'
+    if fired_rows:
+        summary = f'{unit_disp} {surv_text}，施法 {casts} 次，专属机制触发 {len(fired_rows)} 次（落空 {len(miss_rows)} 次）。'
+    else:
+        if closest_miss:
+            fail_str = '；'.join(closest_miss['failed'])
+            cond_part = f'共进入条件判定并落空 {len(miss_rows)} 次，最接近满足于 {closest_miss["t"]:.2f}s（未通过：{fail_str}）'
+        else:
+            spec = getattr(focus_unit, 'kw_sig', None) or {}
+            trig_on = spec.get('on') or ''
+            trig_label = studio_specs.TRIGGERS.get(trig_on, {}).get('label', trig_on or '未知触发')
+            if trig_on in ('cast', 'cast_hit', 'on_cast') and casts == 0:
+                if not survived and death_time is not None:
+                    cond_part = f'未进入条件判定：在 {death_time:.2f}s 阵亡前尚未放出本命技能（施法 0 次，阵亡时能量 {final_energy}/100）'
+                else:
+                    cond_part = f'未进入条件判定：本场施法 0 次（结束时能量 {final_energy}/100）'
+            elif trig_on in ('hit', 'basic', 'on_hit', 'on_basic') and attacks == 0:
+                cond_part = '未进入条件判定：本场尚未完成有效普攻（普攻 0 次）'
+            elif trig_on in ('kill', 'on_kill') and kills == 0:
+                cond_part = '未进入条件判定：本场未达成击杀（击杀 0 次）'
+            elif trig_on in ('ally_low', 'guardian', 'on_ally_low'):
+                cond_part = f'未进入条件判定：本场未出现满足「{trig_label}」的队友窗口'
+            elif trig_on in ('hurt', 'on_damaged'):
+                cond_part = f'未进入条件判定：本场未受到触发「{trig_label}」的攻击'
+            elif trig_on == 'low':
+                cond_part = '未进入条件判定：本场未触发低血阈值窗口'
+            elif trig_on == 'heal':
+                cond_part = '未进入条件判定：本场未产生可触发的治疗事件'
+            elif trig_on == 'knock':
+                cond_part = '未进入条件判定：本场未发生击退/位移触发事件'
+            else:
+                cond_part = f'未进入条件判定：触发时机「{trig_label}」本场未达成'
+        summary = f'{unit_disp} 本场触发 0 次：{surv_text}，施法 {casts} 次（普攻 {attacks} 次）；{cond_part}。'
+
+    return {
+        'focus_key': focus_key,
+        'focus_final': focus_final,
+        'focus_name': focus_name,
+        'battle_name': battle_name,
+        'in_team': True,
+        'fires': len(fired_rows),
+        'misses': len(miss_rows),
+        'cooldown_skips': len(cd_rows),
+        'limit_skips': len(limit_rows),
+        'survived': survived,
+        'death_time': death_time,
+        'battle_duration': battle_duration,
+        'casts': casts,
+        'attacks': attacks,
+        'final_energy': final_energy,
+        'closest_miss': closest_miss,
+        'other_events_count': other_events_count,
+        'total_trace_count': len(trace),
+        'summary': summary,
+    }
+
+
 def _run_single_in_process(
-    team_a_finals: list[int],
+    team_a_specs: list[dict[str, Any]],
     team_b_finals: list[int],
     *,
     seed: int,
     focus_key: str,
+    focus_final: int | None,
     preset: dict[str, Any],
     terrain: str | None = None,
     weather: str | None = None,
@@ -544,9 +782,10 @@ def _run_single_in_process(
     include_script: bool = True,
     team_a_techs: list[str] | None = None,
     team_a_items: list[str] | None = None,
-    team_a_stars: dict[int, int] | None = None,
+    source_version: int | str = 2,
     opponent_team: list[dict[str, Any]] | None = None,
-    use_formation: bool = False,
+    opponent_archetype: str = 'all',
+    use_formation: bool = True,
 ) -> dict[str, Any]:
     """Run one seeded battle with read-only _sig_fire/_sig_cond probes installed."""
     import arena_depth
@@ -555,64 +794,56 @@ def _run_single_in_process(
     import battle_script
     import combat
     import demo
-    import items as items_mod
-    import techniques as tech_mod
+    import studio_build_planner
     from render_battle_gif import BattleAnimation
 
     t_start = time.perf_counter()
     fmap = _family_map()
-    stars_map = team_a_stars or {}
-    pieces_a = [_make_piece(f, stars_map.get(f, 3), fmap) for f in team_a_finals]
 
-    # When replaying a Strength Simulation match (opponent_team / use_formation), match its deterministic star-up routes
-    if use_formation or opponent_team:
-        axis_a: dict[str, int] = {}
-        for f in team_a_finals:
-            for kword in kw.FAMILY_AXES.get(f, ()):
-                if kword in kw.KEYWORDS:
-                    ax = kw.KEYWORDS[kword]['axis']
-                    axis_a[ax] = axis_a.get(ax, 0) + 1
-        for f, piece in zip(team_a_finals, pieces_a):
-            if piece.star >= 2:
-                routes = kw.routes_for(f)
-                if routes:
-                    best = max(
-                        enumerate(routes),
-                        key=lambda pair: (axis_a.get(pair[1]['two']['axis'], 0), -pair[0]),
-                    )[1]
-                    piece.skill_mods = (best['id'],)
+    # Resolve stage-bot opponent snapshot (P0-3: aligned with 05 Strength Simulation)
+    eff_opponent_team = opponent_team
+    use_terrain = terrain or preset.get('terrain') or 'plain'
+    opponent_info: dict[str, Any] = {
+        'id': preset['id'],
+        'label': preset['label'],
+        'mode': preset.get('mode') or ('custom_bot' if opponent_team else 'preset'),
+        'terrain': use_terrain,
+    }
 
-    # Assign optional Build Canvas items onto Team A units
-    comp_a: list[Any] = list(pieces_a)
-    if team_a_items:
-        valid_items = items_mod.catalog(ruleset)
-        usable_items = [iid for iid in team_a_items if iid in valid_items]
-        for idx, iid in enumerate(usable_items[:len(comp_a)]):
-            comp_a[idx] = (comp_a[idx], iid)
+    if not eff_opponent_team and preset.get('mode') == 'stage_bot':
+        stage_id = str(preset.get('stage') or 'final')
+        resolved_bot = studio_build_planner.resolve_stage_bot_opponent(
+            stage_id,
+            seed,
+            archetype_filter=opponent_archetype or 'all',
+            team_a_size=len(team_a_specs),
+            terrain_override=terrain,
+        )
+        eff_opponent_team = resolved_bot['units']
+        use_terrain = resolved_bot['terrain']
+        opponent_info = {
+            'id': preset['id'],
+            'label': resolved_bot['label'],
+            'mode': 'stage_bot',
+            'stage': resolved_bot['stage'],
+            'stage_label': resolved_bot['stage_label'],
+            'archetype': resolved_bot['archetype'],
+            'bot_name': resolved_bot['bot_name'],
+            'plan_name': resolved_bot['plan_name'],
+            'round_no': resolved_bot['round_no'],
+            'level': resolved_bot['level'],
+            'terrain': use_terrain,
+            'units': eff_opponent_team,
+        }
+    elif eff_opponent_team:
+        opponent_info['units'] = eff_opponent_team
 
-    # Assign optional Build Canvas teaching machines onto compatible Team A units
-    learned_a: list[str | None] | None = None
-    if team_a_techs:
-        slots: list[str | None] = [None] * len(pieces_a)
-        for tid in team_a_techs:
-            for idx, piece in enumerate(pieces_a):
-                if slots[idx] is not None:
-                    continue
-                try:
-                    tech_mod.validate_learning(piece.species_id, tid, ruleset=ruleset)
-                    slots[idx] = tid
-                    break
-                except (ValueError, KeyError):
-                    continue
-        if any(slots):
-            learned_a = slots
-
-    # Build Team B (either custom bot roster with stars/items/techniques/mods or preset finals)
+    # Build Team B FIRST so arena_depth.formation(comp_a, ..., opponent=comp_b) matches Strength Sim bit-for-bit
     learned_b: list[str | None] | None = None
-    if opponent_team:
+    if eff_opponent_team:
         comp_b: list[Any] = []
         lb_list: list[str | None] = []
-        for row in opponent_team:
+        for row in eff_opponent_team:
             if not isinstance(row, dict) or row.get('final') is None:
                 continue
             bfinal = int(row['final'])
@@ -628,14 +859,27 @@ def _run_single_in_process(
     else:
         comp_b = [_make_piece(f, 3, fmap) for f in team_b_finals]
 
-    climate = [(weather, 0.0)] if weather else [('calm', 0.0)]
-    use_terrain = terrain or preset.get('terrain') or 'plain'
+    # Resolve Team A with v2 unit-level bindings first, then v1 loose fallback & drop audit (P0-1)
+    loadout = studio_build_pack.resolve_team_loadout(
+        team_a_specs,
+        loose_techs=team_a_techs,
+        loose_items=team_a_items,
+        ruleset=ruleset,
+        enable_routes=True,
+        source_version=source_version,
+        terrain=use_terrain,
+        comp_b=comp_b,
+        use_formation=use_formation,
+    )
+    comp_a = loadout['comp_a']
+    learned_a = loadout['learned_a']
+    pos_a = loadout['positions_a']
 
-    if use_formation or opponent_team:
-        pos_a = arena_depth.formation(comp_a, 0, use_terrain, opponent=comp_b, ruleset=ruleset)
+    climate = [(weather, 0.0)] if weather else [('calm', 0.0)]
+
+    if use_formation:
         pos_b = arena_depth.formation(comp_b, 1, use_terrain, opponent=comp_a, ruleset=ruleset)
     else:
-        pos_a = _layout_positions(pieces_a, 0)
         pos_b = _layout_positions(comp_b, 1)
 
     battle = combat.Battle(
@@ -979,10 +1223,16 @@ def _run_single_in_process(
                     weather_changes.append(nw)
 
     highlights = _compute_highlights(battle, trace, focus_key, outcome.get('winner'))
+    focus_diagnostics = _compute_focus_diagnostics(battle, trace, focus_key, focus_final)
     return {
         'script': script,
         'trace': trace,
         'highlights': highlights,
+        'focus_diagnostics': focus_diagnostics,
+        'actual_loadout': loadout['actual_loadout'],
+        'dropped_accessories': loadout['dropped_accessories'],
+        'loadout_source': loadout['loadout_source'],
+        'opponent_info': opponent_info,
         'arena_features': {
             'rock_walls': rock_walls,
             'weather_changes': weather_changes,
@@ -1057,7 +1307,8 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
             focus_final = 68
 
     focus_key = f'sig:{focus_final}'
-    opponent_id = str(req.get('opponent') or 'dummy')
+    opponent_id = str(req.get('opponent') or DEFAULT_OPPONENT)
+    opponent_archetype = str(req.get('opponent_archetype') or 'all')
     compare = str(req.get('compare') or 'baseline')
     include_script = bool(req.get('include_script', True))
     terrain = req.get('terrain')
@@ -1073,15 +1324,52 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         if not 0 <= s <= 2**32 - 1:
             raise ValueError(f'种子超出范围 (0..4294967295): {s}')
 
-    opponent_team = req.get('opponent_team') if isinstance(req.get('opponent_team'), list) else None
-    use_formation = bool(req.get('use_formation')) or bool(opponent_team)
-    team_a_stars = _extract_build_stars(req.get('build'))
+    # P0-5: Unified legality check BEFORE running any battle
+    build_req = req.get('build')
+    allies_req = req.get('allies') if isinstance(req.get('allies'), list) else None
+    if build_req is not None:
+        rule_check = studio_build_pack.validate_build_rules(
+            build_req,
+            allow_empty=True,
+            check_star_pool=True,
+            extra_unit_refs=allies_req,
+        )
+    elif allies_req:
+        rule_check = studio_build_pack.validate_build_rules(
+            [f'unit:{focus_final}'],
+            allow_empty=False,
+            check_star_pool=True,
+            extra_unit_refs=allies_req,
+        )
+    else:
+        rule_check = {'ok': True, 'errors': []}
 
-    team_a, team_b, preset, team_a_techs, team_a_items = _resolve_teams(
+    if not rule_check['ok']:
+        return {
+            'schema_version': 1,
+            'kind': 'playtest_result',
+            'ok': False,
+            'game': 'poketactics',
+            'seed': seeds[0],
+            'opponent': opponent_id,
+            'trace': [],
+            'highlights': {
+                'first_fire': None, 'fires': 0, 'misses': 0,
+                'biggest_hit': 0, 'chain_max': 0, 'share_of_damage': 0.0,
+            },
+            'rule_errors': rule_check['errors'],
+            'error': rule_check['error'],
+        }
+
+    opponent_team = req.get('opponent_team') if isinstance(req.get('opponent_team'), list) else None
+    # P0-3: Enable arena_depth.formation & star-up routes by default (matching Strength Simulation)
+    use_formation = True if req.get('use_formation') is None else bool(req.get('use_formation'))
+
+    team_a_specs, team_b, preset, team_a_techs, team_a_items, source_version = _resolve_teams(
         focus_final,
         opponent_id,
-        build=req.get('build'),
-        allies=req.get('allies'),
+        build=build_req,
+        allies=allies_req,
         opponent_team=opponent_team,
     )
 
@@ -1100,10 +1388,11 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
             for final, orig in original_sigs.items():
                 sg.SIGNATURES[final] = orig
             base_res = _run_single_in_process(
-                team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
-                terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
-                team_a_techs=team_a_techs, team_a_items=team_a_items,
-                team_a_stars=team_a_stars, opponent_team=opponent_team, use_formation=use_formation,
+                team_a_specs, team_b, seed=seed, focus_key=focus_key, focus_final=focus_final,
+                preset=preset, terrain=terrain, weather=weather, ruleset=ruleset,
+                include_script=include_script, team_a_techs=team_a_techs, team_a_items=team_a_items,
+                source_version=source_version, opponent_team=opponent_team,
+                opponent_archetype=opponent_archetype, use_formation=use_formation,
             )
             base_total += base_res['timing_ms']['total']
             sim_total += base_res['timing_ms']['sim']
@@ -1113,16 +1402,18 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
                 'trace': base_res['trace'],
                 'highlights': base_res['highlights'],
                 'arena_features': base_res['arena_features'],
+                'focus_diagnostics': base_res['focus_diagnostics'],
             }
 
         # Apply wholesale SIGNATURES replacement for variant
         for final, comp in compiled_overrides.items():
             sg.SIGNATURES[final] = comp
         var_res = _run_single_in_process(
-            team_a, team_b, seed=seed, focus_key=focus_key, preset=preset,
-            terrain=terrain, weather=weather, ruleset=ruleset, include_script=include_script,
-            team_a_techs=team_a_techs, team_a_items=team_a_items,
-            team_a_stars=team_a_stars, opponent_team=opponent_team, use_formation=use_formation,
+            team_a_specs, team_b, seed=seed, focus_key=focus_key, focus_final=focus_final,
+            preset=preset, terrain=terrain, weather=weather, ruleset=ruleset,
+            include_script=include_script, team_a_techs=team_a_techs, team_a_items=team_a_items,
+            source_version=source_version, opponent_team=opponent_team,
+            opponent_archetype=opponent_archetype, use_formation=use_formation,
         )
         var_total += var_res['timing_ms']['total']
         sim_total += var_res['timing_ms']['sim']
@@ -1136,6 +1427,11 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
             'highlights': var_res['highlights'],
             'baseline': baseline_view,
             'arena_features': var_res['arena_features'],
+            'actual_loadout': var_res['actual_loadout'],
+            'dropped_accessories': var_res['dropped_accessories'],
+            'loadout_source': var_res['loadout_source'],
+            'focus_diagnostics': var_res['focus_diagnostics'],
+            'opponent_info': var_res['opponent_info'],
         })
 
     first = runs[0]
@@ -1160,6 +1456,11 @@ def _execute_worker_request(req: dict[str, Any]) -> dict[str, Any]:
         'highlights': first['highlights'],
         'baseline': first['baseline'],
         'arena_features': first['arena_features'],
+        'actual_loadout': first['actual_loadout'],
+        'dropped_accessories': first['dropped_accessories'],
+        'loadout_source': first['loadout_source'],
+        'focus_diagnostics': first['focus_diagnostics'],
+        'opponent_info': first['opponent_info'],
     }
     if len(runs) > 1:
         result['runs'] = runs
@@ -1230,7 +1531,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--spec', help='Path to modified effect-spec.v1 JSON file')
     ap.add_argument('--build', help='Path to build-pack.v1 JSON file or comma-separated refs (e.g. unit:68,unit:76,technique:roar)')
     ap.add_argument('--final', type=int, help='Route final species ID (e.g. 68 for Machamp) when no --spec is given')
-    ap.add_argument('--opponent', default='dummy', help=f'Opponent preset ({", ".join(OPPONENTS)})')
+    ap.add_argument('--opponent', default=DEFAULT_OPPONENT, help=f'Opponent preset ({", ".join(OPPONENTS)})')
     ap.add_argument('--allies', help='Comma-separated ally route final IDs (e.g. 76,40)')
     ap.add_argument('--seed', type=int, default=7, help='Deterministic battle seed')
     ap.add_argument('--seeds', help='Comma-separated seeds (e.g. 7,19,42) to play multiple seeds')

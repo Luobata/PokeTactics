@@ -1163,7 +1163,7 @@ p {
 
 .st-roster-slots {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1171,14 +1171,253 @@ p {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 6px 6px;
+  align-items: stretch;
+  gap: 5px;
+  padding: 8px 8px 7px;
   border: 1px solid var(--line);
   background: var(--card-hi);
   min-width: 0;
-  text-align: center;
+  text-align: left;
   transition: border-color 0.12s, background 0.12s;
+}
+
+.st-roster-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-right: 18px;
+}
+
+.st-roster-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.st-roster-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.st-unit-slots {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line-soft);
+}
+
+.st-equip-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.st-equip-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: left;
+  overflow: hidden;
+}
+
+.st-equip-btn:hover {
+  background: var(--paper-deep);
+  border-color: var(--green);
+}
+
+.st-equip-btn.is-filled {
+  background: #edf5ef;
+  border-color: #7da78d;
+  color: #1c4a33;
+  font-weight: 600;
+}
+
+.st-equip-btn.is-route.is-filled {
+  background: #f8f1db;
+  border-color: var(--gold);
+  color: #6b4c0a;
+}
+
+.st-equip-btn.is-warn {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.st-equip-btn.is-muted {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.st-equip-btn .st-eq-kind {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 3px;
+  background: rgba(45, 74, 61, 0.12);
+  color: var(--green);
+}
+
+.st-equip-btn.is-route .st-eq-kind {
+  background: rgba(184, 146, 63, 0.2);
+  color: #6b4c0a;
+}
+
+.st-equip-btn .st-eq-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-equip-clear {
+  flex: none;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.st-equip-clear:hover {
+  background: var(--error-bg);
+  border-color: var(--error);
+}
+
+.st-equip-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  border: 1px dashed var(--line-soft);
+}
+
+/* Actual loadout audit & dropped accessories (P0-1 / P0-2 / P0-3) */
+.st-loadout-audit {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  background: var(--card-hi);
+  display: grid;
+  gap: 7px;
+}
+
+.st-loadout-audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.st-loadout-audit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+}
+
+.st-loadout-unit-card {
+  border: 1px solid var(--line-soft);
+  background: var(--card);
+  padding: 5px 7px;
+  font-size: 11px;
+  display: grid;
+  gap: 3px;
+}
+
+.st-loadout-unit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.st-loadout-unit-gear {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.st-dropped-box {
+  border: 1px solid var(--gold);
+  background: var(--warn-bg);
+  color: var(--warn);
+  padding: 7px 9px;
+  font-size: 11.5px;
+  display: grid;
+  gap: 4px;
+}
+
+.st-dropped-box strong {
+  color: #6b4308;
+}
+
+/* Zero-trigger diagnostic card (P0-4) */
+.st-zero-trigger-card {
+  border: 1.5px solid var(--gold);
+  background: #fdf6e2;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.st-zero-trigger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-zero-trigger-head strong {
+  color: #6b4308;
+  font-size: 13px;
+}
+
+.st-zero-trigger-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.st-zero-trigger-summary {
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.st-zero-trigger-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .st-roster-slot.filled {
@@ -1207,8 +1446,10 @@ p {
 .st-roster-slot.empty {
   border-style: dashed;
   opacity: 0.65;
+  align-items: center;
   justify-content: center;
-  min-height: 82px;
+  text-align: center;
+  min-height: 120px;
   font-size: 11px;
   color: var(--muted);
 }
@@ -1241,15 +1482,15 @@ p {
 
 .st-slot-rm {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 18px;
-  height: 18px;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--error);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1;
   display: flex;
   align-items: center;
@@ -1576,7 +1817,26 @@ p {
 
 @media (max-width: 720px) {
   .st-roster-slots {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .st-equip-btn {
+    min-height: 32px;
+    font-size: 11px;
+  }
+
+  .st-equip-clear {
+    width: 28px;
+    height: 32px;
+  }
+
+  .st-star-btn {
+    min-height: 28px;
+    min-width: 28px;
+  }
+
+  .st-loadout-audit-grid {
+    grid-template-columns: 1fr;
   }
 
   .st-pool-pick-row {
